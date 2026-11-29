@@ -29,7 +29,6 @@ import { Profile } from '@/services/supabase';
 type TipZavihka = 'following' | 'followers' | 'search';
 
 export default function FriendsScreen() {
-  useAmbientVariant('default');
   const insets = useSafeAreaInsets();
   const usmerjevalnik = useRouter();
   const [sledim, setSledim] = useState<Profile[]>([]);
@@ -38,6 +37,7 @@ export default function FriendsScreen() {
   const [iskalniNiz, setIskalniNiz] = useState('');
   const [aktivniZavihek, setAktivniZavihek] = useState<TipZavihka>('following');
   const [nalaganje, setNalaganje] = useState(true);
+  useAmbientVariant(nalaganje ? 'loading' : 'default');
   const [osvezevanje, setOsvezevanje] = useState(false);
   const [trenutniUporabnikId, setTrenutniUporabnikId] = useState<string | null>(null);
   const [steviloSledim, setSteviloSledim] = useState(0);
@@ -211,8 +211,8 @@ export default function FriendsScreen() {
         title="Community"
         subtitle={`${steviloSledim} Following · ${steviloSledilcev} Followers`}
         actions={[
-          { icon: 'magnifyingglass', onPress: () => setAktivniZavihek('search') },
-          { icon: 'paperplane.fill', onPress: () => usmerjevalnik.push('/messages'), badge: nepreebranaSporocila },
+          { icon: 'magnifyingglass', onPress: () => setAktivniZavihek('search'), accessibilityLabel: 'Search' },
+          { icon: 'paperplane.fill', onPress: () => usmerjevalnik.push('/messages'), badge: nepreebranaSporocila, accessibilityLabel: 'Messages' },
         ]}>
         <View style={styles.segmentedWrap}>
           <SegmentedControl

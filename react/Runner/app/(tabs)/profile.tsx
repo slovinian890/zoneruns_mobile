@@ -1,4 +1,5 @@
 import { StyleSheet, View, TouchableOpacity, Alert, ScrollView, Animated } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -18,14 +19,47 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { getCurrentProfile, updateProfile, uploadAvatar } from '@/services/profileService';
 import { getCurrentUserStats } from '@/services/statsService';
 import { signOut } from '@/services/authService';
-import { UserStats, MyHero } from '@/services/supabase';
+import { UserStats, MyHero, PremiumHexSkin } from '@/services/supabase';
 import { TRAIL_COLORS, getTrailColor, setTrailColor as shraniBarvoSledi, DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
 import { getMyTerritoryStats } from '@/services/territoryService';
 import { getMyHeroes } from '@/services/heroesService';
 import { HeroSprite } from '@/components/hero-sprite';
 
+const HEX_SKINS: { key: PremiumHexSkin; label: string }[] = [
+  { key: 'solid', label: 'None' },
+  { key: 'rainbow', label: 'Rainbow' },
+  { key: 'gold', label: 'Gold' },
+  { key: 'sparkle', label: 'Sparkle' },
+];
+
+/** Static approximation of the animated hex-battle-map.tsx skins — a real
+ * CSS hue-rotate/shimmer doesn't exist outside that WebView, so this is just
+ * a representative gradient swatch for picking one. */
+function HexSkinPreview({ skin, trailColor }: { skin: PremiumHexSkin; trailColor: string }) {
+  if (skin === 'solid') {
+    return <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: trailColor }} />;
+  }
+  const stopsBySkin: Record<Exclude<PremiumHexSkin, 'solid'>, string[]> = {
+    rainbow: ['#FF3B30', '#FF9500', '#FFE000', '#34C759', '#0A84FF', '#AF52DE'],
+    gold: ['#8a6a00', '#FFD700', '#FFF4C2', '#FFD700'],
+    sparkle: ['#5BA3C9', '#FFFFFF', '#BFE9FF', '#FFFFFF'],
+  };
+  const stops = stopsBySkin[skin];
+  return (
+    <Svg width={44} height={44} style={{ borderRadius: 22, overflow: 'hidden' }}>
+      <Defs>
+        <LinearGradient id={`skin-${skin}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          {stops.map((color, i) => (
+            <Stop key={color + i} offset={`${(i / (stops.length - 1)) * 100}%`} stopColor={color} />
+          ))}
+        </LinearGradient>
+      </Defs>
+      <Rect width={44} height={44} rx={22} fill={`url(#skin-${skin})`} />
+    </Svg>
+  );
+}
+
 export default function ProfileScreen() {
-  useAmbientVariant('default');
   const insets = useSafeAreaInsets();
   const [statistika, setStatistika] = useState<UserStats | null>(null);
   const [uporabniskoIme, setUporabniskoIme] = useState('');
@@ -34,9 +68,15 @@ export default function ProfileScreen() {
   const [lokacija, setLokacija] = useState('');
   const [slikaProfilaUrl, setSlikaProfilaUrl] = useState<string | null>(null);
   const [nalaganje, setNalaganje] = useState(true);
+  useAmbientVariant(nalaganje ? 'loading' : 'default');
   const [shranjevanje, setShranjevanje] = useState(false);
   const [izbranaBarvaSled, setIzbranaBarvaSled] = useState(DEFAULT_TRAIL_COLOR);
   const [steviloPolj, setSteviloPolj] = useState(0);
+  // Premium: unlocks animated hex skins (see hex-battle-map.tsx) — not
+  // settable from here, only by the future billing webhook / manual testing
+  // (migrations/023_premium_subscription.sql's protect_premium_columns).
+  const [jePremium, setJePremium] = useState(false);
+  const [izbranHexSkin, setIzbranHexSkin] = useState<PremiumHexSkin>('solid');
   const [aktivniJunak, setAktivniJunak] = useState<MyHero | null>(null);
   const usmerjevalnik = useRouter();
 
@@ -86,6 +126,8 @@ export default function ProfileScreen() {
           setIzbranaBarvaSled(rezultat.profile.trail_color);
           shraniBarvoSledi(rezultat.profile.trail_color);
         }
+        setJePremium(rezultat.profile.is_premium);
+        setIzbranHexSkin(rezultat.profile.premium_hex_skin);
       }
     } catch (napaka) {
       console.error('Error loading profile:', napaka);
@@ -103,6 +145,18 @@ export default function ProfileScreen() {
     } catch (napaka) {
       console.error('Error loading stats:', napaka);
     }
+  };
+
+  const izberiHexSkin = (skin: PremiumHexSkin) => {
+    if (!jePremium && skin !== 'solid') {
+      Alert.alert(
+        'Premium feature',
+        'Animated hex skins — rainbow, gold, and sparkle flair on your claimed tiles — are a premium feature.',
+      );
+      return;
+    }
+    setIzbranHexSkin(skin);
+    updateProfile({ premium_hex_skin: skin });
   };
 
   // Pick an image from the gallery, upload it to the server, and update the profile image URL
@@ -123,7 +177,10 @@ export default function ProfileScreen() {
 
       if (!rezultat.canceled && rezultat.assets[0]) {
         setShranjevanje(true);
-        const rezultatNalozitve = await uploadAvatar(rezultat.assets[0].uri);
+        // The picked/cropped asset's real format — on Android, expo-image-picker's
+        // crop UI (allowsEditing) commonly re-encodes the result as PNG even when
+        // the source photo was a JPEG, so this can't be assumed to be image/jpeg.
+        const rezultatNalozitve = await uploadAvatar(rezultat.assets[0].uri, rezultat.assets[0].mimeType);
         if (rezultatNalozitve.success && rezultatNalozitve.url) {
           setSlikaProfilaUrl(rezultatNalozitve.url);
           Alert.alert('Success', 'Profile picture updated!');
@@ -155,7 +212,7 @@ export default function ProfileScreen() {
 
       if (!rezultat.canceled && rezultat.assets[0]) {
         setShranjevanje(true);
-        const rezultatNalozitve = await uploadAvatar(rezultat.assets[0].uri);
+        const rezultatNalozitve = await uploadAvatar(rezultat.assets[0].uri, rezultat.assets[0].mimeType);
         if (rezultatNalozitve.success && rezultatNalozitve.url) {
           setSlikaProfilaUrl(rezultatNalozitve.url);
           Alert.alert('Success', 'Profile picture updated!');
@@ -357,6 +414,44 @@ export default function ProfileScreen() {
           <ThemedText type="caption" variant="muted" style={{ textAlign: 'center' }}>
             {TRAIL_COLORS.find((bs) => bs.hex === izbranaBarvaSled)?.name ?? 'Custom'}
           </ThemedText>
+        </View>
+
+        {/* ── Premium hex skin picker ── */}
+        <View style={styles.trailColorSection}>
+          <View style={styles.trailColorHeader}>
+            <IconSymbol name="hexagon.fill" size={18} color={AuroraColors.primary} />
+            <ThemedText type="h3" style={{ marginLeft: Spacing.xs }}>Hex skin</ThemedText>
+            {!jePremium && <IconSymbol name="lock.fill" size={14} color={AuroraColors.textMuted} style={{ marginLeft: Spacing.xs }} />}
+          </View>
+          <ThemedText type="bodySmall" variant="muted" style={{ marginBottom: Spacing.md }}>
+            {jePremium
+              ? 'Give the hexes you hold on the battle map some flair'
+              : 'Premium flair for the hexes you hold on the battle map'}
+          </ThemedText>
+          <View style={styles.colorGrid}>
+            {HEX_SKINS.map((skin) => (
+              <TouchableOpacity
+                key={skin.key}
+                activeOpacity={0.7}
+                onPress={() => izberiHexSkin(skin.key)}
+                style={styles.hexSkinOption}>
+                <View
+                  style={[
+                    styles.hexSkinSwatch,
+                    izbranHexSkin === skin.key && styles.colorSwatchSelected,
+                    !jePremium && skin.key !== 'solid' && styles.hexSkinSwatchLocked,
+                  ]}>
+                  <HexSkinPreview skin={skin.key} trailColor={izbranaBarvaSled} />
+                  {izbranHexSkin === skin.key && (
+                    <View style={styles.hexSkinCheckOverlay}>
+                      <IconSymbol name="checkmark" size={16} color={AuroraColors.text} />
+                    </View>
+                  )}
+                </View>
+                <ThemedText type="caption" variant="muted">{skin.label}</ThemedText>
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
 
         <View style={styles.statsSection}>
@@ -636,5 +731,29 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 2,
     marginHorizontal: 4,
+  },
+  hexSkinOption: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  hexSkinSwatch: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  hexSkinCheckOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.25)',
+  },
+  hexSkinSwatchLocked: {
+    opacity: 0.4,
   },
 });

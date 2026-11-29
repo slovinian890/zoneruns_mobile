@@ -17,7 +17,6 @@ import {
   regenerateInviteCode,
   getMyActiveGroup,
   setActiveGroup,
-  GROUP_MEMBER_LIMIT,
 } from '@/services/groupsService';
 import { getCurrentUser } from '@/services/authService';
 import { formatArea } from '@/services/territoryService';
@@ -201,7 +200,12 @@ export default function GroupDetailScreen() {
   return (
     <ThemedView style={styles.container}>
       <View style={[styles.header, { backgroundColor: barvnaShema === 'dark' ? barve.card : barve.backgroundSecondary, borderBottomWidth: 1, borderBottomColor: barve.border }]}>
-        <TouchableOpacity onPress={() => usmerjevalnik.back()} style={styles.backButtonIcon}>
+        <TouchableOpacity
+          onPress={() => usmerjevalnik.back()}
+          style={styles.backButtonIcon}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Go back">
           <IconSymbol name="chevron.left" size={24} color={barve.text} />
         </TouchableOpacity>
         <ThemedText type="h3" numberOfLines={1} style={{ flex: 1, textAlign: 'center' }}>{skupina.name}</ThemedText>
@@ -218,7 +222,7 @@ export default function GroupDetailScreen() {
           <View style={styles.badgeRow}>
             <IconSymbol name={skupina.is_public ? 'magnifyingglass' : 'lock.fill'} size={14} color={barve.textMuted} />
             <ThemedText type="caption" variant="muted" style={{ marginLeft: 4 }}>
-              {skupina.is_public ? 'Public group' : 'Private group'} · {clani.length}/{GROUP_MEMBER_LIMIT} members
+              {skupina.is_public ? 'Public group' : 'Private group'} · {clani.length}/{skupina.member_limit} members
             </ThemedText>
           </View>
           {!!skupina.description && (
@@ -286,7 +290,13 @@ export default function GroupDetailScreen() {
                 <ThemedText type="caption" variant="muted">{formatArea(clan.area_m2)}</ThemedText>
               </View>
               {jeLastnik && !jeTaLastnik && (
-                <TouchableOpacity onPress={() => obdelajOdstranitev(clan)} activeOpacity={0.7} style={{ padding: 6 }}>
+                <TouchableOpacity
+                  onPress={() => obdelajOdstranitev(clan)}
+                  activeOpacity={0.7}
+                  style={{ padding: 6 }}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${clan.display_name || clan.username} from group`}>
                   <IconSymbol name="xmark" size={16} color={barve.textMuted} />
                 </TouchableOpacity>
               )}
@@ -311,20 +321,20 @@ export default function GroupDetailScreen() {
               <ThemedText type="bodyBold" variant="primary">New Code</ThemedText>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.dangerButton, { borderColor: '#E53935' }]}
+              style={[styles.dangerButton, { borderColor: AuroraColors.danger }]}
               onPress={obdelajBrisanje}
               disabled={dejanjeVTeku}
               activeOpacity={0.7}>
-              <ThemedText type="bodyBold" lightColor="#E53935" darkColor="#E53935">Delete Group</ThemedText>
+              <ThemedText type="bodyBold" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger}>Delete Group</ThemedText>
             </TouchableOpacity>
           </View>
         ) : (
           <TouchableOpacity
-            style={[styles.dangerButton, { borderColor: '#E53935', marginTop: Spacing.lg, marginBottom: Spacing.xl }]}
+            style={[styles.dangerButton, { borderColor: AuroraColors.danger, marginTop: Spacing.lg, marginBottom: Spacing.xl }]}
             onPress={obdelajZapustitev}
             disabled={dejanjeVTeku}
             activeOpacity={0.7}>
-            <ThemedText type="bodyBold" lightColor="#E53935" darkColor="#E53935">Leave Group</ThemedText>
+            <ThemedText type="bodyBold" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger}>Leave Group</ThemedText>
           </TouchableOpacity>
         )}
       </ScrollView>

@@ -150,7 +150,12 @@ export default function GroupChatScreen() {
   return (
     <ThemedView style={styles.container}>
       <View style={[styles.header, { backgroundColor: isDark ? colors.card : colors.backgroundSecondary, borderBottomColor: colors.border }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.headerBtn}>
+        <TouchableOpacity
+          onPress={() => router.back()}
+          style={styles.headerBtn}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Go back">
           <IconSymbol name="chevron.left" size={22} color={colors.text} />
         </TouchableOpacity>
         <View style={styles.headerCenter}>

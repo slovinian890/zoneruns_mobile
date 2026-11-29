@@ -82,7 +82,7 @@ export function SearchBar({ value, onChangeText, onSearch, placeholder, autoFocu
           transitionDuration: '200ms',
           transitionTimingFunction: EASE_IN_OUT,
         }}>
-        <BlurView intensity={24} tint="dark" style={StyleSheet.absoluteFillObject} />
+        <BlurView intensity={40} tint="dark" style={StyleSheet.absoluteFillObject} />
         <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.tint]} />
         <View style={styles.row}>
           <IconSymbol name="magnifyingglass" size={16} color={focused ? AuroraColors.primary : AuroraColors.textMuted} />
@@ -105,7 +105,9 @@ export function SearchBar({ value, onChangeText, onSearch, placeholder, autoFocu
                 onPressIn={() => setClearPressed(true)}
                 onPressOut={() => setClearPressed(false)}
                 hitSlop={10}
-                pressRetentionOffset={12}>
+                pressRetentionOffset={12}
+                accessibilityRole="button"
+                accessibilityLabel="Clear search">
                 <Animated.View
                   style={{
                     width: 20,
@@ -137,7 +139,7 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   tint: {
-    backgroundColor: AuroraColors.surface,
+    backgroundColor: AuroraColors.surfaceStrong,
   },
   row: {
     flexDirection: 'row',

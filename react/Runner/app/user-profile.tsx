@@ -115,7 +115,12 @@ export default function UserProfileScreen() {
         borderBottomWidth: 1,
         borderBottomColor: barve.border,
       }]}>
-        <TouchableOpacity onPress={() => usmerjevalnik.back()} style={styles.backButtonIcon}>
+        <TouchableOpacity
+          onPress={() => usmerjevalnik.back()}
+          style={styles.backButtonIcon}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Go back">
           <IconSymbol name="chevron.left" size={24} color={barve.text} />
         </TouchableOpacity>
         <ThemedText type="h3">Profile</ThemedText>

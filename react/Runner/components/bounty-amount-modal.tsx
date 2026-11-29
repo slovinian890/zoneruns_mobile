@@ -50,7 +50,11 @@ export default function BountyAmountModal({ visible, hexes, myCoins, busy, onClo
               <IconSymbol name="bounty.fill" size={18} color={AuroraColors.primary} />
               <ThemedText type="h3">Set bounty</ThemedText>
             </View>
-            <TouchableOpacity onPress={handleClose}>
+            <TouchableOpacity
+              onPress={handleClose}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel="Close">
               <IconSymbol name="xmark" size={20} color={AuroraColors.textMuted} />
             </TouchableOpacity>
           </View>

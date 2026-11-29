@@ -153,7 +153,7 @@ export default function MessagesScreen() {
       <ScreenHeader
         title="Messages"
         onBack={() => router.back()}
-        actions={[{ icon: searching ? 'xmark' : 'plus', onPress: () => setSearching((s) => !s) }]}
+        actions={[{ icon: searching ? 'xmark' : 'plus', onPress: () => setSearching((s) => !s), accessibilityLabel: searching ? 'Cancel search' : 'New message' }]}
       />
 
       {searching && (

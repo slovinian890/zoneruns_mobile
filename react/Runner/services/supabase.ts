@@ -51,9 +51,16 @@ export interface Profile {
   // Which clan (if any) your runs currently claim/heal hexes for — see
   // set_active_group / migrations/017_clan_hex_warfare.sql.
   active_group_id: string | null;
+  // Not settable via UpdateProfileInput — see migrations/023_premium_subscription.sql's
+  // protect_premium_columns trigger, which is the real enforcement either way.
+  is_premium: boolean;
+  premium_hex_skin: PremiumHexSkin;
   created_at: string;
   updated_at: string;
 }
+
+/** Cosmetic hex-tile flair, unlockable with premium — see migrations/023_premium_subscription.sql. */
+export type PremiumHexSkin = 'solid' | 'rainbow' | 'gold' | 'sparkle';
 
 export interface ProfileSettings {
   id: string;
@@ -233,6 +240,9 @@ export interface UpdateProfileInput {
   location?: string | null;
   avatar_url?: string | null;
   trail_color?: string;
+  // is_premium deliberately isn't a field here — granting it is server-only
+  // (RevenueCat webhook / manual SQL for now). See Profile['is_premium'].
+  premium_hex_skin?: PremiumHexSkin;
 }
 
 // ============================================
@@ -292,6 +302,8 @@ export interface HexCell {
   userId: string | null;
   username: string | null;
   trailColor: string | null;
+  /** The owner's chosen hex flair, if premium — null for neutral hexes or free-tier owners (renders as 'solid'). */
+  hexSkin: PremiumHexSkin | null;
   /** Current defense level (1..maxLevel). Null when the hex is neutral/unclaimed. */
   level: number | null;
   /** Fortified ceiling, 2..5 — what the hex heals back up to when its owner runs over it. */
@@ -304,6 +316,19 @@ export interface HexCell {
   ownerGroupId: string | null;
   groupName: string | null;
   groupColor: string | null;
+  geojson: TerritoryGeoJSON;
+}
+
+/**
+ * One claimed hex's recent contest frequency, from get_hex_heat_in_bounds —
+ * premium-only "hot zones" overlay (migrations/023_premium_subscription.sql).
+ * Empty for non-premium callers rather than an error.
+ */
+export interface HexHeatCell {
+  hexCol: number;
+  hexRow: number;
+  /** Times this hex was weakened or stolen in the lookback window. 0 = calm. */
+  flipCount: number;
   geojson: TerritoryGeoJSON;
 }
 
@@ -501,6 +526,8 @@ export interface Group {
   is_public: boolean;
   invite_code: string;
   member_count: number;
+  /** 20 for a free-tier creator, 40 for a premium one — fixed at creation, see migrations/023_premium_subscription.sql. */
+  member_limit: number;
   created_by: string | null;
   created_at: string;
 }

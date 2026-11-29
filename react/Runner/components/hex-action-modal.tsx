@@ -54,16 +54,13 @@ export default function HexActionModal({
   if (!cell) return null;
 
   const isMine = isHexAlly(cell.userId, cell.ownerGroupId, myUserId, myGroupId);
-  const isNeutral = !cell.userId;
   const level = cell.level ?? 1;
   const maxLevel = cell.maxLevel ?? 2;
   const nextCost = isMine ? fortifyNextCost(maxLevel) : null;
 
-  const title = isNeutral
-    ? 'Unoccupied hex'
-    : cell.ownerGroupId
-      ? (isMine ? `Your clan: ${cell.groupName ?? '?'}` : `Clan ${cell.groupName ?? '?'}`)
-      : (isMine ? 'Your hex' : `Hex @${cell.username ?? '?'}`);
+  const title = cell.ownerGroupId
+    ? (isMine ? `Your clan: ${cell.groupName ?? '?'}` : `Clan ${cell.groupName ?? '?'}`)
+    : (isMine ? 'Your hex' : `Hex @${cell.username ?? '?'}`);
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -74,84 +71,80 @@ export default function HexActionModal({
               <IconSymbol name="hexagon.fill" size={18} color={AuroraColors.primary} />
               <ThemedText type="h3">{title}</ThemedText>
             </View>
-            <TouchableOpacity onPress={onClose}>
+            <TouchableOpacity
+              onPress={onClose}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel="Close">
               <IconSymbol name="xmark" size={20} color={AuroraColors.textMuted} />
             </TouchableOpacity>
           </View>
 
           <View style={styles.content}>
-            {isNeutral ? (
-              <ThemedText type="body" variant="secondary">
-                This hex is unoccupied. Run across it during a run to capture it.
+            {!!cell.ownerGroupId && (
+              <ThemedText type="caption" variant="muted">
+                Last captured by: @{cell.username ?? '?'} — any clan member can fortify this hex.
               </ThemedText>
-            ) : (
-              <>
-                {!!cell.ownerGroupId && (
-                  <ThemedText type="caption" variant="muted">
-                    Last captured by: @{cell.username ?? '?'} — any clan member can fortify this hex.
+            )}
+
+            <View style={styles.levelRow}>
+              <ThemedText type="bodyBold">Defense level {level}/{MAX_HEX_LEVEL}</ThemedText>
+              <LevelPips level={level} maxLevel={maxLevel} />
+            </View>
+
+            {cell.bountyTotal > 0 && (
+              <View style={styles.bountyNotice}>
+                <IconSymbol name="bounty.fill" size={16} color={AuroraColors.danger} />
+                <ThemedText type="bodySmall" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger} style={{ flex: 1 }}>
+                  {isMine
+                    ? `Someone is offering ${cell.bountyTotal} coins to clear this hex`
+                    : `Total bounty on this hex: ${cell.bountyTotal} coins`}
+                </ThemedText>
+              </View>
+            )}
+
+            {!isMine && cell.myBounty > 0 && (
+              <View style={styles.myBountyRow}>
+                <ThemedText type="bodySmall" variant="muted">Your bounty share: {cell.myBounty} coins</ThemedText>
+                <TouchableOpacity onPress={onCancelBounty} disabled={busy} hitSlop={10} style={styles.cancelBountyBtn}>
+                  <ThemedText type="bodySmall" lightColor={AuroraColors.primary} darkColor={AuroraColors.primary}>
+                    Cancel
                   </ThemedText>
-                )}
+                </TouchableOpacity>
+              </View>
+            )}
 
-                <View style={styles.levelRow}>
-                  <ThemedText type="bodyBold">Defense level {level}/{MAX_HEX_LEVEL}</ThemedText>
-                  <LevelPips level={level} maxLevel={maxLevel} />
+            <View style={styles.coinsRow}>
+              <IconSymbol name="coins.fill" size={14} color={AuroraColors.accentAmber} />
+              <ThemedText type="caption" variant="muted">{myCoins} coins available</ThemedText>
+            </View>
+
+            {isMine ? (
+              nextCost != null ? (
+                <GradientButton
+                  label={`Fortify to level ${maxLevel + 1} — ${nextCost} coins`}
+                  icon="lock.shield.fill"
+                  onPress={onFortify}
+                  disabled={busy || myCoins < nextCost}
+                  variant="primary"
+                />
+              ) : (
+                <View style={styles.maxedBadge}>
+                  <ThemedText type="bodySmall" variant="muted">Hex is fully fortified ({MAX_HEX_LEVEL}/{MAX_HEX_LEVEL})</ThemedText>
                 </View>
-
-                {cell.bountyTotal > 0 && (
-                  <View style={styles.bountyNotice}>
-                    <IconSymbol name="bounty.fill" size={16} color={AuroraColors.danger} />
-                    <ThemedText type="bodySmall" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger} style={{ flex: 1 }}>
-                      {isMine
-                        ? `Someone is offering ${cell.bountyTotal} coins to clear this hex`
-                        : `Total bounty on this hex: ${cell.bountyTotal} coins`}
-                    </ThemedText>
-                  </View>
-                )}
-
-                {!isMine && cell.myBounty > 0 && (
-                  <View style={styles.myBountyRow}>
-                    <ThemedText type="bodySmall" variant="muted">Your bounty share: {cell.myBounty} coins</ThemedText>
-                    <TouchableOpacity onPress={onCancelBounty} disabled={busy}>
-                      <ThemedText type="bodySmall" lightColor={AuroraColors.primary} darkColor={AuroraColors.primary}>
-                        Cancel
-                      </ThemedText>
-                    </TouchableOpacity>
-                  </View>
-                )}
-
-                <View style={styles.coinsRow}>
-                  <IconSymbol name="coins.fill" size={14} color={AuroraColors.accentAmber} />
-                  <ThemedText type="caption" variant="muted">{myCoins} coins available</ThemedText>
-                </View>
-
-                {isMine ? (
-                  nextCost != null ? (
-                    <GradientButton
-                      label={`Fortify to level ${maxLevel + 1} — ${nextCost} coins`}
-                      icon="lock.shield.fill"
-                      onPress={onFortify}
-                      disabled={busy || myCoins < nextCost}
-                      variant="primary"
-                    />
-                  ) : (
-                    <View style={styles.maxedBadge}>
-                      <ThemedText type="bodySmall" variant="muted">Hex is fully fortified ({MAX_HEX_LEVEL}/{MAX_HEX_LEVEL})</ThemedText>
-                    </View>
-                  )
-                ) : (
-                  <GradientButton
-                    label="Set bounty"
-                    icon="bounty.fill"
-                    onPress={onStartBounty}
-                    disabled={busy}
-                    variant="primary"
-                  />
-                )}
-              </>
+              )
+            ) : (
+              <GradientButton
+                label="Set bounty"
+                icon="bounty.fill"
+                onPress={onStartBounty}
+                disabled={busy}
+                variant="primary"
+              />
             )}
           </View>
 
-          <TouchableOpacity style={styles.skipButton} onPress={onClose}>
+          <TouchableOpacity style={styles.skipButton} onPress={onClose} hitSlop={6}>
             <ThemedText type="body" variant="muted">Close</ThemedText>
           </TouchableOpacity>
         </ThemedView>
@@ -224,6 +217,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  cancelBountyBtn: {
+    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.xs,
   },
   coinsRow: {
     flexDirection: 'row',

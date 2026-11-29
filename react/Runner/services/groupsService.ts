@@ -1,8 +1,10 @@
 /**
  * Groups – team competition.
  *
- * Anyone can create or join as many groups as they want (30-member cap per
- * group, enforced server-side by a trigger). A group is Public (searchable,
+ * Anyone can create or join as many groups as they want (20-member cap per
+ * group, 40 if the creator is premium — fixed at creation time, enforced
+ * server-side by a trigger, see migrations/023_premium_subscription.sql).
+ * A group is Public (searchable,
  * instant join) or Private (invite-code only) — every group has a code
  * either way, so joinGroupByCode() is the one path for both: a public
  * group's code travels along with it once it shows up in search, a private
@@ -24,8 +26,6 @@ import {
   MyActiveGroup,
 } from './supabase';
 import { getCurrentUser } from './authService';
-
-export const GROUP_MEMBER_LIMIT = 30;
 
 export const createGroup = async (
   name: string,

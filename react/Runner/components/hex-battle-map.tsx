@@ -16,13 +16,20 @@
  * by its owner (clan or solo); 'group' treats only clan-owned hexes as
  * "claimed" — solo-owned hexes fall back to the neutral mesh styling so the
  * board reads as groups fighting over tiles, not individual noise.
+ *
+ * Two premium-only extras layer on top, both opt-in via props: an
+ * individually-owned hex can carry an animated skin (rainbow/gold/sparkle —
+ * premium_hex_skin), and `heatMode` overlays a translucent, non-interactive
+ * "hot zones" tint from get_hex_heat_in_bounds showing which claimed hexes
+ * have been fought over most recently (green = calm through dark purple =
+ * hottest).
  */
 
 import { useRef, useEffect, useCallback, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { AuroraColors, Colors } from '@/constants/theme';
-import { HexCell, TerritoryGeoJSON } from '@/services/supabase';
+import { HexCell, HexHeatCell, PremiumHexSkin, TerritoryGeoJSON } from '@/services/supabase';
 import { HexCellId, hexCellKey } from '@/services/territoryService';
 
 export interface HexBattleMapProps {
@@ -37,6 +44,9 @@ export interface HexBattleMapProps {
   cells: HexCell[];
   /** Hexes currently queued for a multi-hex bounty placement — drawn with a bright dashed outline. */
   selected: HexCellId[];
+  /** Premium-only "hot zones" overlay — see get_hex_heat_in_bounds. Ignored (and cleared) while false. */
+  heatMode?: boolean;
+  heatCells?: HexHeatCell[];
   onBoundsChanged?: (minLat: number, maxLat: number, minLng: number, maxLng: number) => void;
   onHexTap: (cell: HexCell) => void;
 }
@@ -48,6 +58,8 @@ interface CellFeatureProps {
   userId: string | null;
   /** Already resolved to the clan's color when the hex is clan-owned, else the owner's trail color. */
   trailColor: string;
+  /** The owner's premium skin, if any — only rendered for individually-owned hexes (see hasSkin() in buildHTML). */
+  hexSkin: PremiumHexSkin | null;
   groupId: string | null;
   level: number | null;
   maxLevel: number | null;
@@ -55,8 +67,10 @@ interface CellFeatureProps {
 }
 
 const buildHTML = (lat: number, lng: number, isDark: boolean) => {
+  // `dark` read as near-black and unreadable against the app's own near-black UI —
+  // `liberty` is OpenFreeMap's standard colored style, far more legible as an inset.
   const styleUrl = isDark
-    ? 'https://tiles.openfreemap.org/styles/dark'
+    ? 'https://tiles.openfreemap.org/styles/liberty'
     : 'https://tiles.openfreemap.org/styles/positron';
 
   return `<!DOCTYPE html>
@@ -80,6 +94,16 @@ html,body{width:100%;height:100%;overflow:hidden}
 .bounty-label:before{display:none}
 .level-label{background:transparent;color:#fff;font-size:13px;font-weight:800;text-shadow:0 0 3px #000,0 0 4px #000;border:none;box-shadow:none;padding:0}
 .level-label:before{display:none}
+/* Premium hex skins — only the SVG-rendered subset of hexes gets a path DOM
+   node to animate (the rest stay on the canvas renderer for performance
+   with thousands of cells); filter animations don't touch fill/stroke so
+   they layer cleanly on top of whatever styleForCell already set. */
+.hex-skin-rainbow{animation:hexRainbow 3s linear infinite}
+@keyframes hexRainbow{0%{filter:hue-rotate(0deg) saturate(1.6)}100%{filter:hue-rotate(360deg) saturate(1.6)}}
+.hex-skin-gold{animation:hexGold 1.8s ease-in-out infinite}
+@keyframes hexGold{0%,100%{filter:brightness(1) drop-shadow(0 0 2px #FFD700)}50%{filter:brightness(1.45) drop-shadow(0 0 7px #FFD700)}}
+.hex-skin-sparkle{animation:hexSparkle 1.6s ease-in-out infinite}
+@keyframes hexSparkle{0%,100%{filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 1px #bfe9ff)}50%{filter:drop-shadow(0 0 9px #fff) drop-shadow(0 0 5px #8fd8ff)}}
 </style>
 </head>
 <body>
@@ -95,7 +119,14 @@ L.maplibreGL({style:'${styleUrl}',attribution:'&copy; OpenFreeMap &copy; OpenStr
 var dotIcon=L.divIcon({className:'dot',iconSize:[18,18],iconAnchor:[9,9]});
 var dot=L.marker([${lat},${lng}],{icon:dotIcon}).addTo(map);
 
+// Most hexes stay on the map's own canvas renderer (fast at thousands of
+// cells). Only the few with an animated premium skin get their own small
+// SVG-rendered layer, since canvas shapes have no DOM node for CSS filter
+// keyframes to target — see the hex-skin-* classes above.
+var svgRenderer=L.svg({padding:0.5});
 var hexLayer=L.layerGroup().addTo(map);
+var skinLayer=L.layerGroup().addTo(map);
+var heatLayer=L.layerGroup().addTo(map);
 var myIds=[];
 var myGroupId=null;
 var viewMode='individual';
@@ -103,6 +134,48 @@ var selectedSet={};
 var layersByKey={};
 var propsByKey={};
 var currentZoom=map.getZoom();
+var heatOn=false;
+var lastHeatFc=null;
+
+// Premium "hot zones" gradient — most-contested to calmest. Interpolated,
+// not bucketed, so it reads as a smooth temperature rather than hard bands.
+var HEAT_STOPS=[
+  [0.00,[67,160,71]],   // green — calm
+  [0.17,[253,216,53]],  // yellow
+  [0.34,[251,140,0]],   // orange
+  [0.50,[229,57,53]],   // red
+  [0.67,[139,0,0]],     // dark red
+  [0.84,[106,13,173]],  // purple
+  [1.00,[46,8,84]]      // dark purple — hottest
+];
+function heatColor(t){
+  t=Math.max(0,Math.min(1,t));
+  for(var i=0;i<HEAT_STOPS.length-1;i++){
+    var a=HEAT_STOPS[i], b=HEAT_STOPS[i+1];
+    if(t>=a[0] && t<=b[0]){
+      var lt=(t-a[0])/((b[0]-a[0])||1);
+      var r=Math.round(a[1][0]+(b[1][0]-a[1][0])*lt);
+      var g=Math.round(a[1][1]+(b[1][1]-a[1][1])*lt);
+      var bl=Math.round(a[1][2]+(b[1][2]-a[1][2])*lt);
+      return 'rgb('+r+','+g+','+bl+')';
+    }
+  }
+  var last=HEAT_STOPS[HEAT_STOPS.length-1][1];
+  return 'rgb('+last[0]+','+last[1]+','+last[2]+')';
+}
+function drawHeat(fc){
+  heatLayer.clearLayers();
+  if(!heatOn || !fc || !fc.features || !fc.features.length) return;
+  var maxFlip=1;
+  fc.features.forEach(function(f){ if(f.properties.flipCount>maxFlip) maxFlip=f.properties.flipCount; });
+  L.geoJSON(fc, {
+    interactive:false,
+    style:function(feature){
+      var t=feature.properties.flipCount/maxFlip;
+      return{color:'rgba(255,255,255,0.25)',weight:1,fillColor:heatColor(t),fillOpacity:0.55+0.25*t};
+    }
+  }).addTo(heatLayer);
+}
 
 // In 'group' view only clan-owned hexes count as "claimed" — a solo-owned
 // hex falls back to the same neutral styling as a truly unclaimed one, so
@@ -169,6 +242,12 @@ function updateTooltip(layer, p){
   }
 }
 
+// Only an individually-owned hex (no clan) carries its owner's personal
+// skin — a clan hex already reads via the clan's color/dashed outline.
+function hasSkin(p){
+  return !!(p.hexSkin && p.hexSkin !== 'solid' && !p.groupId);
+}
+
 function onEachCellFeature(feature, layer){
   var p = feature.properties;
   layersByKey[p.key] = layer;
@@ -179,17 +258,35 @@ function onEachCellFeature(feature, layer){
     }
   });
   updateTooltip(layer, p);
+  // Only the SVG-rendered (skinned) layer has a real path DOM node —
+  // canvas-rendered hexes have nothing here to attach a class to.
+  if(layer._path && hasSkin(p)){
+    layer._path.classList.add('hex-skin-' + p.hexSkin);
+  }
 }
 
 function draw(fc){
   hexLayer.clearLayers();
+  skinLayer.clearLayers();
   layersByKey = {};
   propsByKey = {};
   if(!fc || !fc.features) return;
-  L.geoJSON(fc, {
+  var plain = {type:'FeatureCollection', features:[]};
+  var skinned = {type:'FeatureCollection', features:[]};
+  fc.features.forEach(function(f){
+    (hasSkin(f.properties) ? skinned : plain).features.push(f);
+  });
+  L.geoJSON(plain, {
     style: function(feature){ return styleForCell(feature.properties); },
     onEachFeature: onEachCellFeature
   }).addTo(hexLayer);
+  if(skinned.features.length){
+    L.geoJSON(skinned, {
+      renderer: svgRenderer,
+      style: function(feature){ return styleForCell(feature.properties); },
+      onEachFeature: onEachCellFeature
+    }).addTo(skinLayer);
+  }
 }
 
 function redrawStyles(){
@@ -231,6 +328,8 @@ function msg(d){
     redrawStyles();
   }
   if(d.type==='pan'){map.panTo([d.lat,d.lng],{animate:true})}
+  if(d.type==='heatMode'){heatOn=!!d.on; drawHeat(lastHeatFc);}
+  if(d.type==='heatCells'){lastHeatFc=d.fc; drawHeat(d.fc);}
 }
 document.addEventListener('message',function(e){try{msg(JSON.parse(e.data))}catch(x){}});
 window.addEventListener('message',function(e){try{msg(JSON.parse(e.data))}catch(x){}});
@@ -254,6 +353,8 @@ export default function HexBattleMap({
   viewMode = 'individual',
   cells,
   selected,
+  heatMode = false,
+  heatCells = [],
   onBoundsChanged,
   onHexTap,
 }: HexBattleMapProps) {
@@ -307,6 +408,7 @@ export default function HexBattleMap({
           row: c.hexRow,
           userId: c.userId,
           trailColor: (c.ownerGroupId ? c.groupColor : c.trailColor) || '#6B7280',
+          hexSkin: c.hexSkin,
           groupId: c.ownerGroupId,
           level: c.level,
           maxLevel: c.maxLevel,
@@ -327,6 +429,26 @@ export default function HexBattleMap({
     send({ type: 'selected', keys: selectedKeys });
   }, [selectedKeys, send]);
 
+  const heatFeatureCollection = useMemo(
+    () => ({
+      type: 'FeatureCollection',
+      features: heatCells.map((c) => ({
+        type: 'Feature',
+        properties: { flipCount: c.flipCount },
+        geometry: c.geojson as TerritoryGeoJSON,
+      })),
+    }),
+    [heatCells],
+  );
+
+  useEffect(() => {
+    send({ type: 'heatCells', fc: heatFeatureCollection });
+  }, [heatFeatureCollection, send]);
+
+  useEffect(() => {
+    send({ type: 'heatMode', on: heatMode });
+  }, [heatMode, send]);
+
   const handleMessage = useCallback(
     (event: { nativeEvent: { data: string } }) => {
       try {
@@ -338,6 +460,8 @@ export default function HexBattleMap({
           send({ type: 'viewMode', mode: viewMode });
           send({ type: 'cells', fc: featureCollection });
           send({ type: 'selected', keys: selectedKeys });
+          send({ type: 'heatCells', fc: heatFeatureCollection });
+          send({ type: 'heatMode', on: heatMode });
         }
         if (d.type === 'bounds' && onBoundsRef.current) {
           onBoundsRef.current(d.s, d.n, d.w, d.e);
@@ -348,7 +472,7 @@ export default function HexBattleMap({
         }
       } catch {}
     },
-    [latitude, longitude, myUserId, myGroupId, viewMode, featureCollection, selectedKeys, cellsByKey, send],
+    [latitude, longitude, myUserId, myGroupId, viewMode, featureCollection, selectedKeys, heatFeatureCollection, heatMode, cellsByKey, send],
   );
 
   return (

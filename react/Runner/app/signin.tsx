@@ -180,6 +180,8 @@ export default function SignInScreen() {
                   placeholder="Choose a username"
                   autoCapitalize="none"
                   autoCorrect={false}
+                  textContentType="username"
+                  autoComplete="username"
                   editable={!nalaganje}
                 />
               </View>
@@ -195,6 +197,8 @@ export default function SignInScreen() {
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
+                textContentType="emailAddress"
+                autoComplete="email"
                 editable={!nalaganje}
               />
             </View>
@@ -209,6 +213,8 @@ export default function SignInScreen() {
                 secureTextEntry={!prikaziGeslo}
                 autoCapitalize="none"
                 autoCorrect={false}
+                textContentType={nacin === 'signin' ? 'password' : 'newPassword'}
+                autoComplete={nacin === 'signin' ? 'current-password' : 'new-password'}
                 editable={!nalaganje}
                 rightElement={
                   <TouchableOpacity onPress={() => setPrikaziGeslo(!prikaziGeslo)} style={styles.eyeIcon} hitSlop={8}>

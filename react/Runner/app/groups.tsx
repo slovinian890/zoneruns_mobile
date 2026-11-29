@@ -20,7 +20,6 @@ import {
   searchPublicGroups,
   joinGroupByCode,
   getGroupLeaderboard,
-  GROUP_MEMBER_LIMIT,
 } from '@/services/groupsService';
 import { formatArea } from '@/services/territoryService';
 import { Group, GroupWithRole, GroupLeaderboardEntry } from '@/services/supabase';
@@ -111,7 +110,7 @@ export default function GroupsScreen() {
           {!item.is_public && <IconSymbol name="lock.fill" size={12} color={AuroraColors.textMuted} style={{ marginLeft: 6 }} />}
           {item.role === 'owner' && <IconSymbol name="star.fill" size={12} color={AuroraColors.primary} style={{ marginLeft: 6 }} />}
         </View>
-        <ThemedText type="caption" variant="muted">{item.member_count}/{GROUP_MEMBER_LIMIT} members</ThemedText>
+        <ThemedText type="caption" variant="muted">{item.member_count}/{item.member_limit} members</ThemedText>
       </View>
       <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
     </TouchableOpacity>
@@ -124,7 +123,7 @@ export default function GroupsScreen() {
         <View style={[styles.colorDot, { backgroundColor: item.color }]} />
         <View style={{ flex: 1 }}>
           <ThemedText type="bodyBold">{item.name}</ThemedText>
-          <ThemedText type="caption" variant="muted">{item.member_count}/{GROUP_MEMBER_LIMIT} members</ThemedText>
+          <ThemedText type="caption" variant="muted">{item.member_count}/{item.member_limit} members</ThemedText>
         </View>
         {zeClan ? (
           <ThemedText type="bodySmall" variant="muted">Member</ThemedText>
@@ -156,7 +155,7 @@ export default function GroupsScreen() {
         <View style={[styles.colorDot, { backgroundColor: item.color }]} />
         <View style={{ flex: 1 }}>
           <ThemedText type="bodyBold">{item.name}</ThemedText>
-          <ThemedText type="caption" variant="muted">{item.member_count}/{GROUP_MEMBER_LIMIT} members</ThemedText>
+          <ThemedText type="caption" variant="muted">{item.member_count} members</ThemedText>
         </View>
         <ThemedText type="bodyBold" variant="primary">{formatArea(item.total_area_m2)}</ThemedText>
       </TouchableOpacity>
@@ -195,7 +194,7 @@ export default function GroupsScreen() {
       <ScreenHeader
         title="Groups"
         onBack={() => usmerjevalnik.back()}
-        actions={[{ icon: 'plus', onPress: () => usmerjevalnik.push('/create-group') }]}>
+        actions={[{ icon: 'plus', onPress: () => usmerjevalnik.push('/create-group'), accessibilityLabel: 'New group' }]}>
         <View style={styles.joinRow}>
           <Input
             style={styles.joinInput}

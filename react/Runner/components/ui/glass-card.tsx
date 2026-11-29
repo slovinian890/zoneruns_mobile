@@ -24,7 +24,7 @@ export function GlassCard({ children, style, padding = Spacing.md, onPress, disa
 
   const panel = (
     <View style={[styles.wrap, Shadows.card, { padding }, !onPress && style]}>
-      <BlurView intensity={20} tint="dark" style={StyleSheet.absoluteFillObject} />
+      <BlurView intensity={26} tint="dark" style={StyleSheet.absoluteFillObject} />
       <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.tint]} />
       <View style={styles.content}>{children}</View>
     </View>

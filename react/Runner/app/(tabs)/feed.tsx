@@ -131,12 +131,12 @@ const generirajPodrobnostiZemljevidHTML = (podatkiPoti: RouteData, jeTema: boole
 };
 
 export default function FeedScreen() {
-  useAmbientVariant('default');
   const insets = useSafeAreaInsets();
   const jeTema = true;
   const usmerjevalnik = useRouter();
   const [objave, setObjave] = useState<PostWithAuthor[]>([]);
   const [nalaganje, setNalaganje] = useState(true);
+  useAmbientVariant(nalaganje ? 'loading' : 'default');
   const [osvezevanje, setOsvezevanje] = useState(false);
   const [napakaFeeda, setNapakaFeeda] = useState<string | null>(null);
   const [trenutniUporabnikId, setTrenutniUporabnikId] = useState<string | null>(null);
@@ -601,7 +601,7 @@ export default function FeedScreen() {
 
   return (
     <ThemedView style={styles.container}>
-      <ScreenHeader title="Feed" actions={[{ icon: 'plus', onPress: () => setPrikaziUrejevalnik(true) }]} />
+      <ScreenHeader title="Feed" actions={[{ icon: 'plus', onPress: () => setPrikaziUrejevalnik(true), accessibilityLabel: 'New post' }]} />
 
       {napakaFeeda ? (
         <EmptyState

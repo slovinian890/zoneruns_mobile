@@ -69,26 +69,29 @@ export default function ForgotPasswordScreen() {
           <TouchableOpacity
             style={styles.backButton}
             onPress={() => router.back()}
-            activeOpacity={0.7}>
+            activeOpacity={0.7}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Go back">
             <IconSymbol name="chevron.left" size={24} color={barve.text} />
           </TouchableOpacity>
 
           <View style={styles.header}>
             <View style={styles.iconContainer}>
-              <Animated.View 
+              <Animated.View
                 style={[
                   styles.breathingRing,
                   {
                     backgroundColor: AuroraColors.surface,
                     transform: [{ scale: dihalniPulz }],
                   }
-                ]} 
+                ]}
               />
               <View style={[styles.iconWrapper, { backgroundColor: AuroraColors.primary + '26' }]}>
                 <IconSymbol name="checkmark.circle.fill" size={48} color={AuroraColors.primary} />
               </View>
             </View>
-            
+
             <ThemedText type="h2" style={styles.title}>Check your email</ThemedText>
             <ThemedText type="body" variant="secondary" style={styles.subtitle}>
               We&apos;ve sent a password reset link to
@@ -137,13 +140,16 @@ export default function ForgotPasswordScreen() {
           <TouchableOpacity
             style={styles.backButton}
             onPress={() => router.back()}
-            activeOpacity={0.7}>
+            activeOpacity={0.7}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Go back">
             <IconSymbol name="chevron.left" size={24} color={barve.text} />
           </TouchableOpacity>
 
           <View style={styles.header}>
             <View style={styles.iconContainer}>
-              <Animated.View 
+              <Animated.View
                 style={[
                   styles.breathingRing,
                   {
@@ -183,6 +189,8 @@ export default function ForgotPasswordScreen() {
                   keyboardType="email-address"
                   autoCapitalize="none"
                   autoCorrect={false}
+                  textContentType="emailAddress"
+                  autoComplete="email"
                   editable={!nalaganje}
                   autoFocus
                 />

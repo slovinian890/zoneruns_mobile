@@ -69,7 +69,7 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
   return (
     <View style={[styles.wrap, { bottom: insets.bottom + Spacing.sm }]} pointerEvents="box-none">
       <View style={[styles.bar, Shadows.floating]}>
-        <BlurView intensity={30} tint="dark" style={StyleSheet.absoluteFillObject} />
+        <BlurView intensity={45} tint="dark" style={StyleSheet.absoluteFillObject} />
         <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.tint]} />
         {state.routes.map((route, index) => {
           const { options } = descriptors[route.key];
@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
     borderTopColor: AuroraColors.highlight,
   },
   tint: {
-    backgroundColor: AuroraColors.surface,
+    backgroundColor: AuroraColors.surfaceStrong,
   },
   button: {
     flex: 1,

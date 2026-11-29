@@ -286,7 +286,12 @@ export default function AnalyticsScreen() {
           styles.header,
           { backgroundColor: jeTema ? barve.card : barve.backgroundSecondary, borderBottomWidth: 1, borderBottomColor: barve.border },
         ]}>
-        <TouchableOpacity onPress={() => usmerjevalnik.back()} style={styles.backButtonIcon}>
+        <TouchableOpacity
+          onPress={() => usmerjevalnik.back()}
+          style={styles.backButtonIcon}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Go back">
           <IconSymbol name="chevron.left" size={24} color={barve.text} />
         </TouchableOpacity>
         <ThemedText type="h3">Analytics</ThemedText>
@@ -440,7 +445,11 @@ export default function AnalyticsScreen() {
           <ThemedView style={[styles.modal, { backgroundColor: jeTema ? barve.card : '#FFFFFF' }]}>
             <View style={[styles.modalHeader, { backgroundColor: barve.primary }]}>
               <ThemedText type="bodyBold" lightColor={AuroraColors.onPrimary} darkColor={AuroraColors.onPrimary}>Export recap</ThemedText>
-              <TouchableOpacity onPress={() => setDeliModalVidna(false)}>
+              <TouchableOpacity
+                onPress={() => setDeliModalVidna(false)}
+                hitSlop={11}
+                accessibilityRole="button"
+                accessibilityLabel="Close">
                 <IconSymbol name="xmark" size={22} color={AuroraColors.onPrimary} />
               </TouchableOpacity>
             </View>

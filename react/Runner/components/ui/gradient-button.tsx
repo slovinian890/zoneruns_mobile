@@ -49,11 +49,14 @@ export function GradientButton({ label, icon, onPress, variant = 'primary', styl
   const isPrimary = variant === 'primary';
   const isDanger = variant === 'danger';
   const isFilled = isPrimary || isDanger;
-  // A light catch at the top-left corner so the fill reads as a dimensional,
-  // brushed surface rather than a flat glowing LED.
-  const gradientHighlight = isDanger ? '#FF9690' : '#8FE1EC';
+  // Primary stays mostly white/pale — like the reference's ghost glyph, the
+  // spectrum only bleeds in softly at the edges (pale sky one corner, pale
+  // peach the other) rather than filling the button as a flat colored brand
+  // fill. Danger keeps a warmer, more saturated Blush-to-Terracotta sweep
+  // since a stop/destructive action is meant to read as more alert.
+  const gradientHighlight = isDanger ? '#FBE3C9' : '#CFEAF5';
   const gradientFrom = isDanger ? AuroraColors.danger : AuroraColors.primary;
-  const gradientTo = isDanger ? AuroraColors.accentTerracotta : AuroraColors.primaryPressed;
+  const gradientTo = isDanger ? AuroraColors.accentTerracotta : '#F7D9CE';
   const foregroundColor = isDanger ? AuroraColors.text : isPrimary ? AuroraColors.onPrimary : AuroraColors.primary;
   const glow = isDanger ? Shadows.glowDanger : isPrimary ? Shadows.glowPrimary : Shadows.card;
 

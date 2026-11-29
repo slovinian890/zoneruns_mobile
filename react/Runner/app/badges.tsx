@@ -125,7 +125,7 @@ export default function BadgesScreen() {
         title="Achievements"
         subtitle={vrstice.length > 0 ? `${stevilOdklenjenih}/${vrstice.length} unlocked` : undefined}
         onBack={() => usmerjevalnik.back()}
-        actions={[{ icon: 'chart.line.uptrend.xyaxis', onPress: () => usmerjevalnik.push('/leaderboard') }]}
+        actions={[{ icon: 'chart.line.uptrend.xyaxis', onPress: () => usmerjevalnik.push('/leaderboard'), accessibilityLabel: 'Leaderboard' }]}
       />
 
       {nalaganje ? (

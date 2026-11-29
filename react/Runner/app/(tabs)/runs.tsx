@@ -17,11 +17,11 @@ import { getUserRuns, intervalToSeconds, deleteRun } from '@/services/runsServic
 import { Run } from '@/services/supabase';
 
 export default function RunsScreen() {
-  useAmbientVariant('focus');
   const insets = useSafeAreaInsets();
   const usmerjevalnik = useRouter();
   const [teki, setTeki] = useState<Run[]>([]);
   const [nalaganje, setNalaganje] = useState(true);
+  useAmbientVariant(nalaganje ? 'loading' : 'focus');
   const [osvezevanje, setOsvezevanje] = useState(false);
 
   useFocusEffect(
@@ -166,7 +166,7 @@ export default function RunsScreen() {
       <ScreenHeader
         title="My Runs"
         subtitle={`${mesecOznaka} · ${skupnaRazdalja} KM · ${stevilkaTekov}`}
-        actions={[{ icon: 'chart.line.uptrend.xyaxis', onPress: () => usmerjevalnik.push('/analytics') }]}
+        actions={[{ icon: 'chart.line.uptrend.xyaxis', onPress: () => usmerjevalnik.push('/analytics'), accessibilityLabel: 'Analytics' }]}
       />
 
       {teki.length === 0 ? (

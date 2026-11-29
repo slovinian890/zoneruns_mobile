@@ -13,6 +13,8 @@ export interface ScreenHeaderAction {
   icon: IconSymbolName;
   onPress: () => void;
   badge?: number;
+  /** VoiceOver label — this button has no visible text, so always pass one. */
+  accessibilityLabel: string;
 }
 
 interface ScreenHeaderProps {
@@ -24,14 +26,16 @@ interface ScreenHeaderProps {
   children?: ReactNode;
 }
 
-function HeaderIconButton({ icon, onPress, badge }: ScreenHeaderAction) {
+function HeaderIconButton({ icon, onPress, badge, accessibilityLabel }: ScreenHeaderAction) {
   const [pressed, setPressed] = useState(false);
   return (
     <Pressable
       onPress={onPress}
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
-      hitSlop={8}>
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}>
       <Animated.View
         style={{
           transform: [{ scale: pressed ? 0.92 : 1 }],
@@ -40,7 +44,7 @@ function HeaderIconButton({ icon, onPress, badge }: ScreenHeaderAction) {
           transitionTimingFunction: 'ease-out',
         }}>
         <View style={styles.iconBtn}>
-          <BlurView intensity={20} tint="dark" style={StyleSheet.absoluteFillObject} />
+          <BlurView intensity={32} tint="dark" style={StyleSheet.absoluteFillObject} />
           <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.iconBtnTint]} />
           <IconSymbol name={icon} size={18} color={AuroraColors.text} />
           {!!badge && (
@@ -66,9 +70,16 @@ export function ScreenHeader({ title, subtitle, onBack, actions, children }: Scr
 
   return (
     <View style={[styles.container, { paddingTop: insets.top + Spacing.sm }]}>
+      <BlurView intensity={28} tint="dark" style={StyleSheet.absoluteFillObject} />
+      <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.barTint]} />
       <View style={styles.row}>
         {onBack && (
-          <Pressable onPress={onBack} hitSlop={8} style={styles.backBtn}>
+          <Pressable
+            onPress={onBack}
+            hitSlop={8}
+            style={styles.backBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Go back">
             <IconSymbol name="chevron.left" size={22} color={AuroraColors.text} />
           </Pressable>
         )}
@@ -97,6 +108,9 @@ const styles = StyleSheet.create({
   container: {
     paddingHorizontal: Spacing.md,
     paddingBottom: Spacing.md,
+  },
+  barTint: {
+    backgroundColor: AuroraColors.surfaceStrong,
   },
   row: {
     flexDirection: 'row',
@@ -132,7 +146,7 @@ const styles = StyleSheet.create({
     borderTopColor: AuroraColors.highlight,
   },
   iconBtnTint: {
-    backgroundColor: AuroraColors.surface,
+    backgroundColor: AuroraColors.surfaceStrong,
   },
   badge: {
     position: 'absolute',

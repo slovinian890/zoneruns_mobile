@@ -46,10 +46,11 @@ export interface TerritoryMapProps {
 
 const buildHTML = (lat: number, lng: number, isDark: boolean, trailColor: string) => {
   // Free, keyless, unlimited vector tiles (no API key, no rate limit) via MapLibre GL,
-  // rendered as a Leaflet layer through the maplibre-gl-leaflet plugin. Dark mode is a
-  // real OpenFreeMap style now, not a CSS filter over raster tiles.
+  // rendered as a Leaflet layer through the maplibre-gl-leaflet plugin. `dark` read as
+  // near-black and unreadable against the app's own near-black UI — `liberty` is
+  // OpenFreeMap's standard colored style, far more legible as an inset.
   const styleUrl = isDark
-    ? 'https://tiles.openfreemap.org/styles/dark'
+    ? 'https://tiles.openfreemap.org/styles/liberty'
     : 'https://tiles.openfreemap.org/styles/positron';
 
   const hexToRgb = (hex: string) => {

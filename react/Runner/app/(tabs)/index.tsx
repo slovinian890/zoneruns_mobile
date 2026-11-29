@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   TouchableOpacity,
   Alert,
+  Linking,
 } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useEffect, useState, useRef, useCallback } from 'react';
@@ -28,12 +29,14 @@ import BountyAmountModal from '@/components/bounty-amount-modal';
 import { createRun, secondsToInterval, calculatePace } from '@/services/runsService';
 import { updateUserStatsAfterRun, checkAndAwardAchievements, getCurrentUserStats } from '@/services/statsService';
 import { getCurrentUser } from '@/services/authService';
-import { Run, RouteData, HexCell, ClaimTerritoryResult, MyActiveGroup } from '@/services/supabase';
+import { Run, RouteData, HexCell, HexHeatCell, ClaimTerritoryResult, MyActiveGroup } from '@/services/supabase';
 import { getMyActiveGroup } from '@/services/groupsService';
+import { getCurrentProfile } from '@/services/profileService';
 import PostRunModal from '@/components/post-run-modal';
 import { getTrailColor, DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
 import {
   getHexesInBounds,
+  getHexHeatInBounds,
   claimTerritoryFromRun,
   getMyTerritoryStats,
   isLoopReady,
@@ -44,6 +47,7 @@ import {
   hexCellKey,
   latLngToHexCell,
   isHexAlly,
+  MAX_HEX_LEVEL,
   HexCellId,
 } from '@/services/territoryService';
 import { getPlaceLabel, notifyAttackVictims, zoneWord } from '@/services/notificationsService';
@@ -128,7 +132,7 @@ export default function HomeScreen() {
 
   // ── Mode ──
   const [nacin, setNacin] = useState<Nacin>('idle');
-  useAmbientVariant(nacin === 'running' ? 'active' : 'default');
+  useAmbientVariant(nalaganje ? 'loading' : nacin === 'running' ? 'active' : 'default');
 
   // ── Run state ──
   const [razdalja, setRazdalja] = useState(0);
@@ -206,6 +210,12 @@ export default function HomeScreen() {
   // set_active_group / migrations/017_clan_hex_warfare.sql. Null = solo.
   const [mojKlan, setMojKlan] = useState<MyActiveGroup | null>(null);
   const zadnjiOkvirRef = useRef<{ minLat: number; maxLat: number; minLng: number; maxLng: number } | null>(null);
+  // ── Premium ──
+  // Gates: unlimited Ghost Run, the hot-zones heat overlay below, and (server-side
+  // only, see groupsService.ts) a bigger clan cap. See migrations/023_premium_subscription.sql.
+  const [jePremium, setJePremium] = useState(false);
+  const [pokaziVroceObmocje, setPokaziVroceObmocje] = useState(false);
+  const [hexVroceObmocje, setHexVroceObmocje] = useState<HexHeatCell[]>([]);
 
   // ── Fortify & bounty on the competition map ──
   const [mojiKovanci, setMojiKovanci] = useState(0);
@@ -228,6 +238,7 @@ export default function HomeScreen() {
         const danes = new Date().toISOString().split('T')[0];
         setDuhTekZeUporabljenDanes(!!rezultat.success && rezultat.stats?.last_ghost_run_date === danes);
       });
+      getCurrentProfile().then((rezultat) => setJePremium(!!rezultat.profile?.is_premium));
     }, []),
   );
 
@@ -662,9 +673,33 @@ export default function HomeScreen() {
       zadnjiOkvirRef.current = { minLat, maxLat, minLng, maxLng };
       const podatki = await getHexesInBounds(minLat, minLng, maxLat, maxLng);
       setHexCelice(podatki);
+      if (pokaziVroceObmocje) {
+        getHexHeatInBounds(minLat, minLng, maxLat, maxLng).then(setHexVroceObmocje);
+      }
     },
-    [],
+    [pokaziVroceObmocje],
   );
+
+  // ── Premium "hot zones" heat overlay — see hex-battle-map.tsx ──
+  // Gated: non-premium taps get an upsell instead of ever fetching (the RPC
+  // would just hand back an empty array anyway, but no reason to ask).
+  const preklopiVroceObmocje = useCallback(() => {
+    if (!jePremium) {
+      Alert.alert(
+        'Premium feature',
+        'The hot zones heat map — showing where territory is being fought over most — is a premium feature.',
+      );
+      return;
+    }
+    setPokaziVroceObmocje((prejsnje) => {
+      const naslednje = !prejsnje;
+      const okvir = zadnjiOkvirRef.current;
+      if (naslednje && okvir) {
+        getHexHeatInBounds(okvir.minLat, okvir.minLng, okvir.maxLat, okvir.maxLng).then(setHexVroceObmocje);
+      }
+      return naslednje;
+    });
+  }, [jePremium]);
 
   // Reload hexes for the current bounds — called after fortify/bounty, since
   // the level/bounty on the map change without the map being panned.
@@ -707,9 +742,12 @@ export default function HomeScreen() {
   }, [lokacija, osveziMojeKovance, naloziOzemljaVOkviru]);
 
   // ── Hex tap on the battle map ──
+  // Neutral hexes aren't a valid fortify or bounty target — tapping one is
+  // a no-op instead of popping up a modal that just says so.
   const obdelajDotikPolja = useCallback(
     (celica: HexCell) => {
-      const jeSovraznik = !!celica.userId && !isHexAlly(celica.userId, celica.ownerGroupId, uporabnikId, mojKlan?.group_id ?? null);
+      if (!celica.userId) return;
+      const jeSovraznik = !isHexAlly(celica.userId, celica.ownerGroupId, uporabnikId, mojKlan?.group_id ?? null);
       if (nacinIzbire && jeSovraznik) {
         setIzbranaPoljaNagrade((prej) => {
           const key = hexCellKey({ col: celica.hexCol, row: celica.hexRow });
@@ -741,7 +779,7 @@ export default function HomeScreen() {
     if (rezultat.success) {
       setPrikaziModalPolja(false);
       setAktivnoPolje(null);
-      Alert.alert('Hex fortified! 🛡️', `Defense level now ${rezultat.new_level}/5 (−${rezultat.cost} coins).`);
+      Alert.alert('Hex fortified! 🛡️', `Defense level now ${rezultat.new_level}/${MAX_HEX_LEVEL} (−${rezultat.cost} coins).`);
       await Promise.all([osveziHexCelice(), osveziMojeKovance()]);
     } else {
       Alert.alert('Fortify failed', sporociloZaNapakoPolja(rezultat.reason));
@@ -831,6 +869,15 @@ export default function HomeScreen() {
           <ThemedText type="body" variant="secondary" style={{ textAlign: 'center', marginTop: Spacing.md }}>
             {sporocilNapake}
           </ThemedText>
+          <TouchableOpacity
+            onPress={() => Linking.openSettings()}
+            style={styles.openSettingsBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Open Settings">
+            <ThemedText type="bodyBold" lightColor={AuroraColors.primary} darkColor={AuroraColors.primary}>
+              Open Settings
+            </ThemedText>
+          </TouchableOpacity>
         </View>
       </ThemedView>
     );
@@ -850,7 +897,12 @@ export default function HomeScreen() {
           <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.headerTint]} />
           <View style={styles.headerContent}>
             <View style={styles.headerTitleRow}>
-              <TouchableOpacity onPress={() => setNacin('idle')} style={styles.backBtn}>
+              <TouchableOpacity
+                onPress={() => setNacin('idle')}
+                style={styles.backBtn}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Go back">
                 <IconSymbol name="chevron.left" size={22} color={AuroraColors.primary} />
               </TouchableOpacity>
               <IconSymbol name="hexagon.fill" size={26} color={AuroraColors.primary} />
@@ -889,6 +941,27 @@ export default function HomeScreen() {
           </View>
 
           <TouchableOpacity
+            onPress={preklopiVroceObmocje}
+            style={[
+              styles.ghostToggle,
+              pokaziVroceObmocje ? styles.ghostToggleActive : styles.ghostToggleInactive,
+              { marginTop: Spacing.sm, marginBottom: 0 },
+            ]}>
+            <IconSymbol
+              name={jePremium ? 'flame.fill' : 'lock.fill'}
+              size={14}
+              color={pokaziVroceObmocje ? AuroraColors.onPrimary : AuroraColors.textMuted}
+            />
+            <ThemedText
+              type="caption"
+              lightColor={pokaziVroceObmocje ? AuroraColors.onPrimary : undefined}
+              darkColor={pokaziVroceObmocje ? AuroraColors.onPrimary : undefined}
+              variant={pokaziVroceObmocje ? undefined : 'muted'}>
+              {jePremium ? 'Hot zones' : 'Hot zones — premium'}
+            </ThemedText>
+          </TouchableOpacity>
+
+          <TouchableOpacity
             onPress={preklopiNacinIzbire}
             style={[styles.ghostToggle, nacinIzbire ? styles.ghostToggleActive : styles.ghostToggleInactive, { marginTop: Spacing.sm, marginBottom: 0 }]}>
             <IconSymbol name="bounty.fill" size={14} color={nacinIzbire ? AuroraColors.onPrimary : AuroraColors.textMuted} />
@@ -911,6 +984,8 @@ export default function HomeScreen() {
           viewMode={pogledOzemlja === 'skupine' ? 'group' : 'individual'}
           cells={hexCelice}
           selected={izbranaPoljaNagrade}
+          heatMode={pokaziVroceObmocje}
+          heatCells={hexVroceObmocje}
           onBoundsChanged={naloziOzemljaVOkviru}
           onHexTap={obdelajDotikPolja}
         />
@@ -1036,11 +1111,11 @@ export default function HomeScreen() {
             )}
             <TouchableOpacity
               onPress={() => setDuhTek((v) => !v)}
-              disabled={duhTekZeUporabljenDanes}
+              disabled={duhTekZeUporabljenDanes && !jePremium}
               style={[
                 styles.ghostToggle,
                 duhTek ? styles.ghostToggleActive : styles.ghostToggleInactive,
-                duhTekZeUporabljenDanes && styles.ghostToggleDisabled,
+                duhTekZeUporabljenDanes && !jePremium && styles.ghostToggleDisabled,
               ]}>
               <IconSymbol
                 name="ghost.fill"
@@ -1052,9 +1127,13 @@ export default function HomeScreen() {
                 lightColor={duhTek ? AuroraColors.onPrimary : undefined}
                 darkColor={duhTek ? AuroraColors.onPrimary : undefined}
                 variant={duhTek ? undefined : 'muted'}>
-                {duhTekZeUporabljenDanes
+                {duhTekZeUporabljenDanes && !jePremium
                   ? 'Ghost run already used today'
-                  : duhTek ? "Ghost run — victims won't be notified" : 'Ghost run'}
+                  : duhTek
+                    ? jePremium
+                      ? 'Ghost run — unlimited with premium'
+                      : "Ghost run — victims won't be notified"
+                    : 'Ghost run'}
               </ThemedText>
             </TouchableOpacity>
             <View style={styles.buttonRow}>
@@ -1119,6 +1198,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: Spacing.md,
+  },
+  openSettingsBtn: {
+    marginTop: Spacing.lg,
+    minHeight: 44,
+    paddingHorizontal: Spacing.lg,
+    justifyContent: 'center',
   },
   header: {
     paddingBottom: Spacing.md,

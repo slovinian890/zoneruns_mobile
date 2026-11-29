@@ -16,6 +16,7 @@ import {
   ClaimTerritoryResult,
   TerritoryFeature,
   HexCell,
+  HexHeatCell,
   FortifyHexResult,
   PlaceBountyResult,
   CancelBountyResult,
@@ -284,6 +285,7 @@ export async function getHexesInBounds(
         userId: row.user_id,
         username: row.username,
         trailColor: row.trail_color,
+        hexSkin: row.hex_skin,
         level: row.level,
         maxLevel: row.max_level,
         bountyTotal: Number(row.bounty_total) || 0,
@@ -295,6 +297,48 @@ export async function getHexesInBounds(
       }));
   } catch (e) {
     console.warn('getHexesInBounds exception:', e);
+    return [];
+  }
+}
+
+/**
+ * Premium-only "hot zones" overlay — how often each claimed hex in view has
+ * been weakened/stolen in the last `hours` (default 24). Resolves to an
+ * empty array for non-premium callers (the RPC itself gates it — see
+ * migrations/023_premium_subscription.sql) rather than an error, so callers
+ * don't need to check premium status themselves before fetching.
+ */
+export async function getHexHeatInBounds(
+  minLat: number,
+  minLng: number,
+  maxLat: number,
+  maxLng: number,
+  hours: number = 24,
+): Promise<HexHeatCell[]> {
+  try {
+    const { data, error } = await supabase.rpc('get_hex_heat_in_bounds', {
+      min_lat: minLat,
+      min_lng: minLng,
+      max_lat: maxLat,
+      max_lng: maxLng,
+      p_hours: hours,
+    });
+
+    if (error) {
+      console.warn('getHexHeatInBounds error:', error.message);
+      return [];
+    }
+
+    return (data ?? [])
+      .filter((row: any) => !!row.geojson)
+      .map((row: any) => ({
+        hexCol: row.hex_col,
+        hexRow: row.hex_row,
+        flipCount: Number(row.flip_count) || 0,
+        geojson: JSON.parse(row.geojson),
+      }));
+  } catch (e) {
+    console.warn('getHexHeatInBounds exception:', e);
     return [];
   }
 }

@@ -1,9 +1,14 @@
 /**
- * Absolute Zero Design System — Glacial
- * Deep ink-teal glass with a muted glacier-teal brand accent (not a raw
- * electric cyan — full-saturation cyan across large surfaces reads as glare,
- * not premium) and a softened signal-red rival/danger color. Strategy,
- * focus, precision, without fatiguing the eye on a screen you look at mid-run.
+ * Ghost Design System — the UI chrome itself (buttons, tabs, borders, icons,
+ * links) is neutral black/white/gray, the way the reference app's actual
+ * interface is: bold white text on near-black, nothing tinted. The soft
+ * iridescent pastel spectrum (Dusk → Blush → Peach → Lime → Mint → Sky)
+ * never fills ordinary controls — it only shows up as atmosphere: the
+ * blurred ambient background, the one hero action button's sheen, the
+ * profile ring, and the territory map's "this hex is mine" color. Confining
+ * it to those few spots is what keeps it reading as a deliberate accent
+ * instead of "a blue app" — spend it like the reference spends it on its
+ * ghost glyph: softly, on one or two things, never as a flat brand fill.
  * Every token below keeps its old name so nothing downstream has to change,
  * only what it resolves to.
  * Built dark-first: the app always renders this palette regardless of the
@@ -18,57 +23,66 @@ export const AuroraColors = {
   // bg: the deepest layer, painted once by <AmbientBackground/> behind the
   // whole app. bgElevated: sheets, modals, anything that should read as
   // "above" the ambient background rather than part of it.
-  bg: '#0A1720',
-  bgElevated: '#122733',
-  mapBase: '#0B1B22',
+  bg: '#0F0F0F',
+  bgElevated: '#1A1A1D',
+  mapBase: '#0C0C0E',
 
   // ── Surfaces ──
-  // surface: translucent glass (pair with expo-blur) for GlassCard.
+  // surface: translucent glass (pair with expo-blur) for GlassCard. Neutral
+  // white glass over a neutral black base, not a brand-tinted one — the
+  // color comes from what drifts behind it, not from the glass itself.
+  // surfaceStrong: same idea but for persistent chrome (header bar, tab bar)
+  // that needs to stay legible over the busy ambient photo, not just content
+  // cards — noticeably less see-through than `surface`.
   // surfaceSolid: an opaque fallback for places blur isn't worth the cost.
-  surface: 'rgba(42, 74, 86, 0.48)',
-  surfaceSolid: '#1B2E38',
-  border: 'rgba(158, 196, 209, 0.12)',
-  highlight: 'rgba(255, 255, 255, 0.08)', // 1px top edge on glass cards
-  scrim: 'rgba(5, 10, 16, 0.82)', // full-screen modal backdrop
+  surface: 'rgba(255, 255, 255, 0.1)',
+  surfaceStrong: 'rgba(255, 255, 255, 0.18)',
+  surfaceSolid: '#1E1E22',
+  border: 'rgba(255, 255, 255, 0.12)',
+  highlight: 'rgba(255, 255, 255, 0.09)', // 1px top edge on glass cards
+  scrim: 'rgba(0, 0, 0, 0.85)', // full-screen modal backdrop
 
   // ── Brand ──
-  // A glacier teal, not a raw electric cyan — desaturated and hue-shifted a
-  // touch toward green so a full-bleed fill (a button, a selected pill)
-  // reads as polished stone, not an LED.
-  primary: '#4DB8C7',
-  primaryPressed: '#276B7A',
+  // Ghost white, not a hue — ordinary buttons, the selected tab, borders and
+  // icons stay neutral so the spectrum reads as a rare accent rather than a
+  // wash over everything. Territory's "mine" color is its own token below,
+  // not this one — map hexes need real color-coding, generic UI chrome doesn't.
+  primary: '#F2F2F4',
+  primaryPressed: '#C7C7CC',
   // Spent in exactly one place: a press-triggered spark, never a resting
-  // fill. The one warm note against an otherwise all-cool palette.
-  neon: '#F4FF3D',
+  // fill. Lime — the one warm-bright note against the cooler resting palette.
+  neon: '#F4E97A',
   // Soft tinted-primary fill for icon badges/rings (EmptyState, achievements) —
   // primary at low opacity, named so it isn't re-derived as a one-off rgba() string.
-  primarySoft: 'rgba(77, 184, 199, 0.14)',
-  // Teal is light enough that text/icons on a primary- or accent-filled
-  // surface still need a dark foreground to stay readable.
-  onPrimary: '#0A1720',
+  primarySoft: 'rgba(242, 242, 244, 0.12)',
+  // Text/icons on a primary- or accent-filled surface need a dark foreground
+  // to stay readable now that primary itself is near-white.
+  onPrimary: '#0F0F0F',
 
   // ── Accents ──
-  accentAmber: '#E8C23C',
-  accentTerracotta: '#AE1F3C',
-  accentForest: '#0F3240',
+  accentAmber: '#F7C48A', // Peach
+  accentTerracotta: '#E0716E', // Blush, deepened — gradient-to for danger fills
+  accentForest: '#4B527C', // Dusk — the one deep/cool shadow note in the spectrum
 
   // ── Text ──
-  // A warm-neutral near-white, not a saturated ice blue — easier to read for
-  // more than a glance, the way a matte display is easier than a glossy one.
-  text: '#E7ECEA',
-  textMuted: '#9BB0B8',
-  textFaint: '#5E7480',
+  // Near-white, not warm-tinted — "Ghost" — easy to read for more than a
+  // glance against the neutral black base.
+  text: '#F5F5F7',
+  textMuted: '#A3A3AA',
+  textFaint: '#68686F',
 
   // ── Status ──
-  success: '#3DBE9B',
-  warning: '#E8C23C',
-  danger: '#F2554F',
+  success: '#7BDFC2', // Mint shifted toward green, distinct from brand Mint
+  warning: '#F7C48A', // Peach
+  danger: '#FF9F9E', // Blush
 
   // ── Territory zone states (the Compete map) ──
-  zoneMine: '#4DB8C7',
-  zoneRival: '#F2554F',
-  zoneContested: '#E8C23C',
-  zoneNeutral: '#17262E',
+  // Mint lives here, not in `primary` — the map is the one place generic UI
+  // chrome doesn't apply, since "whose hex is this" has to read as color.
+  zoneMine: '#6FD6E3',
+  zoneRival: '#FF9F9E',
+  zoneContested: '#F7C48A',
+  zoneNeutral: '#1A1A1E',
 
   transparent: 'transparent',
 
@@ -76,11 +90,11 @@ export const AuroraColors = {
   // Older screens were written against these names; repointed to the closest
   // new-palette equivalent so nothing breaks while the whole app reads from
   // the same tokens above. Prefer the names above in new code.
-  background: '#0A1720', // == bg
-  accent: '#E8C23C', // == accentAmber
-  textSecondary: '#9BB0B8', // == textMuted
-  forestGreen: '#0F3240', // == accentForest
-  leafGreen: '#4DB8C7',
+  background: '#0F0F0F', // == bg
+  accent: '#F7C48A', // == accentAmber
+  textSecondary: '#A3A3AA', // == textMuted
+  forestGreen: '#4B527C', // == accentForest
+  leafGreen: '#6FD6E3', // == zoneMine (Mint) — kept a spectrum hue, not primary
 };
 
 const auroraTheme = {
@@ -242,8 +256,9 @@ export const Shadows = {
  */
 export const GradientRings = {
   colors: [
-    AuroraColors.primary,
-    AuroraColors.accentAmber + '80', // 50% opacity
+    AuroraColors.zoneMine, // Mint
+    AuroraColors.accentTerracotta + 'CC', // Blush, ~80% opacity
+    AuroraColors.accentAmber + '80', // Peach, 50% opacity
     AuroraColors.surfaceSolid + '40', // 25% opacity
   ],
   breathing: {

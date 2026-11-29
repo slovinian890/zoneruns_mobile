@@ -112,7 +112,11 @@ export default function PostRunModal({
           {/* Header */}
           <View style={[styles.header, { backgroundColor: barve.primary }]}>
             <ThemedText style={styles.headerTitle}>Post your run</ThemedText>
-            <TouchableOpacity onPress={onClose}>
+            <TouchableOpacity
+              onPress={onClose}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Close">
               <IconSymbol name="xmark" size={24} color="#FFFFFF" />
             </TouchableOpacity>
           </View>
