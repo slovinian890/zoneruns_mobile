@@ -54,6 +54,8 @@ export interface Profile {
   // Not settable via UpdateProfileInput — see migrations/023_premium_subscription.sql's
   // protect_premium_columns trigger, which is the real enforcement either way.
   is_premium: boolean;
+  /** When the current paid premium period ends (null = never bought, or granted by hand). See migrations/024_in_app_purchases.sql. */
+  premium_expires_at?: string | null;
   premium_hex_skin: PremiumHexSkin;
   created_at: string;
   updated_at: string;
@@ -412,7 +414,7 @@ export interface CoinTransaction {
   run_id: string | null;
   amount: number;
   distance_km: number;
-  kind: 'run' | 'login' | 'fortify' | 'bounty_place' | 'bounty_payout' | 'bounty_refund';
+  kind: 'run' | 'login' | 'fortify' | 'bounty_place' | 'bounty_payout' | 'bounty_refund' | 'purchase' | 'purchase_refund';
   created_at: string;
 }
 

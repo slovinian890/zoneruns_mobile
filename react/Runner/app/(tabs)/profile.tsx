@@ -493,6 +493,17 @@ export default function ProfileScreen() {
             </View>
           </GlassCard>
 
+          <GlassCard onPress={() => usmerjevalnik.push('/store')} style={styles.territoryCardWrap}>
+            <View style={styles.territoryCard}>
+              <IconSymbol name="bag.fill" size={22} color={AuroraColors.accentAmber} />
+              <View style={{ flex: 1 }}>
+                <ThemedText type="h3" variant="primary">Store</ThemedText>
+                <ThemedText type="bodySmall" variant="muted">Coins, heroes and Premium</ThemedText>
+              </View>
+              <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
+            </View>
+          </GlassCard>
+
           <GlassCard onPress={() => usmerjevalnik.push('/heroes')} style={styles.territoryCardWrap}>
             <View style={styles.territoryCard}>
               <View style={styles.heroCardPreview}>

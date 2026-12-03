@@ -1,0 +1,184 @@
+{
+  "appPolicies" : {
+    "eula" : "",
+    "policies" : [
+      {
+        "locale" : "en_US",
+        "policyText" : "",
+        "policyURL" : ""
+      }
+    ]
+  },
+  "identifier" : "5A1E7C2B",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    {
+      "displayPrice" : "0.99",
+      "familyShareable" : false,
+      "internalID" : "6700000001",
+      "localizations" : [
+        {
+          "description" : "100 coins to spend on heroes, fortifying and bounties.",
+          "displayName" : "Pouch of coins",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.filip90.runner.coins.100",
+      "referenceName" : "Coins 100",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "4.99",
+      "familyShareable" : false,
+      "internalID" : "6700000002",
+      "localizations" : [
+        {
+          "description" : "550 coins to spend on heroes, fortifying and bounties.",
+          "displayName" : "Bag of coins",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.filip90.runner.coins.550",
+      "referenceName" : "Coins 550",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "9.99",
+      "familyShareable" : false,
+      "internalID" : "6700000003",
+      "localizations" : [
+        {
+          "description" : "1200 coins to spend on heroes, fortifying and bounties.",
+          "displayName" : "Chest of coins",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.filip90.runner.coins.1200",
+      "referenceName" : "Coins 1200",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "4.99",
+      "familyShareable" : false,
+      "internalID" : "6700000004",
+      "localizations" : [
+        {
+          "description" : "Unlock the legendary Fire Dragon hero.",
+          "displayName" : "Fire Dragon",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.filip90.runner.hero.fire_dragon",
+      "referenceName" : "Hero Fire Dragon",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "2.99",
+      "familyShareable" : false,
+      "internalID" : "6700000005",
+      "localizations" : [
+        {
+          "description" : "Unlock the epic Kitsune hero.",
+          "displayName" : "Kitsune",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.filip90.runner.hero.kitsune",
+      "referenceName" : "Hero Kitsune",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "2.99",
+      "familyShareable" : false,
+      "internalID" : "6700000006",
+      "localizations" : [
+        {
+          "description" : "Unlock the epic Shadow Sovereign hero.",
+          "displayName" : "Shadow Sovereign",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.filip90.runner.hero.shadow_sovereign",
+      "referenceName" : "Hero Shadow Sovereign",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "2.99",
+      "familyShareable" : false,
+      "internalID" : "6700000007",
+      "localizations" : [
+        {
+          "description" : "Unlock the epic Lich King hero.",
+          "displayName" : "Lich King",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.filip90.runner.hero.lich_king",
+      "referenceName" : "Hero Lich King",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : []
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "21600001",
+      "localizations" : [],
+      "name" : "ZoneRuns Premium",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "29.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6700000008",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Unlimited Ghost Runs, hot zones, hex skins and bigger clans.",
+              "displayName" : "Premium (yearly)",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.filip90.runner.premium.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Premium Yearly",
+          "subscriptionGroupID" : "21600001",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : []
+        },
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "3.99",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "6700000009",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Unlimited Ghost Runs, hot zones, hex skins and bigger clans.",
+              "displayName" : "Premium (monthly)",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.filip90.runner.premium.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Premium Monthly",
+          "subscriptionGroupID" : "21600001",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : []
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}
