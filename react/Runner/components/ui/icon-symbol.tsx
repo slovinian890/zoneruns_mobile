@@ -77,6 +77,8 @@ const ICON_MAPPING: Record<string, IconConfig> = {
   'clock.fill': { library: 'fa', name: 'clock-o' },
   'coins.fill': { library: 'fa5', name: 'coins' },
   'crown.fill': { library: 'fa5', name: 'crown' },
+  'bag.fill': { library: 'fa5', name: 'shopping-bag' },
+  'arrow.clockwise': { library: 'fa', name: 'refresh' },
   'bounty.fill': { library: 'fa5', name: 'crosshairs' },
   
   // Map & Location
