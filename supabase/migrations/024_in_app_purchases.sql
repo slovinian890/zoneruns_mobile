@@ -30,6 +30,7 @@ create table if not exists public.iap_products (
 
 alter table public.iap_products enable row level security;
 
+drop policy if exists "IAP catalog is viewable by everyone" on public.iap_products;
 create policy "IAP catalog is viewable by everyone"
 on public.iap_products for select
 using (true);
@@ -65,6 +66,7 @@ create index if not exists idx_iap_transactions_original on public.iap_transacti
 
 alter table public.iap_transactions enable row level security;
 
+drop policy if exists "Users can view their own purchases" on public.iap_transactions;
 create policy "Users can view their own purchases"
 on public.iap_transactions for select
 using (auth.uid() = user_id);
