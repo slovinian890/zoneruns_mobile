@@ -1,23 +1,28 @@
 /**
- * In-app purchases: the server half of the purchase flow.
+ * In-app purchases: the server-side half of the purchase flow.
  *
- * StoreKit tells the app "the user paid". The app never credits anything
- * itself: it sends Apple's signed transaction to the verify-purchase Edge
- * Function (supabase/functions/verify-purchase), which checks it with Apple
- * and credits coins / the hero / premium in the database. Only once that
- * answers "entitled" does the app finish the StoreKit transaction, so a
- * purchase interrupted half-way (no signal, app killed) is retried on the
- * next launch instead of being lost. See components/store-provider.tsx.
+ * RevenueCat tells the app "the user paid". The app never credits anything
+ * itself: the revenuecat-webhook Edge Function (supabase/functions/
+ * revenuecat-webhook) does that once RevenueCat calls it, by writing a row
+ * to iap_transactions (see supabase/migrations/024_in_app_purchases.sql).
+ * This just polls for that row so the UI knows when to refetch coins /
+ * heroes / premium. See components/store-provider.tsx.
  */
-import { toPurchaseConfirmationRequest, type PurchaseConfirmation, type Purchase } from 'expo-iap';
-
 import { supabase } from './supabase';
 
-export async function confirmPurchaseWithServer(purchase: Purchase): Promise<PurchaseConfirmation> {
-  const { data, error } = await supabase.functions.invoke('verify-purchase', {
-    body: toPurchaseConfirmationRequest(purchase),
-  });
-  // Throwing leaves the transaction unfinished, so it's retried later.
-  if (error) throw error;
-  return data as PurchaseConfirmation;
+const POLL_INTERVAL_MS = 1500;
+const MAX_ATTEMPTS = 10; // ~15s total
+
+/** Waits until the webhook has recorded this transaction, or gives up. */
+export async function waitForTransactionCredit(transactionId: string): Promise<boolean> {
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const { data } = await supabase
+      .from('iap_transactions')
+      .select('transaction_id')
+      .eq('transaction_id', transactionId)
+      .maybeSingle();
+    if (data) return true;
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+  }
+  return false;
 }

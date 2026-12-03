@@ -78,8 +78,7 @@
         {
           "color": "#FF5252"
         }
-      ],
-      "expo-iap"
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
