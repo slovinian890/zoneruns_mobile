@@ -11,6 +11,11 @@
  * account. The app never credits anything itself: after a purchase it waits
  * for that webhook to write to iap_transactions (services/storeService.ts's
  * waitForTransactionCredit) and only then bumps entitlementVersion.
+ *
+ * Only the two premium subscriptions are sold through the "default" offering;
+ * coin packs and heroes aren't attached to any offering, so they're fetched
+ * directly by product id (getProducts) and bought with purchaseStoreProduct
+ * instead of purchasePackage.
  */
 import {
   createContext,
@@ -23,7 +28,12 @@ import {
   type PropsWithChildren,
 } from 'react';
 import { Alert, Platform } from 'react-native';
-import Purchases, { LOG_LEVEL, type CustomerInfo, type PurchasesPackage } from 'react-native-purchases';
+import Purchases, {
+  LOG_LEVEL,
+  type CustomerInfo,
+  type PurchasesPackage,
+  type PurchasesStoreProduct,
+} from 'react-native-purchases';
 
 import { IN_APP_PRODUCT_IDS, SUBSCRIPTION_PRODUCT_IDS } from '@/constants/store-products';
 import { waitForTransactionCredit } from '@/services/storeService';
@@ -32,7 +42,11 @@ import { supabase } from '@/services/supabase';
 export type StorePrice = { displayPrice: string; title: string };
 
 type StoreContextValue = {
-  /** False on Android/web, while RevenueCat isn't configured, or before the "default" offering loads. */
+  /**
+   * False on web, on production Android (no Play Billing products exist), while RevenueCat
+   * isn't configured, or before offerings/products load. True on iOS and, in dev builds only,
+   * on Android too (RevenueCat Test Store works there — see isAndroidTestStore below).
+   */
   isAvailable: boolean;
   /** productId -> localized price, for products the "default" offering returned. */
   prices: Record<string, StorePrice>;
@@ -54,7 +68,7 @@ export function useStore(): StoreContextValue {
   return value;
 }
 
-const ALL_PRODUCT_IDS = new Set<string>([...IN_APP_PRODUCT_IDS, ...SUBSCRIPTION_PRODUCT_IDS]);
+const SUBSCRIPTION_PRODUCT_ID_SET = new Set<string>(SUBSCRIPTION_PRODUCT_IDS);
 
 // Purchases.configure() must only run once per process, even across Fast
 // Refresh remounts of this provider.
@@ -62,9 +76,16 @@ let sdkConfigured = false;
 
 export function StoreProvider({ children }: PropsWithChildren) {
   const isIos = Platform.OS === 'ios';
+  // RevenueCat's Test Store works on Android too (it's a fake, platform-agnostic storefront —
+  // see components/store-provider.tsx's module doc), so dev builds can test purchases on an
+  // Android emulator/device without a real App Store build. Production Android still has no
+  // store (no Play Billing products exist), so this only ever applies in __DEV__.
+  const isAndroidTestStore = __DEV__ && Platform.OS === 'android' && !!process.env.EXPO_PUBLIC_REVENUECAT_TEST_KEY;
+  const storeEnabled = isIos || isAndroidTestStore;
   const [ready, setReady] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [packages, setPackages] = useState<Record<string, PurchasesPackage>>({});
+  const [products, setProducts] = useState<Record<string, PurchasesStoreProduct>>({});
   const [purchasingId, setPurchasingId] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
   const [entitlementVersion, setEntitlementVersion] = useState(0);
@@ -72,10 +93,22 @@ export function StoreProvider({ children }: PropsWithChildren) {
 
   // ── configure the SDK once ──
   useEffect(() => {
-    if (!isIos) return;
-    const apiKey = process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY;
+    if (!storeEnabled) return;
+    // Development builds use the RevenueCat Test Store key so testing never touches real
+    // App Store purchases; production (iOS only) always uses the real `appl_` key. Falls
+    // back to the production key in dev if the test key isn't set up yet.
+    const apiKey = isIos
+      ? (__DEV__ && process.env.EXPO_PUBLIC_REVENUECAT_TEST_KEY) || process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY
+      : process.env.EXPO_PUBLIC_REVENUECAT_TEST_KEY;
     if (!apiKey) {
-      console.warn('Store: EXPO_PUBLIC_REVENUECAT_IOS_KEY is not set — the store is disabled.');
+      console.warn('Store: no RevenueCat API key is set — the store is disabled.');
+      return;
+    }
+    // Belt-and-suspenders: never let a Test Store key reach a non-dev build, even if
+    // eas.json/env got misconfigured. (RevenueCat's SDK also refuses this on its own by
+    // crashing in Release builds — this disables the store instead, instead of crashing.)
+    if (!__DEV__ && apiKey.startsWith('test_')) {
+      console.warn('Store: refusing to configure Purchases with a Test Store key in a non-dev build.');
       return;
     }
     if (!sdkConfigured) {
@@ -84,7 +117,7 @@ export function StoreProvider({ children }: PropsWithChildren) {
       sdkConfigured = true;
     }
     setReady(true);
-  }, [isIos]);
+  }, [isIos, storeEnabled]);
 
   // ── who is signed in ──
   useEffect(() => {
@@ -111,7 +144,7 @@ export function StoreProvider({ children }: PropsWithChildren) {
     }
   }, [ready, userId]);
 
-  // ── load the "default" offering's packages (one per product we sell) ──
+  // ── load the "default" offering's packages — just the premium subscriptions ──
   useEffect(() => {
     if (!ready) return;
     Purchases.getOfferings()
@@ -119,11 +152,23 @@ export function StoreProvider({ children }: PropsWithChildren) {
         const offering = offerings.all.default ?? offerings.current;
         const byProductId: Record<string, PurchasesPackage> = {};
         for (const pkg of offering?.availablePackages ?? []) {
-          if (ALL_PRODUCT_IDS.has(pkg.product.identifier)) byProductId[pkg.product.identifier] = pkg;
+          if (SUBSCRIPTION_PRODUCT_ID_SET.has(pkg.product.identifier)) byProductId[pkg.product.identifier] = pkg;
         }
         setPackages(byProductId);
       })
       .catch((error) => console.warn('Store: could not load offerings', error));
+  }, [ready]);
+
+  // ── coins and heroes aren't in an offering — load them directly by product id ──
+  useEffect(() => {
+    if (!ready) return;
+    Purchases.getProducts(IN_APP_PRODUCT_IDS)
+      .then((storeProducts) => {
+        const byProductId: Record<string, PurchasesStoreProduct> = {};
+        for (const product of storeProducts) byProductId[product.identifier] = product;
+        setProducts(byProductId);
+      })
+      .catch((error) => console.warn('Store: could not load products', error));
   }, [ready]);
 
   const prices = useMemo(() => {
@@ -131,16 +176,22 @@ export function StoreProvider({ children }: PropsWithChildren) {
     for (const [productId, pkg] of Object.entries(packages)) {
       map[productId] = { displayPrice: pkg.product.priceString, title: pkg.product.title };
     }
+    for (const [productId, product] of Object.entries(products)) {
+      map[productId] = { displayPrice: product.priceString, title: product.title };
+    }
     return map;
-  }, [packages]);
+  }, [packages, products]);
 
   const buy = useCallback(
     async (productId: string) => {
       const pkg = packages[productId];
-      if (!pkg || purchasingId) return;
+      const product = products[productId];
+      if ((!pkg && !product) || purchasingId) return;
       setPurchasingId(productId);
       try {
-        const { transaction } = await Purchases.purchasePackage(pkg);
+        const { transaction } = pkg
+          ? await Purchases.purchasePackage(pkg)
+          : await Purchases.purchaseStoreProduct(product!);
         const transactionId = transaction?.transactionIdentifier;
         const credited = transactionId ? await waitForTransactionCredit(transactionId) : false;
         setEntitlementVersion((v) => v + 1);
@@ -160,7 +211,7 @@ export function StoreProvider({ children }: PropsWithChildren) {
         setPurchasingId(null);
       }
     },
-    [packages, purchasingId]
+    [packages, products, purchasingId]
   );
 
   const restore = useCallback(async () => {
@@ -194,7 +245,7 @@ export function StoreProvider({ children }: PropsWithChildren) {
 
   const value = useMemo<StoreContextValue>(
     () => ({
-      isAvailable: isIos && ready && Object.keys(packages).length > 0,
+      isAvailable: storeEnabled && ready && (Object.keys(packages).length > 0 || Object.keys(products).length > 0),
       prices,
       purchasingId,
       isRestoring,
@@ -203,7 +254,19 @@ export function StoreProvider({ children }: PropsWithChildren) {
       restore,
       manageSubscription,
     }),
-    [isIos, ready, packages, prices, purchasingId, isRestoring, entitlementVersion, buy, restore, manageSubscription]
+    [
+      storeEnabled,
+      ready,
+      packages,
+      products,
+      prices,
+      purchasingId,
+      isRestoring,
+      entitlementVersion,
+      buy,
+      restore,
+      manageSubscription,
+    ]
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
