@@ -177,11 +177,9 @@ export default function StoreScreen() {
                       : 'Premium is active'}
                   </ThemedText>
                 </View>
-                {premiumExpiresAt && (
-                  <Pressable onPress={store.manageSubscription} hitSlop={8}>
-                    <ThemedText type="link">Manage or cancel subscription</ThemedText>
-                  </Pressable>
-                )}
+                <Pressable onPress={store.manageSubscription} hitSlop={8}>
+                  <ThemedText type="link">Manage or cancel subscription</ThemedText>
+                </Pressable>
               </View>
             ) : (
               <View style={styles.planRow}>
