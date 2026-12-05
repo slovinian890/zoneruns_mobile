@@ -237,6 +237,7 @@ export default function HomeScreen() {
       getCurrentUserStats().then((rezultat) => {
         const danes = new Date().toISOString().split('T')[0];
         setDuhTekZeUporabljenDanes(!!rezultat.success && rezultat.stats?.last_ghost_run_date === danes);
+        if (rezultat.success && rezultat.stats) setMojiKovanci(rezultat.stats.coins ?? 0);
       });
       getCurrentProfile().then((rezultat) => setJePremium(!!rezultat.profile?.is_premium));
     }, []),
@@ -892,37 +893,32 @@ export default function HomeScreen() {
   if (nacin === 'compete') {
     return (
       <ThemedView style={styles.container}>
-        <View style={[styles.header, Shadows.card, { paddingTop: insets.top + Spacing.sm }]}>
+        <View style={[styles.header, Shadows.card, styles.competeHeaderCompact, { paddingTop: insets.top + Spacing.sm }]}>
           <BlurView intensity={24} tint="dark" style={StyleSheet.absoluteFillObject} />
           <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.headerTint]} />
           <View style={styles.headerContent}>
-            <View style={styles.headerTitleRow}>
-              <TouchableOpacity
-                onPress={() => setNacin('idle')}
-                style={styles.backBtn}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Go back">
-                <IconSymbol name="chevron.left" size={22} color={AuroraColors.primary} />
-              </TouchableOpacity>
-              <IconSymbol name="hexagon.fill" size={26} color={AuroraColors.primary} />
-              <ThemedText type="h3">Territory</ThemedText>
-            </View>
-          </View>
-
-          <View style={styles.tileBadge}>
-            <StatBlock
-              stats={[
-                { value: mojihPolj.toLocaleString(), label: 'your territory' },
-                { value: String(mojiKovanci), label: 'coins' },
-              ]}
-            />
-            <View style={styles.colorDotRow}>
-              <View style={[styles.colorDot, { backgroundColor: barvaSled }]} />
-              <ThemedText type="caption" variant="muted">your color</ThemedText>
+            <View style={[styles.headerTitleRow, styles.spaceBetween]}>
+              <View style={styles.headerTitleLeft}>
+                <TouchableOpacity
+                  onPress={() => setNacin('idle')}
+                  style={styles.backBtn}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Go back">
+                  <IconSymbol name="chevron.left" size={22} color={AuroraColors.primary} />
+                </TouchableOpacity>
+                <IconSymbol name="hexagon.fill" size={22} color={AuroraColors.primary} />
+                <ThemedText type="h3">Territory</ThemedText>
+              </View>
+              <View style={styles.competeStatsPill}>
+                <View style={[styles.colorDotSmall, { backgroundColor: barvaSled }]} />
+                <ThemedText type="bodySmall" variant="muted">{mojihPolj.toLocaleString()}</ThemedText>
+                <IconSymbol name="coins.fill" size={13} color={AuroraColors.accentAmber} />
+                <ThemedText type="bodySmall">{mojiKovanci}</ThemedText>
+              </View>
             </View>
             {!!mojKlan && (
-              <TouchableOpacity onPress={() => usmerjevalnik.push('/groups')} style={styles.clanRow} activeOpacity={0.7}>
+              <TouchableOpacity onPress={() => usmerjevalnik.push('/groups')} style={styles.clanRowCompact} activeOpacity={0.7}>
                 <View style={[styles.clanDot, { backgroundColor: mojKlan.color }]} />
                 <ThemedText type="caption" variant="muted">running for {mojKlan.name}</ThemedText>
               </TouchableOpacity>
@@ -940,39 +936,47 @@ export default function HomeScreen() {
             />
           </View>
 
-          <TouchableOpacity
-            onPress={preklopiVroceObmocje}
-            style={[
-              styles.ghostToggle,
-              pokaziVroceObmocje ? styles.ghostToggleActive : styles.ghostToggleInactive,
-              { marginTop: Spacing.sm, marginBottom: 0 },
-            ]}>
-            <IconSymbol
-              name={jePremium ? 'flame.fill' : 'lock.fill'}
-              size={14}
-              color={pokaziVroceObmocje ? AuroraColors.onPrimary : AuroraColors.textMuted}
-            />
-            <ThemedText
-              type="caption"
-              lightColor={pokaziVroceObmocje ? AuroraColors.onPrimary : undefined}
-              darkColor={pokaziVroceObmocje ? AuroraColors.onPrimary : undefined}
-              variant={pokaziVroceObmocje ? undefined : 'muted'}>
-              {jePremium ? 'Hot zones' : 'Hot zones — premium'}
-            </ThemedText>
-          </TouchableOpacity>
+          <View style={styles.togglesRow}>
+            <TouchableOpacity
+              onPress={preklopiVroceObmocje}
+              style={[
+                styles.ghostToggle,
+                styles.ghostToggleCompact,
+                pokaziVroceObmocje ? styles.ghostToggleActive : styles.ghostToggleInactive,
+              ]}>
+              <IconSymbol
+                name={jePremium ? 'flame.fill' : 'lock.fill'}
+                size={14}
+                color={pokaziVroceObmocje ? AuroraColors.onPrimary : AuroraColors.textMuted}
+              />
+              <ThemedText
+                type="caption"
+                lightColor={pokaziVroceObmocje ? AuroraColors.onPrimary : undefined}
+                darkColor={pokaziVroceObmocje ? AuroraColors.onPrimary : undefined}
+                variant={pokaziVroceObmocje ? undefined : 'muted'}
+                numberOfLines={1}>
+                Hot zones
+              </ThemedText>
+            </TouchableOpacity>
 
-          <TouchableOpacity
-            onPress={preklopiNacinIzbire}
-            style={[styles.ghostToggle, nacinIzbire ? styles.ghostToggleActive : styles.ghostToggleInactive, { marginTop: Spacing.sm, marginBottom: 0 }]}>
-            <IconSymbol name="bounty.fill" size={14} color={nacinIzbire ? AuroraColors.onPrimary : AuroraColors.textMuted} />
-            <ThemedText
-              type="caption"
-              lightColor={nacinIzbire ? AuroraColors.onPrimary : undefined}
-              darkColor={nacinIzbire ? AuroraColors.onPrimary : undefined}
-              variant={nacinIzbire ? undefined : 'muted'}>
-              {nacinIzbire ? `Selecting hexes for bounty (${izbranaPoljaNagrade.length})` : 'Select hexes for bounty'}
-            </ThemedText>
-          </TouchableOpacity>
+            <TouchableOpacity
+              onPress={preklopiNacinIzbire}
+              style={[
+                styles.ghostToggle,
+                styles.ghostToggleCompact,
+                nacinIzbire ? styles.ghostToggleActive : styles.ghostToggleInactive,
+              ]}>
+              <IconSymbol name="bounty.fill" size={14} color={nacinIzbire ? AuroraColors.onPrimary : AuroraColors.textMuted} />
+              <ThemedText
+                type="caption"
+                lightColor={nacinIzbire ? AuroraColors.onPrimary : undefined}
+                darkColor={nacinIzbire ? AuroraColors.onPrimary : undefined}
+                variant={nacinIzbire ? undefined : 'muted'}
+                numberOfLines={1}>
+                {nacinIzbire ? `Bounty (${izbranaPoljaNagrade.length})` : 'Select for bounty'}
+              </ThemedText>
+            </TouchableOpacity>
+          </View>
         </View>
 
         <HexBattleMap
@@ -1038,9 +1042,20 @@ export default function HomeScreen() {
         <BlurView intensity={24} tint="dark" style={StyleSheet.absoluteFillObject} />
         <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.headerTint]} />
         <View style={styles.headerContent}>
-          <View style={styles.headerTitleRow}>
-            <IconSymbol name="figure.run" size={28} color={AuroraColors.primary} />
-            <ThemedText type="h3">Run Tracker</ThemedText>
+          <View style={[styles.headerTitleRow, styles.spaceBetween]}>
+            <View style={styles.headerTitleLeft}>
+              <IconSymbol name="figure.run" size={28} color={AuroraColors.primary} />
+              <ThemedText type="h3">Run Tracker</ThemedText>
+            </View>
+            <TouchableOpacity
+              onPress={() => usmerjevalnik.push('/store')}
+              style={styles.coinPill}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={`${mojiKovanci} coins — open store`}>
+              <IconSymbol name="coins.fill" size={14} color={AuroraColors.accentAmber} />
+              <ThemedText type="bodySmall">{mojiKovanci}</ThemedText>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -1221,6 +1236,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
   },
+  spaceBetween: {
+    justifyContent: 'space-between',
+  },
+  headerTitleLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  coinPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 9999,
+    backgroundColor: AuroraColors.surfaceSolid,
+    borderWidth: 1,
+    borderColor: AuroraColors.border,
+  },
   backBtn: {
     padding: 4,
     marginRight: 2,
@@ -1255,28 +1289,36 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: AuroraColors.border,
   },
-  tileBadge: {
-    borderRadius: 16,
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.sm,
-    marginTop: Spacing.sm,
-    backgroundColor: AuroraColors.surfaceSolid,
+  // Compete header is a floating control strip over the map, not a card
+  // that pushes it down — most of the screen should read as map.
+  competeHeaderCompact: {
+    paddingBottom: Spacing.sm,
   },
-  colorDotRow: {
-    alignItems: 'center',
-    marginTop: Spacing.sm,
-  },
-  colorDot: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    marginBottom: 4,
-  },
-  clanRow: {
+  competeStatsPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  colorDotSmall: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+  },
+  clanRowCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  togglesRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
     marginTop: Spacing.sm,
+  },
+  ghostToggleCompact: {
+    flex: 1,
+    paddingVertical: 8,
+    marginBottom: 0,
   },
   clanDot: {
     width: 10,
