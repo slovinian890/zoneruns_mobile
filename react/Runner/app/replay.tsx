@@ -19,6 +19,7 @@ import { GlassCard } from '@/components/ui/glass-card';
 import { StatBlock } from '@/components/ui/stat-block';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { HexTerritoryPreview } from '@/components/hex-territory-preview';
+import { useExportResolution } from '@/hooks/use-export-resolution';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { getRun, intervalToSeconds } from '@/services/runsService';
 import { isLoopReady } from '@/services/territoryService';
@@ -32,6 +33,7 @@ export default function ReplayScreen() {
   const [nalaganje, setNalaganje] = useState(true);
   const [deljenje, setDeljenje] = useState(false);
   const kartcaRef = useRef<ViewShot>(null);
+  const { onLayout: onLayoutKartice, captureOptions } = useExportResolution();
 
   const reveal = useSharedValue(0);
   const statsOpacity = useSharedValue(0);
@@ -106,7 +108,7 @@ export default function ReplayScreen() {
         </View>
       ) : (
         <View style={[styles.content, { paddingBottom: insets.bottom + Spacing.lg }]}>
-          <ViewShot ref={kartcaRef} options={{ format: 'png', quality: 0.95 }} style={styles.cardWrap}>
+          <ViewShot ref={kartcaRef} options={captureOptions} onLayout={onLayoutKartice} style={styles.cardWrap}>
             <GlassCard style={styles.card}>
               <ThemedText type="caption" variant="muted" style={styles.title}>
                 {(run.title || 'RUN').toUpperCase()}

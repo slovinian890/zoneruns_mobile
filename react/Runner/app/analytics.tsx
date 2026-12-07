@@ -9,6 +9,7 @@ import { AmbientGlow } from '@/components/ambient-glow';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { AuroraColors, Colors, Spacing, BorderRadius } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { useExportResolution } from '@/hooks/use-export-resolution';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { getUserRuns, intervalToSeconds } from '@/services/runsService';
 import { createPost, uploadPostImage } from '@/services/socialService';
@@ -81,6 +82,7 @@ export default function AnalyticsScreen() {
   const [objavljanje, setObjavljanje] = useState(false);
   const zajemRef = useRef<ViewShot>(null);
   const letniDrsnikRef = useRef<ScrollView>(null);
+  const { onLayout: onLayoutKartice, captureOptions } = useExportResolution();
 
   // Reload on every focus so "longest run/time" update immediately when
   // you come back here after a new run that beats the existing record.
@@ -314,7 +316,7 @@ export default function AnalyticsScreen() {
         </View>
 
         {/* Current month calendar — captured for export/sharing to Feed */}
-        <ViewShot ref={zajemRef} options={{ format: 'png', quality: 0.95 }}>
+        <ViewShot ref={zajemRef} options={captureOptions} onLayout={onLayoutKartice}>
           <View style={[styles.card, kartaBarve]}>
             <View style={styles.cardHeader}>
               <View style={{ flex: 1 }}>
