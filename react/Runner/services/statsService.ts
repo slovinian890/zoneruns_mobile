@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   supabase,
   UserStats,
@@ -12,6 +13,22 @@ import { intervalToSeconds, calculatePace } from './runsService';
 // ============================================
 // USER STATS OPERATIONS
 // ============================================
+
+const CACHED_COINS_KEY = '@runner:cached_coins';
+
+/**
+ * Coin count from the last successful `getCurrentUserStats` call. Lets a
+ * screen (e.g. the Run tab) paint the real last-known balance on focus
+ * instead of a 0/placeholder while the network call above is in flight.
+ */
+export const getCachedCoins = async (): Promise<number | null> => {
+  try {
+    const raw = await AsyncStorage.getItem(CACHED_COINS_KEY);
+    return raw !== null ? (JSON.parse(raw) as number) : null;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * Get current user's stats
@@ -31,6 +48,10 @@ export const getCurrentUserStats = async (): Promise<{ success: boolean; stats?:
 
     if (error) {
       return { success: false, error: error.message };
+    }
+
+    if (typeof data?.coins === 'number') {
+      AsyncStorage.setItem(CACHED_COINS_KEY, JSON.stringify(data.coins)).catch(() => {});
     }
 
     return { success: true, stats: data };

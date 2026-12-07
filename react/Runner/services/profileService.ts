@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase, Profile, ProfileSettings, UpdateProfileInput, UpdateProfileSettingsInput } from './supabase';
 import { getCurrentUser } from './authService';
 import { File } from 'expo-file-system';
@@ -5,6 +6,22 @@ import { File } from 'expo-file-system';
 // ============================================
 // PROFILE OPERATIONS
 // ============================================
+
+const CACHED_IS_PREMIUM_KEY = '@runner:cached_is_premium';
+
+/**
+ * Premium flag from the last successful `getCurrentProfile` call. Lets a
+ * screen (e.g. the Run tab) paint the real last-known value on focus
+ * instead of a default while the network call above is in flight.
+ */
+export const getCachedIsPremium = async (): Promise<boolean | null> => {
+  try {
+    const raw = await AsyncStorage.getItem(CACHED_IS_PREMIUM_KEY);
+    return raw !== null ? (JSON.parse(raw) as boolean) : null;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * Get the current user's profile
@@ -24,6 +41,10 @@ export const getCurrentProfile = async (): Promise<{ success: boolean; profile?:
 
     if (error) {
       return { success: false, error: error.message };
+    }
+
+    if (typeof data?.is_premium === 'boolean') {
+      AsyncStorage.setItem(CACHED_IS_PREMIUM_KEY, JSON.stringify(data.is_premium)).catch(() => {});
     }
 
     return { success: true, profile: data };

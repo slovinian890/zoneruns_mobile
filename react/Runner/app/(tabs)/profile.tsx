@@ -16,9 +16,10 @@ import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { getCurrentProfile, updateProfile, uploadAvatar } from '@/services/profileService';
+import { getCurrentProfile, updateProfile, uploadAvatar, getCachedIsPremium } from '@/services/profileService';
 import { getCurrentUserStats } from '@/services/statsService';
 import { signOut } from '@/services/authService';
+import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { UserStats, MyHero, PremiumHexSkin } from '@/services/supabase';
 import { TRAIL_COLORS, getTrailColor, setTrailColor as shraniBarvoSledi, DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
 import { getMyTerritoryStats } from '@/services/territoryService';
@@ -57,6 +58,20 @@ function HexSkinPreview({ skin, trailColor }: { skin: PremiumHexSkin; trailColor
       <Rect width={44} height={44} rx={22} fill={`url(#skin-${skin})`} />
     </Svg>
   );
+}
+
+const PROFILE_CACHE_KEY = 'profile_core';
+const STATS_CACHE_KEY = 'profile_stats';
+const HEXCOUNT_CACHE_KEY = 'profile_hexcount';
+const HERO_CACHE_KEY = 'profile_hero';
+
+interface CachedProfileCore {
+  username: string;
+  displayName: string;
+  bio: string;
+  location: string;
+  avatarUrl: string | null;
+  hexSkin: PremiumHexSkin;
 }
 
 export default function ProfileScreen() {
@@ -100,13 +115,36 @@ export default function ProfileScreen() {
     ).start();
   }, []);
 
+  // Paint the last-known profile instantly, before the real fetches below
+  // even start — avoids a blocking spinner on cold start / first visit.
+  useEffect(() => {
+    getCachedJSON<CachedProfileCore>(PROFILE_CACHE_KEY).then((c) => {
+      if (!c) return;
+      setUporabniskoIme(c.username);
+      setPrikaznoIme(c.displayName);
+      setOpis(c.bio);
+      setLokacija(c.location);
+      setSlikaProfilaUrl(c.avatarUrl);
+      setIzbranHexSkin(c.hexSkin);
+      setNalaganje(false);
+    });
+    getCachedIsPremium().then((v) => { if (v !== null) setJePremium(v); });
+    getCachedJSON<UserStats>(STATS_CACHE_KEY).then((c) => { if (c) setStatistika(c); });
+    getCachedJSON<number>(HEXCOUNT_CACHE_KEY).then((c) => { if (c !== null) setSteviloPolj(c); });
+    getCachedJSON<MyHero | null>(HERO_CACHE_KEY).then((c) => { if (c !== null) setAktivniJunak(c); });
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       naloziProfil();
       naloziStatistiko();
       getTrailColor().then(setIzbranaBarvaSled);
-      getMyTerritoryStats().then((s) => setSteviloPolj(s.hexCount));
-      getMyHeroes().then((junaki) => setAktivniJunak(junaki.find((j) => j.is_active) ?? null));
+      getMyTerritoryStats().then((s) => { setSteviloPolj(s.hexCount); setCachedJSON(HEXCOUNT_CACHE_KEY, s.hexCount); });
+      getMyHeroes().then((junaki) => {
+        const aktivni = junaki.find((j) => j.is_active) ?? null;
+        setAktivniJunak(aktivni);
+        setCachedJSON(HERO_CACHE_KEY, aktivni);
+      });
     }, [])
   );
 
@@ -128,6 +166,14 @@ export default function ProfileScreen() {
         }
         setJePremium(rezultat.profile.is_premium);
         setIzbranHexSkin(rezultat.profile.premium_hex_skin);
+        setCachedJSON<CachedProfileCore>(PROFILE_CACHE_KEY, {
+          username: rezultat.profile.username,
+          displayName: rezultat.profile.display_name || '',
+          bio: rezultat.profile.bio || '',
+          location: rezultat.profile.location || '',
+          avatarUrl: rezultat.profile.avatar_url,
+          hexSkin: rezultat.profile.premium_hex_skin,
+        });
       }
     } catch (napaka) {
       console.error('Error loading profile:', napaka);
@@ -141,6 +187,7 @@ export default function ProfileScreen() {
       const rezultat = await getCurrentUserStats();
       if (rezultat.success && rezultat.stats) {
         setStatistika(rezultat.stats);
+        setCachedJSON(STATS_CACHE_KEY, rezultat.stats);
       }
     } catch (napaka) {
       console.error('Error loading stats:', napaka);

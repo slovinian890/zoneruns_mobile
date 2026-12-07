@@ -27,11 +27,11 @@ import HexBattleMap from '@/components/hex-battle-map';
 import HexActionModal from '@/components/hex-action-modal';
 import BountyAmountModal from '@/components/bounty-amount-modal';
 import { createRun, secondsToInterval, calculatePace } from '@/services/runsService';
-import { updateUserStatsAfterRun, checkAndAwardAchievements, getCurrentUserStats } from '@/services/statsService';
+import { updateUserStatsAfterRun, checkAndAwardAchievements, getCurrentUserStats, getCachedCoins } from '@/services/statsService';
 import { getCurrentUser } from '@/services/authService';
 import { Run, RouteData, HexCell, HexHeatCell, ClaimTerritoryResult, MyActiveGroup } from '@/services/supabase';
 import { getMyActiveGroup } from '@/services/groupsService';
-import { getCurrentProfile } from '@/services/profileService';
+import { getCurrentProfile, getCachedIsPremium } from '@/services/profileService';
 import PostRunModal from '@/components/post-run-modal';
 import { getTrailColor, DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
 import {
@@ -56,6 +56,8 @@ import {
   startBackgroundLocationTracking,
   stopBackgroundLocationTracking,
   setBackgroundLocationListener,
+  getCachedLocation,
+  cacheLocation,
 } from '@/services/locationTask';
 import {
   showLiveRunNotification,
@@ -129,6 +131,10 @@ export default function HomeScreen() {
   const [lokacija, setLokacija] = useState<Location.LocationObject | null>(null);
   const [sporocilNapake, setSporocilNapake] = useState<string | null>(null);
   const [nalaganje, setNalaganje] = useState(true);
+  // True only once a real GPS fix (not the cached last-known position used
+  // just to paint the map instantly) has come in — gates the Start run
+  // button so a run never seeds its route from a stale cached fix.
+  const [lokacijaSveza, setLokacijaSveza] = useState(false);
 
   // ── Mode ──
   const [nacin, setNacin] = useState<Nacin>('idle');
@@ -230,6 +236,13 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       getTrailColor().then(setBarvaSled);
+
+      // Paint last-known coins/premium immediately (no network wait) so the
+      // tab doesn't flash its defaults every time it regains focus — both
+      // get corrected a moment later by the real fetches below anyway.
+      getCachedCoins().then((v) => { if (v !== null) setMojiKovanci(v); });
+      getCachedIsPremium().then((v) => { if (v !== null) setJePremium(v); });
+
       getCurrentUser().then((u) => {
         if (u) setUporabnikId(u.id);
       });
@@ -267,6 +280,28 @@ export default function HomeScreen() {
   useEffect(() => {
     let preklicano = false;
 
+    // Paint the map with wherever we were last time, instantly — a real
+    // BestForNavigation fix can take 10+ seconds outdoors on a cold start,
+    // and there's no reason to block the whole tab on it just to look at
+    // the map / coin count / buttons. lokacijaSveza stays false until a
+    // real fix below lands, so Start run can't seed a run off this.
+    getCachedLocation().then((cached) => {
+      if (preklicano || !cached) return;
+      setLokacija((trenutna) => trenutna ?? {
+        coords: {
+          latitude: cached.latitude,
+          longitude: cached.longitude,
+          altitude: null,
+          accuracy: null,
+          altitudeAccuracy: null,
+          heading: null,
+          speed: null,
+        },
+        timestamp: Date.now(),
+      });
+      setNalaganje(false);
+    });
+
     (async () => {
       try {
         const { status } = await Location.requestForegroundPermissionsAsync();
@@ -289,11 +324,18 @@ export default function HomeScreen() {
         if (!preklicano) {
           setLokacija(trenutna);
           setNalaganje(false);
+          setLokacijaSveza(true);
+          cacheLocation(trenutna.coords.latitude, trenutna.coords.longitude);
         }
 
         const narocnina = await Location.watchPositionAsync(
           { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 3000, distanceInterval: 2 },
-          (lok) => { if (!preklicano) setLokacija(lok); },
+          (lok) => {
+            if (preklicano) return;
+            setLokacija(lok);
+            setLokacijaSveza(true);
+            cacheLocation(lok.coords.latitude, lok.coords.longitude);
+          },
         );
         if (!preklicano) mirovanjeNarocnina.current = narocnina;
         else narocnina.remove();
@@ -1153,10 +1195,11 @@ export default function HomeScreen() {
             </TouchableOpacity>
             <View style={styles.buttonRow}>
               <GradientButton
-                label="Start run"
+                label={lokacijaSveza ? 'Start run' : 'Locating…'}
                 icon="play.fill"
                 onPress={zacniTek}
                 variant="primary"
+                disabled={!lokacijaSveza}
                 style={{ flex: 1 }}
               />
               <GradientButton
