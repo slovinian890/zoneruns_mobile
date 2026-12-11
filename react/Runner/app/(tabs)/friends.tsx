@@ -1,5 +1,5 @@
 import { StyleSheet, View, TouchableOpacity, Alert, FlatList, RefreshControl } from 'react-native';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { ThemedView } from '@/components/themed-view';
@@ -7,6 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import { useAmbientVariant } from '@/components/ambient-background';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ListRow, listRowDividerStyle } from '@/components/ui/list-row';
+import { RunningBadge } from '@/components/ui/running-badge';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
@@ -24,9 +25,20 @@ import {
 import { searchProfiles } from '@/services/profileService';
 import { getCurrentUser } from '@/services/authService';
 import { getUnreadMessageCount } from '@/services/messagesService';
+import { subscribeToRunningFriends, unsubscribeFromRunningFriends, RunningFriend } from '@/services/presenceService';
+import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { Profile } from '@/services/supabase';
 
 type TipZavihka = 'following' | 'followers' | 'search';
+
+const FOLLOW_CACHE_KEY = 'follow_lists';
+
+interface CachedFollowLists {
+  following: Profile[];
+  followers: Profile[];
+  followingCount: number;
+  followerCount: number;
+}
 
 export default function FriendsScreen() {
   const insets = useSafeAreaInsets();
@@ -43,6 +55,27 @@ export default function FriendsScreen() {
   const [steviloSledim, setSteviloSledim] = useState(0);
   const [steviloSledilcev, setSteviloSledilcev] = useState(0);
   const [nepreebranaSporocila, setNepreebranaSporocila] = useState(0);
+  const [tecejoZdaj, setTecejoZdaj] = useState<Map<string, RunningFriend>>(new Map());
+
+  // Live "who's running right now" — updates this list in place the moment
+  // someone starts or stops, no refresh needed.
+  useEffect(() => {
+    const kanal = subscribeToRunningFriends(setTecejoZdaj);
+    return () => unsubscribeFromRunningFriends(kanal);
+  }, []);
+
+  // Paint the last-known follow lists instantly, before the real fetch
+  // below even starts — avoids a blocking spinner on cold start / first visit.
+  useEffect(() => {
+    getCachedJSON<CachedFollowLists>(FOLLOW_CACHE_KEY).then((c) => {
+      if (!c) return;
+      setSledim(c.following);
+      setSledilci(c.followers);
+      setSteviloSledim(c.followingCount);
+      setSteviloSledilcev(c.followerCount);
+      setNalaganje(false);
+    });
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -68,6 +101,12 @@ export default function FriendsScreen() {
         setSledilci(rezultatSledilci.data);
         setSteviloSledilcev(stSledilcev);
         setSteviloSledim(stSledim);
+        setCachedJSON<CachedFollowLists>(FOLLOW_CACHE_KEY, {
+          following: rezultatSledim.data,
+          followers: rezultatSledilci.data,
+          followingCount: stSledim,
+          followerCount: stSledilcev,
+        });
       }
     } catch (napaka) {
       console.error('Error loading data:', napaka);
@@ -145,6 +184,8 @@ export default function FriendsScreen() {
 
   const izrisiUporabnika = ({ item }: { item: Profile }) => {
     const jeSleden = sledinUporabniku(item.id);
+    const zivStatus = tecejoZdaj.get(item.id);
+    const tecePravkar = !!zivStatus;
 
     const pill =
       aktivniZavihek === 'following' ? (
@@ -171,8 +212,10 @@ export default function FriendsScreen() {
     return (
       <ListRow
         avatarUri={item.avatar_url}
+        avatarActive={tecePravkar}
         title={item.display_name || item.username}
         subtitle={`@${item.username}`}
+        indicator={tecePravkar ? <RunningBadge track={zivStatus?.track} /> : undefined}
         trailing={pill}
         onPress={() => obdelajPritiskUporabnika(item.id)}
       />
@@ -211,31 +254,36 @@ export default function FriendsScreen() {
         title="Community"
         subtitle={`${steviloSledim} Following · ${steviloSledilcev} Followers`}
         actions={[
-          { icon: 'magnifyingglass', onPress: () => setAktivniZavihek('search'), accessibilityLabel: 'Search' },
+          {
+            icon: aktivniZavihek === 'search' ? 'xmark' : 'magnifyingglass',
+            onPress: () => setAktivniZavihek(aktivniZavihek === 'search' ? 'following' : 'search'),
+            accessibilityLabel: aktivniZavihek === 'search' ? 'Cancel search' : 'Search',
+          },
           { icon: 'paperplane.fill', onPress: () => usmerjevalnik.push('/messages'), badge: nepreebranaSporocila, accessibilityLabel: 'Messages' },
         ]}>
-        <View style={styles.segmentedWrap}>
-          <SegmentedControl
-            segments={[
-              { key: 'following', label: 'Following' },
-              { key: 'followers', label: 'Followers' },
-            ]}
-            value={aktivniZavihek}
-            onChange={(key) => setAktivniZavihek(key as TipZavihka)}
-          />
-        </View>
+        {aktivniZavihek === 'search' ? (
+          <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(160)} style={styles.searchSection}>
+            <SearchBar
+              value={iskalniNiz}
+              onChangeText={setIskalniNiz}
+              onSearch={obdelajIskanje}
+              placeholder="Search by username"
+              autoFocus
+            />
+          </Animated.View>
+        ) : (
+          <View style={styles.segmentedWrap}>
+            <SegmentedControl
+              segments={[
+                { key: 'following', label: 'Following' },
+                { key: 'followers', label: 'Followers' },
+              ]}
+              value={aktivniZavihek}
+              onChange={(key) => setAktivniZavihek(key as TipZavihka)}
+            />
+          </View>
+        )}
       </ScreenHeader>
-
-      {aktivniZavihek === 'search' && (
-        <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(160)} style={styles.searchSection}>
-          <SearchBar
-            value={iskalniNiz}
-            onChangeText={setIskalniNiz}
-            onSearch={obdelajIskanje}
-            placeholder="Search by username"
-          />
-        </Animated.View>
-      )}
 
       {nalaganje ? (
         <View style={styles.loadingContainer}>

@@ -16,14 +16,16 @@ import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { getCurrentProfile, updateProfile, uploadAvatar } from '@/services/profileService';
+import { getCurrentProfile, updateProfile, uploadAvatar, getCachedIsPremium } from '@/services/profileService';
 import { getCurrentUserStats } from '@/services/statsService';
 import { signOut } from '@/services/authService';
+import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { UserStats, MyHero, PremiumHexSkin } from '@/services/supabase';
 import { TRAIL_COLORS, getTrailColor, setTrailColor as shraniBarvoSledi, DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
 import { getMyTerritoryStats } from '@/services/territoryService';
 import { getMyHeroes } from '@/services/heroesService';
 import { HeroSprite } from '@/components/hero-sprite';
+import { connectSpotify, disconnectSpotify, isSpotifyConnected } from '@/services/spotifyService';
 
 const HEX_SKINS: { key: PremiumHexSkin; label: string }[] = [
   { key: 'solid', label: 'None' },
@@ -59,6 +61,20 @@ function HexSkinPreview({ skin, trailColor }: { skin: PremiumHexSkin; trailColor
   );
 }
 
+const PROFILE_CACHE_KEY = 'profile_core';
+const STATS_CACHE_KEY = 'profile_stats';
+const HEXCOUNT_CACHE_KEY = 'profile_hexcount';
+const HERO_CACHE_KEY = 'profile_hero';
+
+interface CachedProfileCore {
+  username: string;
+  displayName: string;
+  bio: string;
+  location: string;
+  avatarUrl: string | null;
+  hexSkin: PremiumHexSkin;
+}
+
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const [statistika, setStatistika] = useState<UserStats | null>(null);
@@ -78,6 +94,8 @@ export default function ProfileScreen() {
   const [jePremium, setJePremium] = useState(false);
   const [izbranHexSkin, setIzbranHexSkin] = useState<PremiumHexSkin>('solid');
   const [aktivniJunak, setAktivniJunak] = useState<MyHero | null>(null);
+  const [spotifyPovezan, setSpotifyPovezan] = useState(false);
+  const [spotifyNalaganje, setSpotifyNalaganje] = useState(false);
   const usmerjevalnik = useRouter();
 
   // Animacija dihanja za profilno sliko
@@ -100,15 +118,68 @@ export default function ProfileScreen() {
     ).start();
   }, []);
 
+  // Paint the last-known profile instantly, before the real fetches below
+  // even start — avoids a blocking spinner on cold start / first visit.
+  useEffect(() => {
+    getCachedJSON<CachedProfileCore>(PROFILE_CACHE_KEY).then((c) => {
+      if (!c) return;
+      setUporabniskoIme(c.username);
+      setPrikaznoIme(c.displayName);
+      setOpis(c.bio);
+      setLokacija(c.location);
+      setSlikaProfilaUrl(c.avatarUrl);
+      setIzbranHexSkin(c.hexSkin);
+      setNalaganje(false);
+    });
+    getCachedIsPremium().then((v) => { if (v !== null) setJePremium(v); });
+    getCachedJSON<UserStats>(STATS_CACHE_KEY).then((c) => { if (c) setStatistika(c); });
+    getCachedJSON<number>(HEXCOUNT_CACHE_KEY).then((c) => { if (c !== null) setSteviloPolj(c); });
+    getCachedJSON<MyHero | null>(HERO_CACHE_KEY).then((c) => { if (c !== null) setAktivniJunak(c); });
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       naloziProfil();
       naloziStatistiko();
       getTrailColor().then(setIzbranaBarvaSled);
-      getMyTerritoryStats().then((s) => setSteviloPolj(s.hexCount));
-      getMyHeroes().then((junaki) => setAktivniJunak(junaki.find((j) => j.is_active) ?? null));
+      getMyTerritoryStats().then((s) => { setSteviloPolj(s.hexCount); setCachedJSON(HEXCOUNT_CACHE_KEY, s.hexCount); });
+      getMyHeroes().then((junaki) => {
+        const aktivni = junaki.find((j) => j.is_active) ?? null;
+        setAktivniJunak(aktivni);
+        setCachedJSON(HERO_CACHE_KEY, aktivni);
+      });
+      isSpotifyConnected().then(setSpotifyPovezan);
     }, [])
   );
+
+  const obdelajSpotify = async () => {
+    setSpotifyNalaganje(true);
+    try {
+      if (spotifyPovezan) {
+        Alert.alert('Disconnect Spotify', 'Friends will stop seeing what you’re listening to while you run.', [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Disconnect',
+            style: 'destructive',
+            onPress: async () => {
+              await disconnectSpotify();
+              setSpotifyPovezan(false);
+            },
+          },
+        ]);
+        return;
+      }
+
+      const rezultat = await connectSpotify();
+      if (rezultat.success) {
+        setSpotifyPovezan(true);
+      } else if (rezultat.error !== 'canceled') {
+        Alert.alert('Spotify', rezultat.error || 'Could not connect to Spotify');
+      }
+    } finally {
+      setSpotifyNalaganje(false);
+    }
+  };
 
   const naloziProfil = async () => {
     try {
@@ -128,6 +199,14 @@ export default function ProfileScreen() {
         }
         setJePremium(rezultat.profile.is_premium);
         setIzbranHexSkin(rezultat.profile.premium_hex_skin);
+        setCachedJSON<CachedProfileCore>(PROFILE_CACHE_KEY, {
+          username: rezultat.profile.username,
+          displayName: rezultat.profile.display_name || '',
+          bio: rezultat.profile.bio || '',
+          location: rezultat.profile.location || '',
+          avatarUrl: rezultat.profile.avatar_url,
+          hexSkin: rezultat.profile.premium_hex_skin,
+        });
       }
     } catch (napaka) {
       console.error('Error loading profile:', napaka);
@@ -141,6 +220,7 @@ export default function ProfileScreen() {
       const rezultat = await getCurrentUserStats();
       if (rezultat.success && rezultat.stats) {
         setStatistika(rezultat.stats);
+        setCachedJSON(STATS_CACHE_KEY, rezultat.stats);
       }
     } catch (napaka) {
       console.error('Error loading stats:', napaka);
@@ -482,6 +562,23 @@ export default function ProfileScreen() {
             </View>
           </GlassCard>
 
+          {/* Store leads the list (not buried below it) — it's the app's one
+              monetization entry point, so it gets first billing here. */}
+          <GlassCard onPress={() => usmerjevalnik.push('/store')} style={styles.territoryCardWrap}>
+            <View style={styles.territoryCard}>
+              <View style={styles.storeIconWrap}>
+                <IconSymbol name="bag.fill" size={20} color={AuroraColors.accentAmber} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <ThemedText type="h3" variant="primary">Store</ThemedText>
+                <ThemedText type="bodySmall" variant="muted">
+                  {statistika?.coins ?? 0} coins · heroes & Premium
+                </ThemedText>
+              </View>
+              <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
+            </View>
+          </GlassCard>
+
           <GlassCard onPress={() => usmerjevalnik.push('/badges')} style={styles.territoryCardWrap}>
             <View style={styles.territoryCard}>
               <IconSymbol name="trophy.fill" size={22} color={AuroraColors.primary} />
@@ -529,6 +626,27 @@ export default function ProfileScreen() {
                 <ThemedText type="bodySmall" variant="muted">Compete as a team with friends</ThemedText>
               </View>
               <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
+            </View>
+          </GlassCard>
+
+          <GlassCard onPress={obdelajSpotify} style={styles.territoryCardWrap}>
+            <View style={styles.territoryCard}>
+              <IconSymbol name="music.note" size={22} color={AuroraColors.primary} />
+              <View style={{ flex: 1 }}>
+                <ThemedText type="h3" variant="primary">Spotify</ThemedText>
+                <ThemedText type="bodySmall" variant="muted">
+                  {spotifyNalaganje
+                    ? 'Working…'
+                    : spotifyPovezan
+                      ? 'Connected — friends see what you’re playing while you run'
+                      : 'Share what you’re listening to while you run'}
+                </ThemedText>
+              </View>
+              {spotifyPovezan ? (
+                <IconSymbol name="checkmark.circle.fill" size={20} color={AuroraColors.primary} />
+              ) : (
+                <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
+              )}
             </View>
           </GlassCard>
 
@@ -673,6 +791,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
+  },
+  storeIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: AuroraColors.accentAmber + '26',
   },
   logoutButton: {
     flexDirection: 'row',

@@ -1,5 +1,5 @@
 import { StyleSheet, View, TouchableOpacity, FlatList, RefreshControl, Alert } from 'react-native';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
@@ -14,7 +14,10 @@ import { AuroraColors, Spacing } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { getUserRuns, intervalToSeconds, deleteRun } from '@/services/runsService';
+import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { Run } from '@/services/supabase';
+
+const RUNS_CACHE_KEY = 'runs';
 
 export default function RunsScreen() {
   const insets = useSafeAreaInsets();
@@ -23,6 +26,17 @@ export default function RunsScreen() {
   const [nalaganje, setNalaganje] = useState(true);
   useAmbientVariant(nalaganje ? 'loading' : 'focus');
   const [osvezevanje, setOsvezevanje] = useState(false);
+
+  // Paint whatever we last fetched instantly, before the real fetch below
+  // even starts — avoids a blocking spinner on cold start / first visit.
+  useEffect(() => {
+    getCachedJSON<Run[]>(RUNS_CACHE_KEY).then((cached) => {
+      if (cached) {
+        setTeki(cached);
+        setNalaganje(false);
+      }
+    });
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -34,6 +48,7 @@ export default function RunsScreen() {
     try {
       const rezultat = await getUserRuns();
       setTeki(rezultat.data);
+      setCachedJSON(RUNS_CACHE_KEY, rezultat.data);
     } catch (napaka) {
       console.error('Error loading runs:', napaka);
     } finally {

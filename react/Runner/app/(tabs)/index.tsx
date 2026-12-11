@@ -27,13 +27,15 @@ import HexBattleMap from '@/components/hex-battle-map';
 import HexActionModal from '@/components/hex-action-modal';
 import BountyAmountModal from '@/components/bounty-amount-modal';
 import { createRun, secondsToInterval, calculatePace } from '@/services/runsService';
-import { updateUserStatsAfterRun, checkAndAwardAchievements, getCurrentUserStats } from '@/services/statsService';
+import { updateUserStatsAfterRun, checkAndAwardAchievements, getCurrentUserStats, getCachedCoins } from '@/services/statsService';
 import { getCurrentUser } from '@/services/authService';
 import { Run, RouteData, HexCell, HexHeatCell, ClaimTerritoryResult, MyActiveGroup } from '@/services/supabase';
 import { getMyActiveGroup } from '@/services/groupsService';
-import { getCurrentProfile } from '@/services/profileService';
+import { getCurrentProfile, getCachedIsPremium } from '@/services/profileService';
 import PostRunModal from '@/components/post-run-modal';
 import { getTrailColor, DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
+import { startTrackingRunning, stopTrackingRunning, updateRunningTrack } from '@/services/presenceService';
+import { isSpotifyConnected, getCurrentlyPlayingTrack, SpotifyTrack } from '@/services/spotifyService';
 import {
   getHexesInBounds,
   getHexHeatInBounds,
@@ -56,6 +58,8 @@ import {
   startBackgroundLocationTracking,
   stopBackgroundLocationTracking,
   setBackgroundLocationListener,
+  getCachedLocation,
+  cacheLocation,
 } from '@/services/locationTask';
 import {
   showLiveRunNotification,
@@ -129,6 +133,10 @@ export default function HomeScreen() {
   const [lokacija, setLokacija] = useState<Location.LocationObject | null>(null);
   const [sporocilNapake, setSporocilNapake] = useState<string | null>(null);
   const [nalaganje, setNalaganje] = useState(true);
+  // True only once a real GPS fix (not the cached last-known position used
+  // just to paint the map instantly) has come in — gates the Start run
+  // button so a run never seeds its route from a stale cached fix.
+  const [lokacijaSveza, setLokacijaSveza] = useState(false);
 
   // ── Mode ──
   const [nacin, setNacin] = useState<Nacin>('idle');
@@ -159,6 +167,9 @@ export default function HomeScreen() {
   const casovnikRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const zadnjaLokacijaRef = useRef<{ latitude: number; longitude: number } | null>(null);
   const mirovanjeNarocnina = useRef<Location.LocationSubscription | null>(null);
+  const narocninaTekZaPrijatelje = useRef<ReturnType<typeof startTrackingRunning> | null>(null);
+  const spotifyIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const zadnjaSkladbaRef = useRef<SpotifyTrack | null>(null);
   // Mirrors `razdalja` for the live-run notification's 1s interval tick,
   // which otherwise would only ever see the state as of effect setup.
   const razdaljaRef = useRef(0);
@@ -230,6 +241,13 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       getTrailColor().then(setBarvaSled);
+
+      // Paint last-known coins/premium immediately (no network wait) so the
+      // tab doesn't flash its defaults every time it regains focus — both
+      // get corrected a moment later by the real fetches below anyway.
+      getCachedCoins().then((v) => { if (v !== null) setMojiKovanci(v); });
+      getCachedIsPremium().then((v) => { if (v !== null) setJePremium(v); });
+
       getCurrentUser().then((u) => {
         if (u) setUporabnikId(u.id);
       });
@@ -237,6 +255,7 @@ export default function HomeScreen() {
       getCurrentUserStats().then((rezultat) => {
         const danes = new Date().toISOString().split('T')[0];
         setDuhTekZeUporabljenDanes(!!rezultat.success && rezultat.stats?.last_ghost_run_date === danes);
+        if (rezultat.success && rezultat.stats) setMojiKovanci(rezultat.stats.coins ?? 0);
       });
       getCurrentProfile().then((rezultat) => setJePremium(!!rezultat.profile?.is_premium));
     }, []),
@@ -266,6 +285,28 @@ export default function HomeScreen() {
   useEffect(() => {
     let preklicano = false;
 
+    // Paint the map with wherever we were last time, instantly — a real
+    // BestForNavigation fix can take 10+ seconds outdoors on a cold start,
+    // and there's no reason to block the whole tab on it just to look at
+    // the map / coin count / buttons. lokacijaSveza stays false until a
+    // real fix below lands, so Start run can't seed a run off this.
+    getCachedLocation().then((cached) => {
+      if (preklicano || !cached) return;
+      setLokacija((trenutna) => trenutna ?? {
+        coords: {
+          latitude: cached.latitude,
+          longitude: cached.longitude,
+          altitude: null,
+          accuracy: null,
+          altitudeAccuracy: null,
+          heading: null,
+          speed: null,
+        },
+        timestamp: Date.now(),
+      });
+      setNalaganje(false);
+    });
+
     (async () => {
       try {
         const { status } = await Location.requestForegroundPermissionsAsync();
@@ -288,11 +329,18 @@ export default function HomeScreen() {
         if (!preklicano) {
           setLokacija(trenutna);
           setNalaganje(false);
+          setLokacijaSveza(true);
+          cacheLocation(trenutna.coords.latitude, trenutna.coords.longitude);
         }
 
         const narocnina = await Location.watchPositionAsync(
           { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 3000, distanceInterval: 2 },
-          (lok) => { if (!preklicano) setLokacija(lok); },
+          (lok) => {
+            if (preklicano) return;
+            setLokacija(lok);
+            setLokacijaSveza(true);
+            cacheLocation(lok.coords.latitude, lok.coords.longitude);
+          },
         );
         if (!preklicano) mirovanjeNarocnina.current = narocnina;
         else narocnina.remove();
@@ -308,6 +356,16 @@ export default function HomeScreen() {
       preklicano = true;
       mirovanjeNarocnina.current?.remove();
       mirovanjeNarocnina.current = null;
+      // Safety net — normally stopped in ustaviTek, but this covers the
+      // screen unmounting while a run is still active.
+      if (narocninaTekZaPrijatelje.current) {
+        stopTrackingRunning(narocninaTekZaPrijatelje.current);
+        narocninaTekZaPrijatelje.current = null;
+      }
+      if (spotifyIntervalRef.current) {
+        clearInterval(spotifyIntervalRef.current);
+        spotifyIntervalRef.current = null;
+      }
     };
   }, []);
 
@@ -468,7 +526,29 @@ export default function HomeScreen() {
       setPot([{ latitude, longitude }]);
     }
     setNacin('running');
-  }, [lokacija]);
+    if (uporabnikId) {
+      const kanal = startTrackingRunning(uporabnikId);
+      narocninaTekZaPrijatelje.current = kanal;
+
+      // Share what you're listening to with friends watching you run —
+      // only if Spotify's actually connected, so non-connected users never
+      // pay for the polling.
+      isSpotifyConnected().then((povezan) => {
+        if (!povezan || !narocninaTekZaPrijatelje.current) return;
+        const preveriSkladbo = async () => {
+          const skladba = await getCurrentlyPlayingTrack();
+          const prejsnja = zadnjaSkladbaRef.current;
+          const seSpremenila = skladba?.name !== prejsnja?.name || skladba?.artist !== prejsnja?.artist;
+          if (seSpremenila) {
+            zadnjaSkladbaRef.current = skladba;
+            updateRunningTrack(kanal, uporabnikId, skladba);
+          }
+        };
+        preveriSkladbo();
+        spotifyIntervalRef.current = setInterval(preveriSkladbo, 20_000);
+      });
+    }
+  }, [lokacija, uporabnikId]);
 
   // ── Show territory-claim result after a run ──
   // zahtevanGhost is whether the player had Ghost Run toggled on for this
@@ -508,6 +588,15 @@ export default function HomeScreen() {
   // prepares route data, and saves the run to the database
   const ustaviTek = useCallback(async () => {
     setNacin('idle');
+    if (narocninaTekZaPrijatelje.current) {
+      stopTrackingRunning(narocninaTekZaPrijatelje.current);
+      narocninaTekZaPrijatelje.current = null;
+    }
+    if (spotifyIntervalRef.current) {
+      clearInterval(spotifyIntervalRef.current);
+      spotifyIntervalRef.current = null;
+    }
+    zadnjaSkladbaRef.current = null;
 
     if (trajanje < 5) {
       Alert.alert('Run too short', 'Run for at least a few seconds to save it.');
@@ -892,37 +981,32 @@ export default function HomeScreen() {
   if (nacin === 'compete') {
     return (
       <ThemedView style={styles.container}>
-        <View style={[styles.header, Shadows.card, { paddingTop: insets.top + Spacing.sm }]}>
+        <View style={[styles.header, Shadows.card, styles.competeHeaderCompact, { paddingTop: insets.top + Spacing.sm }]}>
           <BlurView intensity={24} tint="dark" style={StyleSheet.absoluteFillObject} />
           <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.headerTint]} />
           <View style={styles.headerContent}>
-            <View style={styles.headerTitleRow}>
-              <TouchableOpacity
-                onPress={() => setNacin('idle')}
-                style={styles.backBtn}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Go back">
-                <IconSymbol name="chevron.left" size={22} color={AuroraColors.primary} />
-              </TouchableOpacity>
-              <IconSymbol name="hexagon.fill" size={26} color={AuroraColors.primary} />
-              <ThemedText type="h3">Territory</ThemedText>
-            </View>
-          </View>
-
-          <View style={styles.tileBadge}>
-            <StatBlock
-              stats={[
-                { value: mojihPolj.toLocaleString(), label: 'your territory' },
-                { value: String(mojiKovanci), label: 'coins' },
-              ]}
-            />
-            <View style={styles.colorDotRow}>
-              <View style={[styles.colorDot, { backgroundColor: barvaSled }]} />
-              <ThemedText type="caption" variant="muted">your color</ThemedText>
+            <View style={[styles.headerTitleRow, styles.spaceBetween]}>
+              <View style={styles.headerTitleLeft}>
+                <TouchableOpacity
+                  onPress={() => setNacin('idle')}
+                  style={styles.backBtn}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Go back">
+                  <IconSymbol name="chevron.left" size={22} color={AuroraColors.primary} />
+                </TouchableOpacity>
+                <IconSymbol name="hexagon.fill" size={22} color={AuroraColors.primary} />
+                <ThemedText type="h3">Territory</ThemedText>
+              </View>
+              <View style={styles.competeStatsPill}>
+                <View style={[styles.colorDotSmall, { backgroundColor: barvaSled }]} />
+                <ThemedText type="bodySmall" variant="muted">{mojihPolj.toLocaleString()}</ThemedText>
+                <IconSymbol name="coins.fill" size={13} color={AuroraColors.accentAmber} />
+                <ThemedText type="bodySmall">{mojiKovanci}</ThemedText>
+              </View>
             </View>
             {!!mojKlan && (
-              <TouchableOpacity onPress={() => usmerjevalnik.push('/groups')} style={styles.clanRow} activeOpacity={0.7}>
+              <TouchableOpacity onPress={() => usmerjevalnik.push('/groups')} style={styles.clanRowCompact} activeOpacity={0.7}>
                 <View style={[styles.clanDot, { backgroundColor: mojKlan.color }]} />
                 <ThemedText type="caption" variant="muted">running for {mojKlan.name}</ThemedText>
               </TouchableOpacity>
@@ -940,39 +1024,47 @@ export default function HomeScreen() {
             />
           </View>
 
-          <TouchableOpacity
-            onPress={preklopiVroceObmocje}
-            style={[
-              styles.ghostToggle,
-              pokaziVroceObmocje ? styles.ghostToggleActive : styles.ghostToggleInactive,
-              { marginTop: Spacing.sm, marginBottom: 0 },
-            ]}>
-            <IconSymbol
-              name={jePremium ? 'flame.fill' : 'lock.fill'}
-              size={14}
-              color={pokaziVroceObmocje ? AuroraColors.onPrimary : AuroraColors.textMuted}
-            />
-            <ThemedText
-              type="caption"
-              lightColor={pokaziVroceObmocje ? AuroraColors.onPrimary : undefined}
-              darkColor={pokaziVroceObmocje ? AuroraColors.onPrimary : undefined}
-              variant={pokaziVroceObmocje ? undefined : 'muted'}>
-              {jePremium ? 'Hot zones' : 'Hot zones — premium'}
-            </ThemedText>
-          </TouchableOpacity>
+          <View style={styles.togglesRow}>
+            <TouchableOpacity
+              onPress={preklopiVroceObmocje}
+              style={[
+                styles.ghostToggle,
+                styles.ghostToggleCompact,
+                pokaziVroceObmocje ? styles.ghostToggleActive : styles.ghostToggleInactive,
+              ]}>
+              <IconSymbol
+                name={jePremium ? 'flame.fill' : 'lock.fill'}
+                size={14}
+                color={pokaziVroceObmocje ? AuroraColors.onPrimary : AuroraColors.textMuted}
+              />
+              <ThemedText
+                type="caption"
+                lightColor={pokaziVroceObmocje ? AuroraColors.onPrimary : undefined}
+                darkColor={pokaziVroceObmocje ? AuroraColors.onPrimary : undefined}
+                variant={pokaziVroceObmocje ? undefined : 'muted'}
+                numberOfLines={1}>
+                Hot zones
+              </ThemedText>
+            </TouchableOpacity>
 
-          <TouchableOpacity
-            onPress={preklopiNacinIzbire}
-            style={[styles.ghostToggle, nacinIzbire ? styles.ghostToggleActive : styles.ghostToggleInactive, { marginTop: Spacing.sm, marginBottom: 0 }]}>
-            <IconSymbol name="bounty.fill" size={14} color={nacinIzbire ? AuroraColors.onPrimary : AuroraColors.textMuted} />
-            <ThemedText
-              type="caption"
-              lightColor={nacinIzbire ? AuroraColors.onPrimary : undefined}
-              darkColor={nacinIzbire ? AuroraColors.onPrimary : undefined}
-              variant={nacinIzbire ? undefined : 'muted'}>
-              {nacinIzbire ? `Selecting hexes for bounty (${izbranaPoljaNagrade.length})` : 'Select hexes for bounty'}
-            </ThemedText>
-          </TouchableOpacity>
+            <TouchableOpacity
+              onPress={preklopiNacinIzbire}
+              style={[
+                styles.ghostToggle,
+                styles.ghostToggleCompact,
+                nacinIzbire ? styles.ghostToggleActive : styles.ghostToggleInactive,
+              ]}>
+              <IconSymbol name="bounty.fill" size={14} color={nacinIzbire ? AuroraColors.onPrimary : AuroraColors.textMuted} />
+              <ThemedText
+                type="caption"
+                lightColor={nacinIzbire ? AuroraColors.onPrimary : undefined}
+                darkColor={nacinIzbire ? AuroraColors.onPrimary : undefined}
+                variant={nacinIzbire ? undefined : 'muted'}
+                numberOfLines={1}>
+                {nacinIzbire ? `Bounty (${izbranaPoljaNagrade.length})` : 'Select for bounty'}
+              </ThemedText>
+            </TouchableOpacity>
+          </View>
         </View>
 
         <HexBattleMap
@@ -1038,9 +1130,20 @@ export default function HomeScreen() {
         <BlurView intensity={24} tint="dark" style={StyleSheet.absoluteFillObject} />
         <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.headerTint]} />
         <View style={styles.headerContent}>
-          <View style={styles.headerTitleRow}>
-            <IconSymbol name="figure.run" size={28} color={AuroraColors.primary} />
-            <ThemedText type="h3">Run Tracker</ThemedText>
+          <View style={[styles.headerTitleRow, styles.spaceBetween]}>
+            <View style={styles.headerTitleLeft}>
+              <IconSymbol name="figure.run" size={28} color={AuroraColors.primary} />
+              <ThemedText type="h3">Run Tracker</ThemedText>
+            </View>
+            <TouchableOpacity
+              onPress={() => usmerjevalnik.push('/store')}
+              style={styles.coinPill}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={`${mojiKovanci} coins — open store`}>
+              <IconSymbol name="coins.fill" size={14} color={AuroraColors.accentAmber} />
+              <ThemedText type="bodySmall">{mojiKovanci}</ThemedText>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -1138,10 +1241,11 @@ export default function HomeScreen() {
             </TouchableOpacity>
             <View style={styles.buttonRow}>
               <GradientButton
-                label="Start run"
+                label={lokacijaSveza ? 'Start run' : 'Locating…'}
                 icon="play.fill"
                 onPress={zacniTek}
                 variant="primary"
+                disabled={!lokacijaSveza}
                 style={{ flex: 1 }}
               />
               <GradientButton
@@ -1221,6 +1325,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
   },
+  spaceBetween: {
+    justifyContent: 'space-between',
+  },
+  headerTitleLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  coinPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 9999,
+    backgroundColor: AuroraColors.surfaceSolid,
+    borderWidth: 1,
+    borderColor: AuroraColors.border,
+  },
   backBtn: {
     padding: 4,
     marginRight: 2,
@@ -1255,28 +1378,36 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: AuroraColors.border,
   },
-  tileBadge: {
-    borderRadius: 16,
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.sm,
-    marginTop: Spacing.sm,
-    backgroundColor: AuroraColors.surfaceSolid,
+  // Compete header is a floating control strip over the map, not a card
+  // that pushes it down — most of the screen should read as map.
+  competeHeaderCompact: {
+    paddingBottom: Spacing.sm,
   },
-  colorDotRow: {
-    alignItems: 'center',
-    marginTop: Spacing.sm,
-  },
-  colorDot: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    marginBottom: 4,
-  },
-  clanRow: {
+  competeStatsPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  colorDotSmall: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+  },
+  clanRowCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  togglesRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
     marginTop: Spacing.sm,
+  },
+  ghostToggleCompact: {
+    flex: 1,
+    paddingVertical: 8,
+    marginBottom: 0,
   },
   clanDot: {
     width: 10,

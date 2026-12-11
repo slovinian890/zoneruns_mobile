@@ -10,6 +10,7 @@ import { AuroraColors, Colors, Spacing, BorderRadius } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { HexTerritoryPreview } from '@/components/hex-territory-preview';
 import { StatBlock } from '@/components/ui/stat-block';
+import { useExportResolution } from '@/hooks/use-export-resolution';
 import { createPost } from '@/services/socialService';
 import { ClaimTerritoryResult, Run } from '@/services/supabase';
 import { intervalToSeconds } from '@/services/runsService';
@@ -40,6 +41,7 @@ export default function PostRunModal({
   const [objavljanje, setObjavljanje] = useState(false);
   const [deljenje, setDeljenje] = useState(false);
   const kartcaRef = useRef<ViewShot>(null);
+  const { onLayout: onLayoutKartice, captureOptions } = useExportResolution();
 
   // Post the run to the Feed – sends the run data together with the caption to the server
   const obdelajObjavo = async () => {
@@ -147,7 +149,7 @@ export default function PostRunModal({
               </View>
             </View>
 
-            <ViewShot ref={kartcaRef} options={{ format: 'png', quality: 0.95 }} style={styles.shareCardWrap}>
+            <ViewShot ref={kartcaRef} options={captureOptions} onLayout={onLayoutKartice} style={styles.shareCardWrap}>
               <View style={styles.shareCard}>
                 <ThemedText type="caption" variant="muted" style={styles.shareCardDate}>
                   {(run.title || '').toUpperCase()}

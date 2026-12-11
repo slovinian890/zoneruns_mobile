@@ -33,6 +33,7 @@ const ICON_MAPPING: Record<string, IconConfig> = {
   'exclamationmark.triangle.fill': { library: 'fa', name: 'exclamation-triangle' },
   'link': { library: 'fa', name: 'link' },
   'paperplane': { library: 'fa', name: 'paper-plane-o' },
+  'music.note': { library: 'fa', name: 'music' },
   
   // Running & Fitness
   'figure.run': { library: 'fa5', name: 'running' },
@@ -77,6 +78,8 @@ const ICON_MAPPING: Record<string, IconConfig> = {
   'clock.fill': { library: 'fa', name: 'clock-o' },
   'coins.fill': { library: 'fa5', name: 'coins' },
   'crown.fill': { library: 'fa5', name: 'crown' },
+  'bag.fill': { library: 'fa5', name: 'shopping-bag' },
+  'arrow.clockwise': { library: 'fa', name: 'refresh' },
   'bounty.fill': { library: 'fa5', name: 'crosshairs' },
   
   // Map & Location

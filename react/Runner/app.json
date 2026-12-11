@@ -11,13 +11,17 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.filip90.runner",
+      "usesAppleSignIn": true,
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "This app needs access to your location to track your running route.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "This app needs access to your location to track your running route.",
         "NSCameraUsageDescription": "This app needs access to your camera to take profile pictures.",
         "NSPhotoLibraryUsageDescription": "This app needs access to your photo library to select profile pictures.",
         "ITSAppUsesNonExemptEncryption": false,
-        "UIBackgroundModes": ["location", "audio"]
+        "UIBackgroundModes": [
+          "location",
+          "audio"
+        ]
       }
     },
     "android": {
@@ -53,6 +57,7 @@
     },
     "plugins": [
       "expo-router",
+      "expo-apple-authentication",
       [
         "expo-location",
         {
@@ -75,7 +80,8 @@
         {
           "color": "#FF5252"
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,
