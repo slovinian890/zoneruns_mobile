@@ -34,6 +34,8 @@ import { getMyActiveGroup } from '@/services/groupsService';
 import { getCurrentProfile, getCachedIsPremium } from '@/services/profileService';
 import PostRunModal from '@/components/post-run-modal';
 import { getTrailColor, DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
+import { startTrackingRunning, stopTrackingRunning, updateRunningTrack } from '@/services/presenceService';
+import { isSpotifyConnected, getCurrentlyPlayingTrack, SpotifyTrack } from '@/services/spotifyService';
 import {
   getHexesInBounds,
   getHexHeatInBounds,
@@ -165,6 +167,9 @@ export default function HomeScreen() {
   const casovnikRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const zadnjaLokacijaRef = useRef<{ latitude: number; longitude: number } | null>(null);
   const mirovanjeNarocnina = useRef<Location.LocationSubscription | null>(null);
+  const narocninaTekZaPrijatelje = useRef<ReturnType<typeof startTrackingRunning> | null>(null);
+  const spotifyIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const zadnjaSkladbaRef = useRef<SpotifyTrack | null>(null);
   // Mirrors `razdalja` for the live-run notification's 1s interval tick,
   // which otherwise would only ever see the state as of effect setup.
   const razdaljaRef = useRef(0);
@@ -351,6 +356,16 @@ export default function HomeScreen() {
       preklicano = true;
       mirovanjeNarocnina.current?.remove();
       mirovanjeNarocnina.current = null;
+      // Safety net — normally stopped in ustaviTek, but this covers the
+      // screen unmounting while a run is still active.
+      if (narocninaTekZaPrijatelje.current) {
+        stopTrackingRunning(narocninaTekZaPrijatelje.current);
+        narocninaTekZaPrijatelje.current = null;
+      }
+      if (spotifyIntervalRef.current) {
+        clearInterval(spotifyIntervalRef.current);
+        spotifyIntervalRef.current = null;
+      }
     };
   }, []);
 
@@ -511,7 +526,29 @@ export default function HomeScreen() {
       setPot([{ latitude, longitude }]);
     }
     setNacin('running');
-  }, [lokacija]);
+    if (uporabnikId) {
+      const kanal = startTrackingRunning(uporabnikId);
+      narocninaTekZaPrijatelje.current = kanal;
+
+      // Share what you're listening to with friends watching you run —
+      // only if Spotify's actually connected, so non-connected users never
+      // pay for the polling.
+      isSpotifyConnected().then((povezan) => {
+        if (!povezan || !narocninaTekZaPrijatelje.current) return;
+        const preveriSkladbo = async () => {
+          const skladba = await getCurrentlyPlayingTrack();
+          const prejsnja = zadnjaSkladbaRef.current;
+          const seSpremenila = skladba?.name !== prejsnja?.name || skladba?.artist !== prejsnja?.artist;
+          if (seSpremenila) {
+            zadnjaSkladbaRef.current = skladba;
+            updateRunningTrack(kanal, uporabnikId, skladba);
+          }
+        };
+        preveriSkladbo();
+        spotifyIntervalRef.current = setInterval(preveriSkladbo, 20_000);
+      });
+    }
+  }, [lokacija, uporabnikId]);
 
   // ── Show territory-claim result after a run ──
   // zahtevanGhost is whether the player had Ghost Run toggled on for this
@@ -551,6 +588,15 @@ export default function HomeScreen() {
   // prepares route data, and saves the run to the database
   const ustaviTek = useCallback(async () => {
     setNacin('idle');
+    if (narocninaTekZaPrijatelje.current) {
+      stopTrackingRunning(narocninaTekZaPrijatelje.current);
+      narocninaTekZaPrijatelje.current = null;
+    }
+    if (spotifyIntervalRef.current) {
+      clearInterval(spotifyIntervalRef.current);
+      spotifyIntervalRef.current = null;
+    }
+    zadnjaSkladbaRef.current = null;
 
     if (trajanje < 5) {
       Alert.alert('Run too short', 'Run for at least a few seconds to save it.');

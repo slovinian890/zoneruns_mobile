@@ -80,7 +80,8 @@
         {
           "color": "#FF5252"
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

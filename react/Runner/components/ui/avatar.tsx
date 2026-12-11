@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { AuroraColors } from '@/constants/theme';
@@ -7,25 +9,39 @@ import { AuroraColors } from '@/constants/theme';
 interface AvatarProps {
   uri?: string | null;
   size?: number;
-  /** Thin chartreuse ring — for the current user, someone live-running, etc. */
+  /** Thin chartreuse ring, pulsing — for someone live-running right now. */
   active?: boolean;
 }
 
 export function Avatar({ uri, size = 44, active }: AvatarProps) {
-  const dimension = active ? size : size; // ring is drawn as padding, overall footprint stays `size`
   const inner = active ? size - 4 : size;
 
+  const pulse = useSharedValue(0);
+  useEffect(() => {
+    if (active) {
+      pulse.value = withRepeat(withTiming(1, { duration: 900, easing: Easing.inOut(Easing.ease) }), -1, true);
+    } else {
+      pulse.value = 0;
+    }
+  }, [active, pulse]);
+
+  const pulseStyle = useAnimatedStyle(() => ({
+    opacity: 0.55 + pulse.value * 0.45,
+    transform: [{ scale: 1 + pulse.value * 0.08 }],
+  }));
+
   return (
-    <View
+    <Animated.View
       style={[
         styles.ring,
         {
-          width: dimension,
-          height: dimension,
-          borderRadius: dimension / 2,
+          width: size,
+          height: size,
+          borderRadius: size / 2,
           borderWidth: active ? 2 : 0,
           borderColor: active ? AuroraColors.primary : 'transparent',
         },
+        active && pulseStyle,
       ]}>
       {uri ? (
         <Image source={{ uri }} style={{ width: inner, height: inner, borderRadius: inner / 2 }} />
@@ -38,7 +54,7 @@ export function Avatar({ uri, size = 44, active }: AvatarProps) {
           <IconSymbol name="person.fill" size={inner * 0.5} color={AuroraColors.primary} />
         </View>
       )}
-    </View>
+    </Animated.View>
   );
 }
 

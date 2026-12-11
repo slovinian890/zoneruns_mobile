@@ -25,6 +25,7 @@ import { TRAIL_COLORS, getTrailColor, setTrailColor as shraniBarvoSledi, DEFAULT
 import { getMyTerritoryStats } from '@/services/territoryService';
 import { getMyHeroes } from '@/services/heroesService';
 import { HeroSprite } from '@/components/hero-sprite';
+import { connectSpotify, disconnectSpotify, isSpotifyConnected } from '@/services/spotifyService';
 
 const HEX_SKINS: { key: PremiumHexSkin; label: string }[] = [
   { key: 'solid', label: 'None' },
@@ -93,6 +94,8 @@ export default function ProfileScreen() {
   const [jePremium, setJePremium] = useState(false);
   const [izbranHexSkin, setIzbranHexSkin] = useState<PremiumHexSkin>('solid');
   const [aktivniJunak, setAktivniJunak] = useState<MyHero | null>(null);
+  const [spotifyPovezan, setSpotifyPovezan] = useState(false);
+  const [spotifyNalaganje, setSpotifyNalaganje] = useState(false);
   const usmerjevalnik = useRouter();
 
   // Animacija dihanja za profilno sliko
@@ -145,8 +148,38 @@ export default function ProfileScreen() {
         setAktivniJunak(aktivni);
         setCachedJSON(HERO_CACHE_KEY, aktivni);
       });
+      isSpotifyConnected().then(setSpotifyPovezan);
     }, [])
   );
+
+  const obdelajSpotify = async () => {
+    setSpotifyNalaganje(true);
+    try {
+      if (spotifyPovezan) {
+        Alert.alert('Disconnect Spotify', 'Friends will stop seeing what you’re listening to while you run.', [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Disconnect',
+            style: 'destructive',
+            onPress: async () => {
+              await disconnectSpotify();
+              setSpotifyPovezan(false);
+            },
+          },
+        ]);
+        return;
+      }
+
+      const rezultat = await connectSpotify();
+      if (rezultat.success) {
+        setSpotifyPovezan(true);
+      } else if (rezultat.error !== 'canceled') {
+        Alert.alert('Spotify', rezultat.error || 'Could not connect to Spotify');
+      }
+    } finally {
+      setSpotifyNalaganje(false);
+    }
+  };
 
   const naloziProfil = async () => {
     try {
@@ -593,6 +626,27 @@ export default function ProfileScreen() {
                 <ThemedText type="bodySmall" variant="muted">Compete as a team with friends</ThemedText>
               </View>
               <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
+            </View>
+          </GlassCard>
+
+          <GlassCard onPress={obdelajSpotify} style={styles.territoryCardWrap}>
+            <View style={styles.territoryCard}>
+              <IconSymbol name="music.note" size={22} color={AuroraColors.primary} />
+              <View style={{ flex: 1 }}>
+                <ThemedText type="h3" variant="primary">Spotify</ThemedText>
+                <ThemedText type="bodySmall" variant="muted">
+                  {spotifyNalaganje
+                    ? 'Working…'
+                    : spotifyPovezan
+                      ? 'Connected — friends see what you’re playing while you run'
+                      : 'Share what you’re listening to while you run'}
+                </ThemedText>
+              </View>
+              {spotifyPovezan ? (
+                <IconSymbol name="checkmark.circle.fill" size={20} color={AuroraColors.primary} />
+              ) : (
+                <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
+              )}
             </View>
           </GlassCard>
 

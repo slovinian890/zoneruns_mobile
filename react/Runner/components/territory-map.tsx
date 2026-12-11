@@ -84,7 +84,15 @@ html,body{width:100%;height:100%;overflow:hidden}
 <div id="map"></div>
 <script>
 var map=L.map('map',{center:[${lat},${lng}],zoom:16,zoomControl:false,renderer:L.canvas({padding:0.5})});
-L.maplibreGL({style:'${styleUrl}',attribution:'&copy; OpenFreeMap &copy; OpenStreetMap contributors'}).addTo(map);
+// See hex-battle-map.tsx's identical guard: L.maplibreGL() can throw
+// synchronously (WebGL/network unavailable), which would otherwise halt
+// the rest of this script before the territory layer or tap/message
+// handling ever registers. Fall back to plain raster tiles instead.
+try{
+  L.maplibreGL({style:'${styleUrl}',attribution:'&copy; OpenFreeMap &copy; OpenStreetMap contributors'}).addTo(map);
+}catch(e){
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+}
 
 var dotIcon=L.divIcon({className:'dot',iconSize:[18,18],iconAnchor:[9,9]});
 var dot=L.marker([${lat},${lng}],{icon:dotIcon}).addTo(map);

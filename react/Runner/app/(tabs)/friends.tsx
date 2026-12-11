@@ -7,6 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import { useAmbientVariant } from '@/components/ambient-background';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ListRow, listRowDividerStyle } from '@/components/ui/list-row';
+import { RunningBadge } from '@/components/ui/running-badge';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
@@ -24,6 +25,7 @@ import {
 import { searchProfiles } from '@/services/profileService';
 import { getCurrentUser } from '@/services/authService';
 import { getUnreadMessageCount } from '@/services/messagesService';
+import { subscribeToRunningFriends, unsubscribeFromRunningFriends, RunningFriend } from '@/services/presenceService';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { Profile } from '@/services/supabase';
 
@@ -53,6 +55,14 @@ export default function FriendsScreen() {
   const [steviloSledim, setSteviloSledim] = useState(0);
   const [steviloSledilcev, setSteviloSledilcev] = useState(0);
   const [nepreebranaSporocila, setNepreebranaSporocila] = useState(0);
+  const [tecejoZdaj, setTecejoZdaj] = useState<Map<string, RunningFriend>>(new Map());
+
+  // Live "who's running right now" — updates this list in place the moment
+  // someone starts or stops, no refresh needed.
+  useEffect(() => {
+    const kanal = subscribeToRunningFriends(setTecejoZdaj);
+    return () => unsubscribeFromRunningFriends(kanal);
+  }, []);
 
   // Paint the last-known follow lists instantly, before the real fetch
   // below even starts — avoids a blocking spinner on cold start / first visit.
@@ -174,6 +184,8 @@ export default function FriendsScreen() {
 
   const izrisiUporabnika = ({ item }: { item: Profile }) => {
     const jeSleden = sledinUporabniku(item.id);
+    const zivStatus = tecejoZdaj.get(item.id);
+    const tecePravkar = !!zivStatus;
 
     const pill =
       aktivniZavihek === 'following' ? (
@@ -200,8 +212,10 @@ export default function FriendsScreen() {
     return (
       <ListRow
         avatarUri={item.avatar_url}
+        avatarActive={tecePravkar}
         title={item.display_name || item.username}
         subtitle={`@${item.username}`}
+        indicator={tecePravkar ? <RunningBadge track={zivStatus?.track} /> : undefined}
         trailing={pill}
         onPress={() => obdelajPritiskUporabnika(item.id)}
       />

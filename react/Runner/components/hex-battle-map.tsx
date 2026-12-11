@@ -114,7 +114,19 @@ var MINE_COLOR = '${AuroraColors.primary}';
 // text to be legible inside one ~43m cell.
 var LEVEL_LABEL_ZOOM = 18;
 var map=L.map('map',{center:[${lat},${lng}],zoom:16,zoomControl:false,renderer:L.canvas({padding:0.5})});
-L.maplibreGL({style:'${styleUrl}',attribution:'&copy; OpenFreeMap &copy; OpenStreetMap contributors'}).addTo(map);
+// The vector basemap needs WebGL and a live fetch of the style JSON from
+// tiles.openfreemap.org — either can fail (restricted WebView, weak signal,
+// low power mode), and L.maplibreGL() throws synchronously when it does.
+// Uncaught, that exception halts the rest of this script, so the hex grid
+// below never draws and taps never register — the gameplay itself silently
+// breaks over a basemap that's just decoration. Fall back to plain raster
+// tiles (same proven approach as the live-run map) instead of letting it
+// take everything else down with it.
+try{
+  L.maplibreGL({style:'${styleUrl}',attribution:'&copy; OpenFreeMap &copy; OpenStreetMap contributors'}).addTo(map);
+}catch(e){
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+}
 
 var dotIcon=L.divIcon({className:'dot',iconSize:[18,18],iconAnchor:[9,9]});
 var dot=L.marker([${lat},${lng}],{icon:dotIcon}).addTo(map);
