@@ -18,7 +18,7 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { getCurrentProfile, updateProfile, uploadAvatar, getCachedIsPremium } from '@/services/profileService';
 import { getCurrentUserStats } from '@/services/statsService';
-import { signOut } from '@/services/authService';
+import { signOut, deleteAccount } from '@/services/authService';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { UserStats, MyHero, PremiumHexSkin } from '@/services/supabase';
 import { TRAIL_COLORS, getTrailColor, setTrailColor as shraniBarvoSledi, DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
@@ -360,6 +360,28 @@ export default function ProfileScreen() {
     );
   };
 
+  const obdelajIzbrisRacuna = () => {
+    Alert.alert(
+      'Delete account',
+      'This permanently deletes your account, runs, territory, posts, messages, coins and heroes. This cannot be undone.\n\nAn active Premium subscription is not cancelled automatically. Cancel it in Settings → Apple ID → Subscriptions.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete account',
+          style: 'destructive',
+          onPress: async () => {
+            const rezultat = await deleteAccount();
+            if (!rezultat.success) {
+              Alert.alert('Error', rezultat.error || 'Could not delete your account. Please try again.');
+              return;
+            }
+            usmerjevalnik.replace('/signin');
+          },
+        },
+      ]
+    );
+  };
+
   if (nalaganje) {
     return (
       <ThemedView style={styles.container}>
@@ -656,6 +678,13 @@ export default function ProfileScreen() {
               Sign out
             </ThemedText>
           </TouchableOpacity>
+
+          <TouchableOpacity style={styles.deleteAccountButton} onPress={obdelajIzbrisRacuna} activeOpacity={0.7}>
+            <IconSymbol name="trash.fill" size={16} color={AuroraColors.textFaint} />
+            <ThemedText type="bodySmall" lightColor={AuroraColors.textFaint} darkColor={AuroraColors.textFaint}>
+              Delete account
+            </ThemedText>
+          </TouchableOpacity>
         </View>
       </ScrollView>
     </ThemedView>
@@ -811,6 +840,14 @@ const styles = StyleSheet.create({
     marginTop: Spacing.md,
     borderWidth: 1,
     borderColor: AuroraColors.danger,
+  },
+  deleteAccountButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xs,
+    paddingVertical: Spacing.md,
+    marginTop: Spacing.xs,
   },
   trailColorSection: {
     marginBottom: Spacing.lg,

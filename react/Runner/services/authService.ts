@@ -168,6 +168,41 @@ export const signOut = async (): Promise<{ success: boolean; error?: string }> =
   }
 };
 
+/** Removes every file in the user's own folder of a storage bucket. */
+const removeOwnStorageFolder = async (bucket: string, userId: string): Promise<void> => {
+  const { data: files } = await supabase.storage.from(bucket).list(userId, { limit: 1000 });
+  if (!files?.length) return;
+  await supabase.storage.from(bucket).remove(files.map((file) => `${userId}/${file.name}`));
+};
+
+/**
+ * Permanently delete the signed-in user's account and all of their data
+ * (App Store Review Guideline 5.1.1(v)). Uploaded images are removed first,
+ * then the `delete_my_account` database function deletes the auth user,
+ * which cascades to every table that belongs to them.
+ */
+export const deleteAccount = async (): Promise<{ success: boolean; error?: string }> => {
+  try {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return { success: false, error: 'Not signed in' };
+
+    // Best-effort: a leftover image must not block deleting the account.
+    await Promise.all([
+      removeOwnStorageFolder('avatars', user.id),
+      removeOwnStorageFolder('post-images', user.id),
+    ]).catch((error) => console.warn('Could not remove uploaded images:', error));
+
+    const { error } = await supabase.rpc('delete_my_account');
+    if (error) return { success: false, error: error.message };
+
+    await supabase.auth.signOut({ scope: 'local' });
+    return { success: true };
+  } catch (error) {
+    console.error('Delete account error:', error);
+    return { success: false, error: 'An unexpected error occurred' };
+  }
+};
+
 /**
  * Get the current session
  */
