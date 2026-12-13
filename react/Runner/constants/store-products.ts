@@ -46,7 +46,7 @@ export const isSubscriptionProduct = (productId: string) => SUBSCRIPTION_PRODUCT
 /**
  * Required by App Review on any screen that sells a subscription, and at
  * sign-up (Guideline 1.2: users must agree to terms that forbid abusive
- * content). Both pages must be live on zoneruns.app before review.
+ * content). Both pages live in the zoneruns_website repo.
  */
-export const TERMS_URL = 'https://zoneruns.app/terms';
-export const PRIVACY_URL = 'https://zoneruns.app/privacy';
+export const TERMS_URL = 'https://zonerunswebsite.vercel.app/terms';
+export const PRIVACY_URL = 'https://zonerunswebsite.vercel.app/privacy';
