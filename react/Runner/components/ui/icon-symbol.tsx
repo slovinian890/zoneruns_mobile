@@ -26,6 +26,8 @@ const ICON_MAPPING: Record<string, IconConfig> = {
   'chevron.left': { library: 'fa', name: 'chevron-left' },
   'chevron.right': { library: 'fa', name: 'chevron-right' },
   'xmark': { library: 'fa', name: 'times' },
+  'ellipsis': { library: 'fa', name: 'ellipsis-h' },
+  'flag.fill': { library: 'fa', name: 'flag' },
   'plus': { library: 'fa', name: 'plus' },
   'magnifyingglass': { library: 'fa', name: 'search' },
   'checkmark': { library: 'fa', name: 'check' },

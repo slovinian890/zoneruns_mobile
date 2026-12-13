@@ -6,6 +6,7 @@ import {
   TextInput,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
 } from 'react-native';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Image } from 'expo-image';
@@ -26,6 +27,7 @@ import { getProfileById } from '@/services/profileService';
 import { getCurrentUser } from '@/services/authService';
 import { Message, Profile } from '@/services/supabase';
 import { RealtimeChannel } from '@supabase/supabase-js';
+import { showModerationMenu } from '@/components/moderation-actions';
 
 export default function ChatScreen() {
   const colorScheme = useColorScheme();
@@ -118,10 +120,21 @@ export default function ChatScreen() {
     return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   };
 
+  const otherName = otherProfile?.display_name || otherProfile?.username || 'Runner';
+
   const renderMessage = ({ item }: { item: Message }) => {
     const isMine = item.sender_id === currentUserId;
     return (
-      <View style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
+      <Pressable
+        disabled={isMine}
+        onLongPress={() =>
+          showModerationMenu(
+            { contentType: 'message', reportedUserId: item.sender_id, contentId: item.id },
+            otherName,
+            () => router.back()
+          )
+        }
+        style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
         <View
           style={[
             styles.bubble,
@@ -142,7 +155,7 @@ export default function ChatScreen() {
         <ThemedText type="caption" variant="muted" style={isMine ? styles.timeMine : styles.timeTheirs}>
           {formatTime(item.created_at)}
         </ThemedText>
-      </View>
+      </Pressable>
     );
   };
 
@@ -176,7 +189,21 @@ export default function ChatScreen() {
             {otherProfile?.display_name || otherProfile?.username || 'Runner'}
           </ThemedText>
         </TouchableOpacity>
-        <View style={styles.headerBtn} />
+        <TouchableOpacity
+          onPress={() =>
+            otherUserId &&
+            showModerationMenu(
+              { contentType: 'user', reportedUserId: otherUserId },
+              otherName,
+              () => router.back()
+            )
+          }
+          style={styles.headerBtn}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Report or block">
+          <IconSymbol name="ellipsis" size={20} color={colors.text} />
+        </TouchableOpacity>
       </View>
 
       <KeyboardAvoidingView

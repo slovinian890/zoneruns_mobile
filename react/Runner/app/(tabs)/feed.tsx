@@ -23,6 +23,7 @@ import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { PostWithAuthor, PostCommentWithAuthor, RouteData } from '@/services/supabase';
 import { intervalToSeconds } from '@/services/runsService';
 import { DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
+import { showModerationMenu } from '@/components/moderation-actions';
 
 // Generates a mini Leaflet map for feed posts
 const generirajFeedPotHTML = (podatkiPoti: RouteData, jeTema: boolean): string => {
@@ -145,6 +146,16 @@ export default function FeedScreen() {
   const [trenutniUporabnikId, setTrenutniUporabnikId] = useState<string | null>(null);
   const [razsirjenaObjavaId, setRazsirjenaObjavaId] = useState<string | null>(null);
   const [komentarji, setKomentarji] = useState<{ [key: string]: PostCommentWithAuthor[] }>({});
+
+  // After a block, drop that runner's posts and comments from what is already on screen.
+  const skrijBlokiranega = (uporabnikId: string) => {
+    setObjave((prej) => prej.filter((o) => o.user_id !== uporabnikId));
+    setKomentarji((prej) =>
+      Object.fromEntries(
+        Object.entries(prej).map(([objavaId, seznam]) => [objavaId, seznam.filter((k) => k.user_id !== uporabnikId)])
+      )
+    );
+  };
   const [besediloKomentarja, setBesediloKomentarja] = useState<{ [key: string]: string }>({});
   const [posiljamKomentar, setPosiljamKomentar] = useState(false);
 
@@ -480,6 +491,22 @@ export default function FeedScreen() {
               </ThemedText>
             </View>
           </TouchableOpacity>
+          {item.user_id !== trenutniUporabnikId && (
+            <TouchableOpacity
+              onPress={() =>
+                showModerationMenu(
+                  { contentType: 'post', reportedUserId: item.user_id, contentId: item.id },
+                  profil?.display_name || profil?.username || 'this runner',
+                  () => skrijBlokiranega(item.user_id)
+                )
+              }
+              hitSlop={10}
+              style={styles.postMenuButton}
+              accessibilityRole="button"
+              accessibilityLabel="Report or block">
+              <IconSymbol name="ellipsis" size={18} color={AuroraColors.textMuted} />
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Post text */}
@@ -559,7 +586,20 @@ export default function FeedScreen() {
               <View style={styles.commentsList}>
                 {komentarji[item.id].map((komentar) => (
                   <View key={komentar.id} style={styles.commentItem}>
-                    <TouchableOpacity style={styles.commentHeader} onPress={() => obdelajPritiskUporabnika(komentar.user_id)} activeOpacity={0.7}>
+                    <TouchableOpacity
+                      style={styles.commentHeader}
+                      onPress={() => obdelajPritiskUporabnika(komentar.user_id)}
+                      onLongPress={
+                        komentar.user_id === trenutniUporabnikId
+                          ? undefined
+                          : () =>
+                              showModerationMenu(
+                                { contentType: 'comment', reportedUserId: komentar.user_id, contentId: komentar.id },
+                                komentar.profiles?.display_name || komentar.profiles?.username || 'this runner',
+                                () => skrijBlokiranega(komentar.user_id)
+                              )
+                      }
+                      activeOpacity={0.7}>
                       <Avatar uri={komentar.profiles?.avatar_url} size={28} />
                       <View style={styles.commentContent}>
                         <ThemedText type="bodySmall" variant="primary">
@@ -756,6 +796,7 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
     paddingVertical: 4,
   },
+  postMenuButton: { padding: Spacing.xs, marginLeft: 'auto' },
   commentsSection: {
     marginTop: Spacing.sm,
     paddingTop: Spacing.sm,

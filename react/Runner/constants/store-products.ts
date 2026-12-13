@@ -43,6 +43,10 @@ const CONSUMABLE_IDS = new Set(COIN_PACKS.map((p) => p.productId));
 export const isConsumableProduct = (productId: string) => CONSUMABLE_IDS.has(productId);
 export const isSubscriptionProduct = (productId: string) => SUBSCRIPTION_PRODUCT_IDS.includes(productId);
 
-/** Required by App Review on any screen that sells a subscription. Replace with your real pages. */
-export const TERMS_URL = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
+/**
+ * Required by App Review on any screen that sells a subscription, and at
+ * sign-up (Guideline 1.2: users must agree to terms that forbid abusive
+ * content). Both pages must be live on zoneruns.app before review.
+ */
+export const TERMS_URL = 'https://zoneruns.app/terms';
 export const PRIVACY_URL = 'https://zoneruns.app/privacy';
