@@ -304,11 +304,11 @@ export default function SignInScreen() {
 
             <ThemedText type="caption" variant="muted" style={styles.legalText}>
               By continuing you agree to the{' '}
-              <ThemedText type="caption" variant="primary" onPress={() => Linking.openURL(TERMS_URL)}>
+              <ThemedText type="caption" style={styles.legalLink} onPress={() => Linking.openURL(TERMS_URL)}>
                 Terms of Use
               </ThemedText>
               {' '}and{' '}
-              <ThemedText type="caption" variant="primary" onPress={() => Linking.openURL(PRIVACY_URL)}>
+              <ThemedText type="caption" style={styles.legalLink} onPress={() => Linking.openURL(PRIVACY_URL)}>
                 Privacy Policy
               </ThemedText>
               . There is no tolerance for abusive or objectionable content.
