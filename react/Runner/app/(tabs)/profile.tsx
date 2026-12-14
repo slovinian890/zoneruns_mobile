@@ -18,7 +18,7 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { getCurrentProfile, updateProfile, uploadAvatar, getCachedIsPremium } from '@/services/profileService';
 import { getCurrentUserStats } from '@/services/statsService';
-import { signOut } from '@/services/authService';
+import { signOut, deleteAccount } from '@/services/authService';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { UserStats, MyHero, PremiumHexSkin } from '@/services/supabase';
 import { TRAIL_COLORS, getTrailColor, setTrailColor as shraniBarvoSledi, DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
@@ -229,10 +229,7 @@ export default function ProfileScreen() {
 
   const izberiHexSkin = (skin: PremiumHexSkin) => {
     if (!jePremium && skin !== 'solid') {
-      Alert.alert(
-        'Premium feature',
-        'Animated hex skins — rainbow, gold, and sparkle flair on your claimed tiles — are a premium feature.',
-      );
+      usmerjevalnik.push({ pathname: '/premium-paywall', params: { feature: 'Animated hex skins' } });
       return;
     }
     setIzbranHexSkin(skin);
@@ -354,6 +351,31 @@ export default function ProfileScreen() {
           onPress: async () => {
             await signOut();
             usmerjevalnik.replace('/signin');
+          },
+        },
+      ]
+    );
+  };
+
+  // Apple Guideline 5.1.1(v): account deletion must be reachable in-app, not
+  // just "contact support". delete_my_account() drops the auth.users row and
+  // every table FK'd to it cascades from there — this is permanent.
+  const obdelajIzbrisRacuna = () => {
+    Alert.alert(
+      'Delete account',
+      'This permanently deletes your account, runs, territory, and everything else tied to it. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            const rezultat = await deleteAccount();
+            if (rezultat.success) {
+              usmerjevalnik.replace('/signin');
+            } else {
+              Alert.alert('Error', rezultat.error || 'Failed to delete account');
+            }
           },
         },
       ]
@@ -527,6 +549,11 @@ export default function ProfileScreen() {
                       <IconSymbol name="checkmark" size={16} color={AuroraColors.text} />
                     </View>
                   )}
+                  {!jePremium && skin.key !== 'solid' && (
+                    <View style={styles.hexSkinLockBadge}>
+                      <IconSymbol name="lock.fill" size={12} color={AuroraColors.text} />
+                    </View>
+                  )}
                 </View>
                 <ThemedText type="caption" variant="muted">{skin.label}</ThemedText>
               </TouchableOpacity>
@@ -654,6 +681,12 @@ export default function ProfileScreen() {
             <IconSymbol name="arrow.right.square.fill" size={20} color={AuroraColors.danger} />
             <ThemedText type="bodyBold" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger}>
               Sign out
+            </ThemedText>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.deleteAccountLink} onPress={obdelajIzbrisRacuna} activeOpacity={0.7}>
+            <ThemedText type="bodySmall" variant="muted">
+              Delete account
             </ThemedText>
           </TouchableOpacity>
         </View>
@@ -812,6 +845,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: AuroraColors.danger,
   },
+  deleteAccountLink: {
+    alignItems: 'center',
+    paddingVertical: Spacing.md,
+  },
   trailColorSection: {
     marginBottom: Spacing.lg,
     paddingTop: Spacing.md,
@@ -881,5 +918,15 @@ const styles = StyleSheet.create({
   },
   hexSkinSwatchLocked: {
     opacity: 0.4,
+  },
+  hexSkinLockBadge: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.35)',
   },
 });

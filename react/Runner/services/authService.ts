@@ -169,6 +169,27 @@ export const signOut = async (): Promise<{ success: boolean; error?: string }> =
 };
 
 /**
+ * Permanently delete the signed-in user's account (Apple Guideline 5.1.1(v):
+ * in-app account deletion, not just "contact support"). Calls the
+ * `delete_my_account` RPC, which drops the auth.users row — every table with
+ * a `user_id` FK referencing it cascades from there. Signs out locally
+ * afterwards since the server-side session is already gone.
+ */
+export const deleteAccount = async (): Promise<{ success: boolean; error?: string }> => {
+  try {
+    const { error } = await supabase.rpc('delete_my_account');
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    await supabase.auth.signOut();
+    return { success: true };
+  } catch (error) {
+    console.error('Delete account error:', error);
+    return { success: false, error: 'An unexpected error occurred' };
+  }
+};
+
+/**
  * Get the current session
  */
 export const getSession = async (): Promise<Session | null> => {
