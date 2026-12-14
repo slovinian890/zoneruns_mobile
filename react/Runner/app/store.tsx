@@ -28,12 +28,14 @@ import { useAmbientVariant } from '@/components/ambient-background';
 import { GlassCard } from '@/components/ui/glass-card';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { BuyTile } from '@/components/ui/buy-tile';
 import { HeroSprite } from '@/components/hero-sprite';
 import { useStore } from '@/components/store-provider';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import {
   COIN_PACKS,
   HERO_PRODUCTS,
+  PREMIUM_PERKS,
   PREMIUM_PLANS,
   PRIVACY_URL,
   TERMS_URL,
@@ -42,13 +44,6 @@ import { getMyHeroes, unlockHero, RARITY_COLORS } from '@/services/heroesService
 import { getCurrentUserStats } from '@/services/statsService';
 import { getCurrentProfile } from '@/services/profileService';
 import { MyHero } from '@/services/supabase';
-
-const PREMIUM_PERKS = [
-  { icon: 'figure.run', text: 'Unlimited Ghost Runs' },
-  { icon: 'flame.fill', text: 'Hot zones heat map' },
-  { icon: 'star.fill', text: 'Rainbow, gold and sparkle hex skins' },
-  { icon: 'person.2.fill', text: 'Clans of up to 40 runners' },
-];
 
 export default function StoreScreen() {
   useAmbientVariant('default');
@@ -297,55 +292,6 @@ export default function StoreScreen() {
   );
 }
 
-function BuyTile({
-  title,
-  subtitle,
-  caption,
-  badge,
-  icon,
-  busy,
-  disabled,
-  onPress,
-}: {
-  title: string;
-  subtitle: string;
-  caption?: string;
-  badge?: string;
-  icon?: string;
-  busy: boolean;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={`${caption ?? title}, ${subtitle}`}
-      style={({ pressed }) => [styles.tile, disabled && !busy && styles.disabled, pressed && styles.pressed]}>
-      {badge && (
-        <View style={styles.badge}>
-          <ThemedText type="caption" lightColor={AuroraColors.onPrimary} darkColor={AuroraColors.onPrimary}>
-            {badge}
-          </ThemedText>
-        </View>
-      )}
-      {icon && <IconSymbol name={icon} size={22} color={AuroraColors.accentAmber} />}
-      <ThemedText type="h3">{title}</ThemedText>
-      {caption && <ThemedText type="caption" variant="muted">{caption}</ThemedText>}
-      <View style={styles.tilePrice}>
-        {busy ? (
-          <ActivityIndicator size="small" color={AuroraColors.onPrimary} />
-        ) : (
-          <ThemedText type="bodySmall" lightColor={AuroraColors.onPrimary} darkColor={AuroraColors.onPrimary}>
-            {subtitle}
-          </ThemedText>
-        )}
-      </View>
-    </Pressable>
-  );
-}
-
 function Chip({
   label,
   icon,
@@ -402,35 +348,6 @@ const styles = StyleSheet.create({
   legal: { marginTop: Spacing.sm, lineHeight: 16 },
   legalLinks: { flexDirection: 'row', gap: Spacing.md, marginTop: Spacing.xs },
   legalLink: { textDecorationLine: 'underline', color: AuroraColors.textMuted },
-  tile: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 4,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.sm,
-    paddingHorizontal: 6,
-    borderRadius: BorderRadius.large,
-    borderWidth: 1,
-    borderColor: AuroraColors.border,
-    backgroundColor: AuroraColors.surfaceSolid,
-  },
-  tilePrice: {
-    marginTop: 6,
-    minHeight: 30,
-    alignSelf: 'stretch',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: BorderRadius.full,
-    backgroundColor: AuroraColors.primary,
-  },
-  badge: {
-    position: 'absolute',
-    top: -9,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.full,
-    backgroundColor: AuroraColors.accentAmber,
-  },
   heroCard: { marginBottom: Spacing.sm },
   heroButtons: { gap: 6, alignItems: 'stretch' },
   chip: {

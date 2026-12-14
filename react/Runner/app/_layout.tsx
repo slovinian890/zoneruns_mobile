@@ -83,6 +83,7 @@ export default function RootLayout() {
                     <Stack.Screen name="heroes" options={{ headerShown: false }} />
                     <Stack.Screen name="replay" options={{ headerShown: false }} />
                     <Stack.Screen name="store" options={{ headerShown: false }} />
+                    <Stack.Screen name="premium-paywall" options={{ headerShown: false, presentation: 'modal' }} />
                   </Stack>
                   <StatusBar style="light" />
                 </AttackAlertProvider>
