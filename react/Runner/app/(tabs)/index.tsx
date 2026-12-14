@@ -774,10 +774,7 @@ export default function HomeScreen() {
   // would just hand back an empty array anyway, but no reason to ask).
   const preklopiVroceObmocje = useCallback(() => {
     if (!jePremium) {
-      Alert.alert(
-        'Premium feature',
-        'The hot zones heat map — showing where territory is being fought over most — is a premium feature.',
-      );
+      usmerjevalnik.push({ pathname: '/premium-paywall', params: { feature: 'Hot zones heat map' } });
       return;
     }
     setPokaziVroceObmocje((prejsnje) => {
@@ -1213,15 +1210,20 @@ export default function HomeScreen() {
               </TouchableOpacity>
             )}
             <TouchableOpacity
-              onPress={() => setDuhTek((v) => !v)}
-              disabled={duhTekZeUporabljenDanes && !jePremium}
+              onPress={() => {
+                if (duhTekZeUporabljenDanes && !jePremium) {
+                  usmerjevalnik.push({ pathname: '/premium-paywall', params: { feature: 'Unlimited Ghost Runs' } });
+                  return;
+                }
+                setDuhTek((v) => !v);
+              }}
               style={[
                 styles.ghostToggle,
                 duhTek ? styles.ghostToggleActive : styles.ghostToggleInactive,
                 duhTekZeUporabljenDanes && !jePremium && styles.ghostToggleDisabled,
               ]}>
               <IconSymbol
-                name="ghost.fill"
+                name={duhTekZeUporabljenDanes && !jePremium ? 'lock.fill' : 'ghost.fill'}
                 size={16}
                 color={duhTek ? AuroraColors.onPrimary : AuroraColors.textMuted}
               />
