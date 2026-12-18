@@ -279,7 +279,12 @@ const styles = StyleSheet.create({
   modal: {
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    maxHeight: '85%',
+    // A bare maxHeight here is an *indefinite* size to Yoga (content-based,
+    // only clamped afterward) — the scrollArea's flex: 1 below needs a
+    // definite parent height to resolve against, so with only maxHeight it
+    // collapses to ~0 and only the header (sized by its own content) ever
+    // shows. A real height fixes that.
+    height: '85%',
   },
   header: {
     flexDirection: 'row',

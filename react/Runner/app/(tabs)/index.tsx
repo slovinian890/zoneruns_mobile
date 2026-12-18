@@ -475,7 +475,14 @@ export default function HomeScreen() {
   // run (passed in rather than closed over, since Ghost Run only actually
   // applied if rezultat.ghost_active also came back true — see
   // migrations/019_ghost_run_daily_limit.sql).
-  const prikaziRezultatOzemlja = useCallback((rezultat: ClaimTerritoryResult, zahtevanGhost: boolean) => {
+  // onDone fires once any Alert here has been dismissed (or immediately, if
+  // no Alert was shown) — callers use it to open the Post-Run modal. Opening
+  // that Modal in parallel with one of these Alerts instead of after it lets
+  // the OS silently drop the Modal's presentation ("already presenting"),
+  // since both are competing native presentations with no gap between them
+  // — which is why the post-run popup wasn't showing up after a successful
+  // claim, the single most common case.
+  const prikaziRezultatOzemlja = useCallback((rezultat: ClaimTerritoryResult, zahtevanGhost: boolean, onDone?: () => void) => {
     if (rezultat.success) {
       const ukradeno = rezultat.stolen ?? [];
       const skupajUkradeno = ukradeno.reduce((v, s) => v + s.area_m2, 0);
@@ -495,11 +502,18 @@ export default function HomeScreen() {
       if (zahtevanGhost && !rezultat.ghost_active) {
         sporocilo += `\n👻 Ghost run was already used today — this steal was visible to your victims.`;
       }
-      Alert.alert('Territory claimed! 🏴', sporocilo);
+      Alert.alert('Territory claimed! 🏴', sporocilo, [{ text: 'OK', onPress: onDone }]);
     } else if (rezultat.reason === 'loop_not_closed') {
       // Silent – the run wasn't a loop, no reason to warn on every run
+      onDone?.();
     } else if (rezultat.reason === 'daily_limit_reached') {
-      Alert.alert('You already claimed territory today', 'Territory can only be claimed once a day. Try again tomorrow.');
+      Alert.alert(
+        'You already claimed territory today',
+        'Territory can only be claimed once a day. Try again tomorrow.',
+        [{ text: 'OK', onPress: onDone }],
+      );
+    } else {
+      onDone?.();
     }
   }, []);
 
@@ -575,21 +589,25 @@ export default function HomeScreen() {
           }
 
           // Try to claim territory if the route is a closed loop
-          const rezultatOzemlja = await claimTerritoryFromRun(rezultat.run.id, await krajZasegaPromise);
-          prikaziRezultatOzemlja(rezultatOzemlja, duhTek);
+          const koncniTek = rezultat.run;
+          const rezultatOzemlja = await claimTerritoryFromRun(koncniTek.id, await krajZasegaPromise);
           if (rezultatOzemlja.ghost_active) setDuhTekZeUporabljenDanes(true);
 
           // If we stole territory from someone, send a push "under attack"
           // notification to the victims (best-effort – the attack_notifications
           // row already exists in the DB regardless of whether this call succeeds).
           if (rezultatOzemlja.success && (rezultatOzemlja.stolen?.length ?? 0) > 0) {
-            void notifyAttackVictims(rezultat.run.id);
+            void notifyAttackVictims(koncniTek.id);
           }
 
-          setZadnjiRezultatOzemlja(rezultatOzemlja);
-          setZasluzeniKovanci(coinsForDistance(rezultat.run.distance_km));
-          setShranjenTek(rezultat.run);
-          setPrikaziModalObjave(true);
+          // Opens the Post-Run modal once the territory-result Alert (if any)
+          // has been dismissed — see prikaziRezultatOzemlja above.
+          prikaziRezultatOzemlja(rezultatOzemlja, duhTek, () => {
+            setZadnjiRezultatOzemlja(rezultatOzemlja);
+            setZasluzeniKovanci(coinsForDistance(koncniTek.distance_km));
+            setShranjenTek(koncniTek);
+            setPrikaziModalObjave(true);
+          });
         }
 
         if (rezultat.queued) {
