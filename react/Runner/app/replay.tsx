@@ -1,8 +1,7 @@
 /**
- * Capture replay — a short animated reveal of a run's real captured
- * polygon (reuses HexTerritoryPreview, now drawing the actual shape, not
- * the old made-up hex clusters) with a share button on the same
- * ViewShot + expo-sharing path already proven in post-run-modal.tsx.
+ * Capture replay — a short animated reveal of a run's route over a real
+ * map (RouteMapPreview) with a share button on the same ViewShot +
+ * expo-sharing path already proven in post-run-modal.tsx.
  */
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, TouchableOpacity, Alert } from 'react-native';
@@ -18,7 +17,7 @@ import { ScreenHeader } from '@/components/ui/screen-header';
 import { GlassCard } from '@/components/ui/glass-card';
 import { StatBlock } from '@/components/ui/stat-block';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { HexTerritoryPreview } from '@/components/hex-territory-preview';
+import { RouteMapPreview } from '@/components/route-map-preview';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { getRun, intervalToSeconds } from '@/services/runsService';
 import { isLoopReady } from '@/services/territoryService';
@@ -113,10 +112,9 @@ export default function ReplayScreen() {
               </ThemedText>
 
               <Animated.View style={[styles.mapWrap, mapStyle]}>
-                <HexTerritoryPreview
+                <RouteMapPreview
                   route={run.route_data!}
                   trailColor={run.route_data?.trailColor}
-                  seed={run.id}
                   height={320}
                   claimed={claimed}
                 />

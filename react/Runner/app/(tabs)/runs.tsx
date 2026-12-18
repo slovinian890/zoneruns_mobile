@@ -9,7 +9,7 @@ import { GlassCard } from '@/components/ui/glass-card';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { StatBlock } from '@/components/ui/stat-block';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
-import { HexTerritoryPreview } from '@/components/hex-territory-preview';
+import { RouteMapPreview } from '@/components/route-map-preview';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -114,7 +114,7 @@ export default function RunsScreen() {
             style={styles.mapPreviewWrap}
             activeOpacity={0.85}
             onPress={() => usmerjevalnik.push(`/replay?runId=${item.id}`)}>
-            <HexTerritoryPreview route={item.route_data} trailColor={item.route_data.trailColor} seed={item.id} />
+            <RouteMapPreview route={item.route_data} trailColor={item.route_data.trailColor} />
             <View style={styles.replayBadge}>
               <IconSymbol name="play.fill" size={12} color={AuroraColors.text} />
             </View>

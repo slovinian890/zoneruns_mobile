@@ -8,7 +8,7 @@ import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { AuroraColors, Colors, Spacing, BorderRadius } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { HexTerritoryPreview } from '@/components/hex-territory-preview';
+import { RouteMapPreview } from '@/components/route-map-preview';
 import { StatBlock } from '@/components/ui/stat-block';
 import { createPost } from '@/services/socialService';
 import { ClaimTerritoryResult, Run } from '@/services/supabase';
@@ -155,10 +155,9 @@ export default function PostRunModal({
 
                 {imaPot && (
                   <View style={styles.shareCardMap}>
-                    <HexTerritoryPreview
+                    <RouteMapPreview
                       route={run.route_data!}
                       trailColor={run.route_data?.trailColor}
-                      seed={run.id}
                       height={280}
                       claimed={ozemljeZaseženo}
                     />
