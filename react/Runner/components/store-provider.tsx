@@ -240,8 +240,16 @@ export function StoreProvider({ children }: PropsWithChildren) {
       await Purchases.showManageSubscriptions();
     } catch (error) {
       console.warn('Store: could not open subscriptions', error);
+      // Android has no equivalent to Apple's native "manage subscriptions"
+      // sheet in this SDK — without this, the button silently does nothing.
+      Alert.alert(
+        'Not available here',
+        isIos
+          ? "Couldn't open your subscription settings. Please check your connection and try again."
+          : 'Manage or cancel your subscription from the App Store on your iPhone.'
+      );
     }
-  }, []);
+  }, [isIos]);
 
   const value = useMemo<StoreContextValue>(
     () => ({

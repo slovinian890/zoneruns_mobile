@@ -237,6 +237,7 @@ export default function HomeScreen() {
       getCurrentUserStats().then((rezultat) => {
         const danes = new Date().toISOString().split('T')[0];
         setDuhTekZeUporabljenDanes(!!rezultat.success && rezultat.stats?.last_ghost_run_date === danes);
+        if (rezultat.success && rezultat.stats) setMojiKovanci(rezultat.stats.coins ?? 0);
       });
       getCurrentProfile().then((rezultat) => setJePremium(!!rezultat.profile?.is_premium));
     }, []),
@@ -1056,9 +1057,20 @@ export default function HomeScreen() {
         <BlurView intensity={24} tint="dark" style={StyleSheet.absoluteFillObject} />
         <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.headerTint]} />
         <View style={styles.headerContent}>
-          <View style={styles.headerTitleRow}>
-            <IconSymbol name="figure.run" size={28} color={AuroraColors.primary} />
-            <ThemedText type="h3">Run Tracker</ThemedText>
+          <View style={[styles.headerTitleRow, styles.spaceBetween]}>
+            <View style={styles.headerTitleLeft}>
+              <IconSymbol name="figure.run" size={28} color={AuroraColors.primary} />
+              <ThemedText type="h3">Run Tracker</ThemedText>
+            </View>
+            <TouchableOpacity
+              onPress={() => usmerjevalnik.push('/store')}
+              style={styles.coinPill}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={`${mojiKovanci} coins — open store`}>
+              <IconSymbol name="coins.fill" size={14} color={AuroraColors.accentAmber} />
+              <ThemedText type="bodySmall">{mojiKovanci}</ThemedText>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -1238,6 +1250,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
+  },
+  spaceBetween: {
+    justifyContent: 'space-between',
+  },
+  headerTitleLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  coinPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 9999,
+    backgroundColor: AuroraColors.surfaceSolid,
+    borderWidth: 1,
+    borderColor: AuroraColors.border,
   },
   backBtn: {
     padding: 4,

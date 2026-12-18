@@ -482,23 +482,29 @@ export default function ProfileScreen() {
             </View>
           </GlassCard>
 
+          {/* Store leads the list (not buried below it) — it's the app's one
+              monetization entry point, so it gets first billing here. */}
+          <GlassCard onPress={() => usmerjevalnik.push('/store')} style={styles.territoryCardWrap}>
+            <View style={styles.territoryCard}>
+              <View style={styles.storeIconWrap}>
+                <IconSymbol name="bag.fill" size={20} color={AuroraColors.accentAmber} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <ThemedText type="h3" variant="primary">Store</ThemedText>
+                <ThemedText type="bodySmall" variant="muted">
+                  {statistika?.coins ?? 0} coins · heroes & Premium
+                </ThemedText>
+              </View>
+              <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
+            </View>
+          </GlassCard>
+
           <GlassCard onPress={() => usmerjevalnik.push('/badges')} style={styles.territoryCardWrap}>
             <View style={styles.territoryCard}>
               <IconSymbol name="trophy.fill" size={22} color={AuroraColors.primary} />
               <View style={{ flex: 1 }}>
                 <ThemedText type="h3" variant="primary">Achievements</ThemedText>
                 <ThemedText type="bodySmall" variant="muted">{statistika?.coins ?? 0} coins · unlock badges</ThemedText>
-              </View>
-              <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
-            </View>
-          </GlassCard>
-
-          <GlassCard onPress={() => usmerjevalnik.push('/store')} style={styles.territoryCardWrap}>
-            <View style={styles.territoryCard}>
-              <IconSymbol name="bag.fill" size={22} color={AuroraColors.accentAmber} />
-              <View style={{ flex: 1 }}>
-                <ThemedText type="h3" variant="primary">Store</ThemedText>
-                <ThemedText type="bodySmall" variant="muted">Coins, heroes and Premium</ThemedText>
               </View>
               <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
             </View>
@@ -684,6 +690,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
+  },
+  storeIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: AuroraColors.accentAmber + '26',
   },
   logoutButton: {
     flexDirection: 'row',
