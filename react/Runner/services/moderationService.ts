@@ -2,7 +2,7 @@
  * Reporting and blocking (App Store Review Guideline 1.2).
  *
  * Blocking is enforced in the database (see
- * supabase/migrations/027_report_and_block.sql): once a block exists, posts,
+ * supabase/migrations/030_report_and_block.sql): once a block exists, posts,
  * comments and messages between the two users are hidden in both directions.
  * Reports land in the `content_reports` table for the developer to review.
  */

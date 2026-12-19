@@ -49,6 +49,95 @@ export async function claimTerritoryFromRun(runId: string, placeLabel?: string |
   }
 }
 
+/** Zone/zones — matches services/notificationsService.ts's zoneWord (duplicated, not imported, to avoid a circular import between these two files). */
+function zoneWord(n: number): string {
+  return n === 1 ? 'zone' : 'zones';
+}
+
+/**
+ * The exact title/message a successful or failed claim shows the user —
+ * extracted from app/(tabs)/index.tsx's prikaziRezultatOzemlja so the
+ * watch-run review popup (components/post-run-modal.tsx) can show the
+ * *same* copy after import-health-run's claim, not a near-duplicate.
+ * `null` means "nothing worth telling the user" (ran entirely over
+ * already-owned ground, or an internal guard that shouldn't surface).
+ */
+export function territoryResultMessage(
+  result: ClaimTerritoryResult,
+  requestedGhost: boolean,
+): { title: string; message: string } | null {
+  if (result.success && result.claim_mode === 'path') {
+    const steviloPolj = result.claimed_hex_count ?? 0;
+    if (steviloPolj === 0) return null;
+    return {
+      title: 'Territory claimed! 🏴',
+      message: `Claimed ${steviloPolj} ${zoneWord(steviloPolj)} along your path!${
+        result.night_bonus ? '\n🌙 Night run bonus — captured at +2 levels!' : ''
+      }`,
+    };
+  }
+
+  if (result.success) {
+    const ukradeno = result.stolen ?? [];
+    const skupajUkradeno = ukradeno.reduce((v, s) => v + s.area_m2, 0);
+    let sporocilo = `Claimed ${formatArea(result.claimed_area_m2 ?? 0)} of territory!`;
+    if (ukradeno.length > 0) {
+      const skupajObmocij = ukradeno.reduce((v, s) => v + (s.zones_lost ?? 0), 0);
+      sporocilo += `\nOf that, ${formatArea(skupajUkradeno)} (${skupajObmocij} ${zoneWord(skupajObmocij)}) cleared from ${
+        ukradeno.length === 1 ? 'an opponent' : `${ukradeno.length} opponents`
+      } — now unclaimed.`;
+    }
+    if (result.bounty_earned) {
+      sporocilo += `\n+${result.bounty_earned} bounty coins for hexes cleared! 🎯`;
+    }
+    if (result.night_bonus) {
+      sporocilo += `\n🌙 Night run bonus — new cells captured at +2 levels!`;
+    }
+    if (requestedGhost && !result.ghost_active) {
+      sporocilo += `\n👻 Ghost run was already used today — this steal was visible to your victims.`;
+    }
+    return { title: 'Territory claimed! 🏴', message: sporocilo };
+  }
+
+  if (result.reason === 'daily_limit_reached') {
+    return {
+      title: 'You already claimed territory today',
+      message: 'Territory can only be claimed once a day. Try again tomorrow.',
+    };
+  }
+
+  if (result.reason === 'too_few_points') {
+    return {
+      title: "Couldn't claim that run",
+      message: 'Not enough GPS points were recorded to tell which hexes you covered.',
+    };
+  }
+
+  // already_claimed / run_not_found / not_owner are internal guards that
+  // shouldn't happen through normal use — nothing useful to tell the user.
+  // too_old / duplicate / speed (imported-run-only reasons) are handled by
+  // the review popup itself via its own disabled-choice copy before the
+  // user can even press Post, so they shouldn't reach here either — but
+  // if one ever does, falling through to "nothing to show" is the safe
+  // choice over inventing new copy no one has reviewed.
+  return null;
+}
+
+/** Whether the signed-in user has already claimed territory on the given local calendar date — lets the review popup show "Already claimed today" instead of guessing from stale local state. */
+export async function hasClaimedToday(localDateYmd: string): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.rpc('has_claimed_on', { p_date: localDateYmd });
+    if (error) {
+      console.warn('hasClaimedToday error:', error.message);
+      return false;
+    }
+    return !!data;
+  } catch (e) {
+    console.warn('hasClaimedToday exception:', e);
+    return false;
+  }
+}
+
 /**
  * Fetch every runner's claimed territory that intersects the given map
  * bounds, clipped to those bounds server-side to keep payloads small.

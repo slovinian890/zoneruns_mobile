@@ -57,6 +57,10 @@ export function AmbientGlow() {
     const cols = Math.ceil(width / hexW) + 2;
     const rows = Math.ceil(height / rowH) + 2;
 
+    const hexList =[];
+    const hexSet = new Set<string>();
+    const rowsQ = new Set<string>();
+    
     // Two soft "claimed territory" focal points, placed deterministically —
     // hexes near them pick up a faint brand tint, everything else stays a
     // near-invisible outline.

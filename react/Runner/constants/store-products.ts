@@ -33,6 +33,14 @@ export const PREMIUM_PLANS: PremiumPlan[] = [
   { productId: 'com.filip90.runner.premium.yearly', label: 'Yearly', period: 'year', badge: 'Save 37%' },
 ];
 
+/** Shown on the Store screen and the Premium paywall (app/premium-paywall.tsx). */
+export const PREMIUM_PERKS: { icon: string; text: string }[] = [
+  { icon: 'figure.run', text: 'Unlimited Ghost Runs' },
+  { icon: 'flame.fill', text: 'Hot zones heat map' },
+  { icon: 'star.fill', text: 'Rainbow, gold and sparkle hex skins' },
+  { icon: 'person.2.fill', text: 'Clans of up to 40 runners' },
+];
+
 export const IN_APP_PRODUCT_IDS = [
   ...COIN_PACKS.map((p) => p.productId),
   ...HERO_PRODUCTS.map((p) => p.productId),
@@ -50,3 +58,5 @@ export const isSubscriptionProduct = (productId: string) => SUBSCRIPTION_PRODUCT
  */
 export const TERMS_URL = 'https://zonerunswebsite.vercel.app/terms';
 export const PRIVACY_URL = 'https://zonerunswebsite.vercel.app/privacy';
+/** For App Store Connect's "Support URL" field (not currently linked from in-app code). */
+export const SUPPORT_URL = 'https://claude.ai/artifact/QFShS5pEcGNQugkKaXafa7#support';

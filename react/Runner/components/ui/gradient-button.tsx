@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
@@ -16,6 +16,8 @@ interface GradientButtonProps {
   variant?: GradientButtonVariant;
   style?: ViewStyle;
   disabled?: boolean;
+  /** Swaps the icon+label for a spinner (e.g. while a purchase is in flight) without losing the gradient chrome. */
+  busy?: boolean;
 }
 
 /**
@@ -24,7 +26,7 @@ interface GradientButtonProps {
  * Stop & save read as equally weighted CTAs); outline keeps a flat surface
  * with just a border so the glow stays reserved for filled actions.
  */
-export function GradientButton({ label, icon, onPress, variant = 'primary', style, disabled }: GradientButtonProps) {
+export function GradientButton({ label, icon, onPress, variant = 'primary', style, disabled, busy }: GradientButtonProps) {
   const pressed = useSharedValue(0);
   // react-native-svg's percentage width/height can't reliably resolve against
   // a parent whose own size comes from content (this Pressable has no
@@ -64,7 +66,7 @@ export function GradientButton({ label, icon, onPress, variant = 'primary', styl
     <Animated.View style={[animatedStyle, glow, style]}>
       <Pressable
         onPress={onPress}
-        disabled={disabled}
+        disabled={disabled || busy}
         onLayout={onLayout}
         onPressIn={() => { pressed.value = withTiming(1, { duration: 100 }); }}
         onPressOut={() => { pressed.value = withTiming(0, { duration: 150 }); }}
@@ -86,10 +88,16 @@ export function GradientButton({ label, icon, onPress, variant = 'primary', styl
           </Svg>
         )}
         <View style={styles.content}>
-          <IconSymbol name={icon} size={20} color={foregroundColor} />
-          <ThemedText type="bodyBold" lightColor={foregroundColor} darkColor={foregroundColor}>
-            {label}
-          </ThemedText>
+          {busy ? (
+            <ActivityIndicator color={foregroundColor} />
+          ) : (
+            <>
+              <IconSymbol name={icon} size={20} color={foregroundColor} />
+              <ThemedText type="bodyBold" lightColor={foregroundColor} darkColor={foregroundColor}>
+                {label}
+              </ThemedText>
+            </>
+          )}
         </View>
         <Animated.View pointerEvents="none" style={[styles.neonEdge, neonEdgeStyle]} />
       </Pressable>
