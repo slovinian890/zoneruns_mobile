@@ -95,10 +95,18 @@ const generateLeafletHTML = (lat: number, lng: number, isDark: boolean, trailCol
       attributionControl: true
     });
 
-    L.maplibreGL({
-      style: '${styleUrl}',
-      attribution: '&copy; <a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-    }).addTo(map);
+    // See hex-battle-map.tsx's identical guard: L.maplibreGL() can throw
+    // synchronously (WebGL/network unavailable), which would otherwise halt
+    // the rest of this script before the trail drawing or message bridge
+    // ever registers. Fall back to plain raster tiles instead.
+    try {
+      L.maplibreGL({
+        style: '${styleUrl}',
+        attribution: '&copy; <a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      }).addTo(map);
+    } catch (e) {
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+    }
 
     // Current location marker
     var currentIcon = L.divIcon({

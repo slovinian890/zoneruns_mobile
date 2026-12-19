@@ -54,6 +54,8 @@ export interface Profile {
   // Not settable via UpdateProfileInput — see migrations/023_premium_subscription.sql's
   // protect_premium_columns trigger, which is the real enforcement either way.
   is_premium: boolean;
+  /** When the current paid premium period ends (null = never bought, or granted by hand). See migrations/024_in_app_purchases.sql. */
+  premium_expires_at?: string | null;
   premium_hex_skin: PremiumHexSkin;
   created_at: string;
   updated_at: string;
@@ -109,6 +111,20 @@ export interface Run {
   // Ghost runs still steal territory normally — victims just aren't sent
   // an attack notification for it (see claim_territory_from_run).
   is_ghost?: boolean | null;
+  // ── Added by migrations/028_external_runs.sql (Apple Health / Garmin
+  // import support) — optional so older cached rows still type-check. ──
+  /** Always 'phone' for anything recorded in-app; see services/healthImport for the rest. */
+  source?: 'phone' | 'garmin' | 'fit_import' | 'apple_health';
+  /** HKWorkout UUID / Garmin activity id. Null for phone runs. */
+  external_id?: string | null;
+  /** e.g. "Apple Watch Series 9" — set for imported runs, null for phone runs. */
+  device_name?: string | null;
+  /** Exact UTC instant the run started. Phone runs set this to "now" at save time (see ustaviTek); older phone rows may have it null. */
+  started_at?: string | null;
+  /** Why this run didn't claim territory, when it didn't: 'user_declined' | 'duplicate' | 'speed' | 'too_old' | a claim_territory_for_user reason. Null when the run claimed normally or was never eligible to try. */
+  claim_skipped_reason?: string | null;
+  /** Set when this run's time window overlapped an existing run by >50% (e.g. watch + phone recording the same run) — points at the run that actually claimed. */
+  duplicate_of?: string | null;
 }
 
 export interface UserStats {
@@ -229,6 +245,15 @@ export interface CreateRunInput {
   max_heart_rate?: number;
   notes?: string;
   is_ghost?: boolean;
+  /**
+   * Exact UTC instant the run started (see migrations/028_external_runs.sql).
+   * ustaviTek sets this to the run's real start (the `zacetniCas` state, not
+   * the pause-shifted ref) so claim_territory_for_user's 7-day check and
+   * find_overlapping_run's >50%-overlap guard have something to compare
+   * imported watch/Garmin runs against. `source` defaults to 'phone'
+   * server-side and isn't set here — only the import pipeline writes it.
+   */
+  started_at?: string;
 }
 
 export interface UpdateRunInput extends Partial<CreateRunInput> {}
@@ -268,9 +293,23 @@ export interface TerritoryFeature {
 /** Result of the claim_territory_from_run RPC */
 export interface ClaimTerritoryResult {
   success: boolean;
-  reason?: 'already_claimed' | 'run_not_found' | 'not_owner' | 'too_few_points' | 'loop_not_closed' | 'invalid_polygon' | 'area_too_small' | 'daily_limit_reached';
+  /**
+   * `loop_not_closed` / `invalid_polygon` / `area_too_small` can no longer come
+   * back here — as of migrations/026_path_claim_mode.sql, any of those just
+   * means the claim falls back to `claim_mode: 'path'` instead of failing.
+   */
+  reason?: 'already_claimed' | 'run_not_found' | 'not_owner' | 'too_few_points' | 'daily_limit_reached' | 'too_old';
   gap_m?: number;
   area_m2?: number;
+  /**
+   * 'loop' = closed a real >=300m² loop and filled its interior (can steal/
+   * weaken enemy hexes). 'path' = fallback: claimed only the empty hexes the
+   * GPS line actually passed through — never touches a hex someone already
+   * owns. See migrations/026_path_claim_mode.sql.
+   */
+  claim_mode?: 'loop' | 'path';
+  /** Brand-new hexes this claim actually added — 0 is possible (e.g. a path claim over ground you already fully own). */
+  claimed_hex_count?: number;
   claimed_area_m2?: number;
   /** Enemy hexes hit hard enough to knock down a defense level, but not enough to finish — see migration 012. */
   weakened_count?: number;
@@ -412,7 +451,7 @@ export interface CoinTransaction {
   run_id: string | null;
   amount: number;
   distance_km: number;
-  kind: 'run' | 'login' | 'fortify' | 'bounty_place' | 'bounty_payout' | 'bounty_refund';
+  kind: 'run' | 'login' | 'fortify' | 'bounty_place' | 'bounty_payout' | 'bounty_refund' | 'purchase' | 'purchase_refund';
   created_at: string;
 }
 

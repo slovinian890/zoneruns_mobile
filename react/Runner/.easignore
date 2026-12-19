@@ -45,3 +45,15 @@ app-example
 
 .claude/
 .agents/
+
+# debug/dev scratch — never belongs in the build upload
+*.log
+screen*.png
+fresh*.png
+current_screen.png
+.run_check*.png
+.run-screenshot.png
+.ui.xml
+ui*.xml
+*_dump*.xml
+*_dump*.txt

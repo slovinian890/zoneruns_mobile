@@ -36,6 +36,7 @@ export {
   signUp,
   signIn,
   signOut,
+  deleteAccount,
   getSession,
   getCurrentUser,
   isLoggedIn,

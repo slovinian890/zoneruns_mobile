@@ -15,6 +15,8 @@ interface ListRowProps {
   subtitle?: string;
   unread?: boolean;
   trailing?: ReactNode;
+  /** Rendered just under the title — e.g. a "Running now" badge. */
+  indicator?: ReactNode;
   onPress?: () => void;
 }
 
@@ -23,7 +25,7 @@ interface ListRowProps {
  * leaderboard entries — so avatar sizing, spacing and the hairline all match
  * regardless of which screen it's in.
  */
-export function ListRow({ avatarUri, avatarActive, leading, title, subtitle, unread, trailing, onPress }: ListRowProps) {
+export function ListRow({ avatarUri, avatarActive, leading, title, subtitle, unread, trailing, indicator, onPress }: ListRowProps) {
   const [pressed, setPressed] = useState(false);
 
   const row = (
@@ -48,6 +50,7 @@ export function ListRow({ avatarUri, avatarActive, leading, title, subtitle, unr
             {subtitle}
           </ThemedText>
         )}
+        {indicator}
       </View>
       {trailing}
     </Animated.View>

@@ -19,6 +19,7 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { getFeedPosts, toggleLike, getPostComments, addComment, createPost } from '@/services/socialService';
 import { getCurrentUser } from '@/services/authService';
+import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { PostWithAuthor, PostCommentWithAuthor, RouteData } from '@/services/supabase';
 import { intervalToSeconds } from '@/services/runsService';
 import { DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
@@ -130,6 +131,8 @@ const generirajPodrobnostiZemljevidHTML = (podatkiPoti: RouteData, jeTema: boole
 </html>`;
 };
 
+const FEED_CACHE_KEY = 'feed';
+
 export default function FeedScreen() {
   const insets = useSafeAreaInsets();
   const jeTema = true;
@@ -157,6 +160,17 @@ export default function FeedScreen() {
     naloziUporabnika();
   }, []);
 
+  // Paint the last-known feed instantly, before the real fetch below even
+  // starts — avoids a blocking spinner on cold start / first visit.
+  useEffect(() => {
+    getCachedJSON<PostWithAuthor[]>(FEED_CACHE_KEY).then((cached) => {
+      if (cached) {
+        setObjave(cached);
+        setNalaganje(false);
+      }
+    });
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       naloziObjave();
@@ -177,6 +191,7 @@ export default function FeedScreen() {
       } else {
         setNapakaFeeda(null);
         setObjave(rezultat.data ?? []);
+        setCachedJSON(FEED_CACHE_KEY, rezultat.data ?? []);
       }
     } catch (napaka) {
       console.error('[FeedScreen] Error loading posts:', napaka);

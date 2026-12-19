@@ -1,4 +1,4 @@
-import { StyleSheet, View, TouchableOpacity, FlatList, RefreshControl } from 'react-native';
+import { ActivityIndicator, StyleSheet, View, TouchableOpacity, FlatList, RefreshControl } from 'react-native';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
@@ -29,6 +29,7 @@ export default function MessagesScreen() {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Profile[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
@@ -70,10 +71,13 @@ export default function MessagesScreen() {
     lastQueryRef.current = text;
     if (!text) {
       setResults([]);
+      setSearchLoading(false);
       return;
     }
+    setSearchLoading(true);
     const result = await searchProfiles(text);
     if (lastQueryRef.current !== text) return; // a newer query already superseded this one
+    setSearchLoading(false);
     if (result.success && result.profiles) {
       setResults(result.profiles.filter((p) => p.id !== currentUserId));
     }
@@ -163,20 +167,40 @@ export default function MessagesScreen() {
       )}
 
       {searching ? (
-        <FlatList
-          data={results}
-          renderItem={renderSearchResult}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.list}
-          ItemSeparatorComponent={() => <View style={listRowDividerStyle} />}
-          ListEmptyComponent={
-            query.trim() ? (
+        query.trim() ? (
+          searchLoading && results.length === 0 ? (
+            <View style={styles.emptyState}>
+              <ActivityIndicator color={AuroraColors.primary} />
+            </View>
+          ) : (
+            <FlatList
+              data={results}
+              renderItem={renderSearchResult}
+              keyExtractor={(item) => item.id}
+              contentContainerStyle={styles.list}
+              ItemSeparatorComponent={() => <View style={listRowDividerStyle} />}
+              ListEmptyComponent={
+                <View style={styles.emptyState}>
+                  <ThemedText type="body" variant="muted">No users found</ThemedText>
+                </View>
+              }
+            />
+          )
+        ) : (
+          // Default, before typing anything: the people you already talk to.
+          <FlatList
+            data={conversations}
+            renderItem={renderConversation}
+            keyExtractor={(item) => item.partner_id}
+            contentContainerStyle={styles.list}
+            ItemSeparatorComponent={() => <View style={listRowDividerStyle} />}
+            ListEmptyComponent={
               <View style={styles.emptyState}>
-                <ThemedText type="body" variant="muted">No users found</ThemedText>
+                <ThemedText type="body" variant="muted">Start typing to find people</ThemedText>
               </View>
-            ) : null
-          }
-        />
+            }
+          />
+        )
       ) : loading ? (
         <View style={styles.emptyState}>
           <ThemedText type="body" variant="secondary">Loading...</ThemedText>

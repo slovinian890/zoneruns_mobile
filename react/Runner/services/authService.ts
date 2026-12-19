@@ -1,3 +1,5 @@
+import * as AppleAuthentication from 'expo-apple-authentication';
+import * as Crypto from 'expo-crypto';
 import { supabase, Session, User, AuthChangeEvent } from './supabase';
 
 // ============================================
@@ -90,6 +92,64 @@ export const signIn = async ({ email, password }: SignInParams): Promise<AuthRes
   }
 };
 
+export interface AppleSignInResult extends AuthResult {
+  /** Apple only ever returns the user's name on their first authorization with this app. */
+  fullName?: { givenName: string | null; familyName: string | null } | null;
+}
+
+/**
+ * Sign in with Apple (iOS only — gate the button with
+ * `AppleAuthentication.isAvailableAsync()`).
+ *
+ * Uses the native Sign in with Apple sheet + Supabase's `signInWithIdToken`,
+ * so the Apple provider only needs your app's bundle id configured in
+ * Supabase (no Services ID/private key needed, unlike the web OAuth flow).
+ * A random nonce is hashed and sent to Apple, then the raw nonce is handed
+ * to Supabase so it can verify it against the identity token's claims —
+ * the standard replay-protection dance Apple's docs describe.
+ */
+export const signInWithApple = async (): Promise<AppleSignInResult> => {
+  try {
+    const rawNonce = Crypto.randomUUID();
+    const hashedNonce = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, rawNonce);
+
+    const credential = await AppleAuthentication.signInAsync({
+      requestedScopes: [
+        AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+        AppleAuthentication.AppleAuthenticationScope.EMAIL,
+      ],
+      nonce: hashedNonce,
+    });
+
+    if (!credential.identityToken) {
+      return { success: false, error: 'Apple did not return an identity token' };
+    }
+
+    const { data, error } = await supabase.auth.signInWithIdToken({
+      provider: 'apple',
+      token: credential.identityToken,
+      nonce: rawNonce,
+    });
+
+    if (error) {
+      return { success: false, error: error.message };
+    }
+
+    return {
+      success: true,
+      user: data.user,
+      session: data.session,
+      fullName: credential.fullName,
+    };
+  } catch (error: any) {
+    if (error?.code === 'ERR_REQUEST_CANCELED') {
+      return { success: false, error: 'canceled' };
+    }
+    console.error('Apple sign in error:', error);
+    return { success: false, error: 'An unexpected error occurred' };
+  }
+};
+
 /**
  * Sign out the current user
  */
@@ -104,6 +164,27 @@ export const signOut = async (): Promise<{ success: boolean; error?: string }> =
     return { success: true };
   } catch (error) {
     console.error('Sign out error:', error);
+    return { success: false, error: 'An unexpected error occurred' };
+  }
+};
+
+/**
+ * Permanently delete the signed-in user's account (Apple Guideline 5.1.1(v):
+ * in-app account deletion, not just "contact support"). Calls the
+ * `delete_my_account` RPC, which drops the auth.users row — every table with
+ * a `user_id` FK referencing it cascades from there. Signs out locally
+ * afterwards since the server-side session is already gone.
+ */
+export const deleteAccount = async (): Promise<{ success: boolean; error?: string }> => {
+  try {
+    const { error } = await supabase.rpc('delete_my_account');
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    await supabase.auth.signOut();
+    return { success: true };
+  } catch (error) {
+    console.error('Delete account error:', error);
     return { success: false, error: 'An unexpected error occurred' };
   }
 };
@@ -128,18 +209,26 @@ export const getSession = async (): Promise<Session | null> => {
 };
 
 /**
- * Get the current user
+ * Get the current user.
+ *
+ * Reads from the local session (AsyncStorage-backed, no network call)
+ * instead of `supabase.auth.getUser()`, which always re-validates the JWT
+ * against Supabase's Auth server. This is called on nearly every tab focus
+ * throughout the app (feed, runs, profile, territory stats, …), so that
+ * extra round trip was adding a network hit to every single one of them —
+ * RLS already protects every query this id is used for, so per-call server
+ * revalidation here wasn't buying any real security.
  */
 export const getCurrentUser = async (): Promise<User | null> => {
   try {
-    const { data: { user }, error } = await supabase.auth.getUser();
-    
+    const { data: { session }, error } = await supabase.auth.getSession();
+
     if (error) {
       console.error('Get user error:', error);
       return null;
     }
 
-    return user;
+    return session?.user ?? null;
   } catch (error) {
     console.error('Get user error:', error);
     return null;

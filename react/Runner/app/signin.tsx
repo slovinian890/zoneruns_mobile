@@ -1,6 +1,7 @@
 import { StyleSheet, View, TouchableOpacity, Alert, KeyboardAvoidingView, Platform, Animated } from 'react-native';
 import { useState, useRef, useEffect } from 'react';
 import { router } from 'expo-router';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useAmbientVariant } from '@/components/ambient-background';
@@ -8,7 +9,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spacing, AuroraColors } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { signIn, signUp } from '@/services/authService';
+import { signIn, signUp, signInWithApple } from '@/services/authService';
+import { updateProfile } from '@/services/profileService';
 
 type NacinAvtentikacije = 'signin' | 'signup';
 
@@ -20,6 +22,12 @@ export default function SignInScreen() {
   const [uporabniskoIme, setUporabniskoIme] = useState('');
   const [nalaganje, setNalaganje] = useState(false);
   const [prikaziGeslo, setPrikaziGeslo] = useState(false);
+  const [appleNaVoljo, setAppleNaVoljo] = useState(false);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    AppleAuthentication.isAvailableAsync().then(setAppleNaVoljo);
+  }, []);
 
   // Icon animation
   const dihalniPulz = useRef(new Animated.Value(1)).current;
@@ -124,6 +132,25 @@ export default function SignInScreen() {
       }
     } else {
       Alert.alert('Sign up failed', rezultat.error || 'Could not create account');
+    }
+  };
+
+  const obdelajApple = async () => {
+    setNalaganje(true);
+    const rezultat = await signInWithApple();
+    setNalaganje(false);
+
+    if (rezultat.success) {
+      // Apple only hands back the real name on the very first authorization —
+      // the DB trigger already falls back to the email prefix, this just
+      // makes a brand-new account's display name nicer when we have it.
+      if (rezultat.fullName?.givenName) {
+        const ime = [rezultat.fullName.givenName, rezultat.fullName.familyName].filter(Boolean).join(' ');
+        updateProfile({ display_name: ime }).catch(() => {});
+      }
+      router.replace('/(tabs)');
+    } else if (rezultat.error !== 'canceled') {
+      Alert.alert('Sign in failed', rezultat.error || 'Could not sign in with Apple');
     }
   };
 
@@ -256,6 +283,24 @@ export default function SignInScreen() {
               style={styles.submitButton}
             />
 
+            {appleNaVoljo && (
+              <>
+                <View style={styles.dividerRow}>
+                  <View style={styles.dividerLine} />
+                  <ThemedText type="caption" variant="muted" style={styles.dividerText}>or</ThemedText>
+                  <View style={styles.dividerLine} />
+                </View>
+
+                <AppleAuthentication.AppleAuthenticationButton
+                  buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+                  buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+                  cornerRadius={12}
+                  style={styles.appleButton}
+                  onPress={obdelajApple}
+                />
+              </>
+            )}
+
             <View style={styles.toggleContainer}>
               <ThemedText type="body" variant="secondary">
                 {nacin === 'signin' ? "Don't have an account? " : 'Already have an account? '}
@@ -344,6 +389,24 @@ const styles = StyleSheet.create({
   },
   submitButton: {
     width: '100%',
+    marginBottom: Spacing.md,
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: Spacing.md,
+  },
+  dividerLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: AuroraColors.border,
+  },
+  dividerText: {
+    marginHorizontal: Spacing.sm,
+  },
+  appleButton: {
+    width: '100%',
+    height: 50,
     marginBottom: Spacing.md,
   },
   toggleContainer: {

@@ -26,6 +26,10 @@ export function labelForCoinTransaction(tx: CoinTransaction): string {
       return 'bounty payout';
     case 'bounty_refund':
       return 'bounty refund';
+    case 'purchase':
+      return 'bought in store';
+    case 'purchase_refund':
+      return 'store refund';
     default:
       return `${tx.distance_km.toFixed(1)} km run`;
   }
