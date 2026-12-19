@@ -81,7 +81,15 @@
           "color": "#FF5252"
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "@kingstinct/react-native-healthkit",
+        {
+          "NSHealthShareUsageDescription": "ZoneRuns reads your outdoor runs and their GPS routes from Apple Health, so runs recorded on your Apple Watch can claim territory.",
+          "NSHealthUpdateUsageDescription": false,
+          "background": true
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

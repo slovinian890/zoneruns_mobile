@@ -42,7 +42,7 @@ import {
   claimTerritoryFromRun,
   getMyTerritoryStats,
   isLoopReady,
-  formatArea,
+  territoryResultMessage,
   fortifyHex,
   placeBounty,
   cancelMyBounty,
@@ -52,8 +52,9 @@ import {
   MAX_HEX_LEVEL,
   HexCellId,
 } from '@/services/territoryService';
-import { getPlaceLabel, notifyAttackVictims, zoneWord } from '@/services/notificationsService';
+import { getPlaceLabel, notifyAttackVictims } from '@/services/notificationsService';
 import { coinsForDistance } from '@/services/coinsService';
+import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import {
   startBackgroundLocationTracking,
   stopBackgroundLocationTracking,
@@ -75,6 +76,14 @@ import { useFocusEffect, useRouter } from 'expo-router';
 // the trail or counted toward distance / loop closure — a bad single fix
 // otherwise shows up as a spike in the route and can throw off both.
 const NAJSLABSA_SPREJEMLJIVA_NATANCNOST_M = 30;
+
+// Last-known hex grid for the Compete screen — painted immediately on entry
+// (stale by however long since the last visit) while the real fetch below
+// corrects it a moment later. Without this, every entry into Compete sits
+// on a neutral-looking map until get_hexes_in_bounds round-trips, which
+// reads as "my/others' tiles take forever to show up" even though the data
+// itself was already loaded a minute ago.
+const HEX_CELLS_CACHE_KEY = 'compete_hex_cells';
 
 // ── Haversine formula for calculating distance (km) between two GPS points ──
 // Uses Earth's radius (6371 km) and trigonometric functions for an accurate
@@ -555,31 +564,24 @@ export default function HomeScreen() {
   // run (passed in rather than closed over, since Ghost Run only actually
   // applied if rezultat.ghost_active also came back true — see
   // migrations/019_ghost_run_daily_limit.sql).
-  const prikaziRezultatOzemlja = useCallback((rezultat: ClaimTerritoryResult, zahtevanGhost: boolean) => {
-    if (rezultat.success) {
-      const ukradeno = rezultat.stolen ?? [];
-      const skupajUkradeno = ukradeno.reduce((v, s) => v + s.area_m2, 0);
-      let sporocilo = `Claimed ${formatArea(rezultat.claimed_area_m2 ?? 0)} of territory!`;
-      if (ukradeno.length > 0) {
-        const skupajObmocij = ukradeno.reduce((v, s) => v + (s.zones_lost ?? 0), 0);
-        sporocilo += `\nOf that, ${formatArea(skupajUkradeno)} (${skupajObmocij} ${zoneWord(skupajObmocij)}) cleared from ${
-          ukradeno.length === 1 ? 'an opponent' : `${ukradeno.length} opponents`
-        } — now unclaimed.`;
-      }
-      if (rezultat.bounty_earned) {
-        sporocilo += `\n+${rezultat.bounty_earned} bounty coins for hexes cleared! 🎯`;
-      }
-      if (rezultat.night_bonus) {
-        sporocilo += `\n🌙 Night run bonus — new cells captured at +2 levels!`;
-      }
-      if (zahtevanGhost && !rezultat.ghost_active) {
-        sporocilo += `\n👻 Ghost run was already used today — this steal was visible to your victims.`;
-      }
-      Alert.alert('Territory claimed! 🏴', sporocilo);
-    } else if (rezultat.reason === 'loop_not_closed') {
-      // Silent – the run wasn't a loop, no reason to warn on every run
-    } else if (rezultat.reason === 'daily_limit_reached') {
-      Alert.alert('You already claimed territory today', 'Territory can only be claimed once a day. Try again tomorrow.');
+  //
+  // onDone fires once any Alert here has been dismissed (or immediately, if
+  // no Alert was shown) — callers use it to open the Post-Run modal. Opening
+  // that Modal in parallel with one of these Alerts instead of after it lets
+  // iOS silently drop the Modal's presentation ("already presenting"), since
+  // both are competing native presentations with no gap between them — which
+  // is why the post-run popup wasn't showing up after a successful claim,
+  // the single most common case.
+  // Message-building itself lives in services/territoryService.ts's
+  // territoryResultMessage (shared with the Apple Health review popup's
+  // post-upload result — see components/post-run-modal.tsx) — this just
+  // supplies the Alert chrome, unchanged from before the extraction.
+  const prikaziRezultatOzemlja = useCallback((rezultat: ClaimTerritoryResult, zahtevanGhost: boolean, onDone?: () => void) => {
+    const sporocilo = territoryResultMessage(rezultat, zahtevanGhost);
+    if (sporocilo) {
+      Alert.alert(sporocilo.title, sporocilo.message, [{ text: 'OK', onPress: onDone }]);
+    } else {
+      onDone?.();
     }
   }, []);
 
@@ -640,6 +642,13 @@ export default function HomeScreen() {
 
       const zdaj = new Date();
       const casTekaOblikovan = `${zdaj.getHours().toString().padStart(2, '0')}:${zdaj.getMinutes().toString().padStart(2, '0')}:${zdaj.getSeconds().toString().padStart(2, '0')}`;
+      // zacetniCas is the run's true start instant (set once in setZacetniCas(Date.now()),
+      // never shifted — zacetniCasRef is the one that moves to absorb pauses). Falls back to
+      // back-computing from duration only in case this is ever reached with it unset, which
+      // shouldn't happen once trajanje >= 5 above. Feeds claim_territory_for_user's 7-day
+      // check and find_overlapping_run's overlap guard for imported watch/Garmin runs —
+      // doesn't change anything about how phone runs themselves are saved or claimed.
+      const zacetekTekaUtc = new Date(zacetniCas ?? zdaj.getTime() - trajanje * 1000).toISOString();
 
       const rezultat = await createRun({
         title: `Run – ${zdaj.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`,
@@ -650,35 +659,40 @@ export default function HomeScreen() {
         pace: tempo,
         calories: Math.round(razdalja * 60),
         route_data: podatkiPoti,
+        started_at: zacetekTekaUtc,
         is_ghost: duhTek,
       });
 
       if (rezultat.success) {
         if (rezultat.run) {
-          const rezultatStatistike = await updateUserStatsAfterRun(rezultat.run);
+          const koncniTek = rezultat.run;
+          const rezultatStatistike = await updateUserStatsAfterRun(koncniTek);
           if (rezultatStatistike.success && rezultatStatistike.stats) {
-            const noveDosezki = await checkAndAwardAchievements(rezultat.run, rezultatStatistike.stats);
+            const noveDosezki = await checkAndAwardAchievements(koncniTek, rezultatStatistike.stats);
             if (noveDosezki.length > 0) {
               Alert.alert('Achievement unlocked! 🏆', noveDosezki.map((d) => d.title).join(', '));
             }
           }
 
           // Try to claim territory if the route is a closed loop
-          const rezultatOzemlja = await claimTerritoryFromRun(rezultat.run.id, await krajZasegaPromise);
-          prikaziRezultatOzemlja(rezultatOzemlja, duhTek);
+          const rezultatOzemlja = await claimTerritoryFromRun(koncniTek.id, await krajZasegaPromise);
           if (rezultatOzemlja.ghost_active) setDuhTekZeUporabljenDanes(true);
 
           // If we stole territory from someone, send a push "under attack"
           // notification to the victims (best-effort – the attack_notifications
           // row already exists in the DB regardless of whether this call succeeds).
           if (rezultatOzemlja.success && (rezultatOzemlja.stolen?.length ?? 0) > 0) {
-            void notifyAttackVictims(rezultat.run.id);
+            void notifyAttackVictims(koncniTek.id);
           }
 
-          setZadnjiRezultatOzemlja(rezultatOzemlja);
-          setZasluzeniKovanci(coinsForDistance(rezultat.run.distance_km));
-          setShranjenTek(rezultat.run);
-          setPrikaziModalObjave(true);
+          // Opens the Post-Run modal once the territory-result Alert (if any)
+          // has been dismissed — see prikaziRezultatOzemlja above.
+          prikaziRezultatOzemlja(rezultatOzemlja, duhTek, () => {
+            setZadnjiRezultatOzemlja(rezultatOzemlja);
+            setZasluzeniKovanci(coinsForDistance(koncniTek.distance_km));
+            setShranjenTek(koncniTek);
+            setPrikaziModalObjave(true);
+          });
         }
 
         if (rezultat.queued) {
@@ -762,6 +776,7 @@ export default function HomeScreen() {
       zadnjiOkvirRef.current = { minLat, maxLat, minLng, maxLng };
       const podatki = await getHexesInBounds(minLat, minLng, maxLat, maxLng);
       setHexCelice(podatki);
+      setCachedJSON(HEX_CELLS_CACHE_KEY, podatki);
       if (pokaziVroceObmocje) {
         getHexHeatInBounds(minLat, minLng, maxLat, maxLng).then(setHexVroceObmocje);
       }
@@ -815,6 +830,12 @@ export default function HomeScreen() {
     setPogledOzemlja('posamezniki');
     setNacinIzbire(false);
     setIzbranaPoljaNagrade([]);
+
+    // Paint whatever we last saw instantly; naloziOzemljaVOkviru below
+    // still runs and corrects it as soon as the real fetch lands.
+    getCachedJSON<HexCell[]>(HEX_CELLS_CACHE_KEY).then((cached) => {
+      if (cached) setHexCelice(cached);
+    });
 
     const { hexCount } = await getMyTerritoryStats();
     setMojihPolj(hexCount);

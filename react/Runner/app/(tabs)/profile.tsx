@@ -1,4 +1,4 @@
-import { StyleSheet, View, TouchableOpacity, Alert, ScrollView, Animated } from 'react-native';
+import { StyleSheet, View, TouchableOpacity, Alert, ScrollView, Animated, Platform } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,6 +26,13 @@ import { getMyTerritoryStats } from '@/services/territoryService';
 import { getMyHeroes } from '@/services/heroesService';
 import { HeroSprite } from '@/components/hero-sprite';
 import { connectSpotify, disconnectSpotify, isSpotifyConnected } from '@/services/spotifyService';
+import { getCurrentUser } from '@/services/authService';
+import PostRunModal from '@/components/post-run-modal';
+import type { PendingWatchRun } from '@/services/healthImport/types';
+import { isAvailable as isHealthKitAvailable, requestReadAccess, clearAccessRequestedFlag } from '@/services/healthImport/healthKitClient';
+import { syncNow } from '@/services/healthImport/sync';
+import { getQueue, oldestFirst, clearAllForUser } from '@/services/healthImport/queue';
+import { isHealthImportEnabled, setHealthImportEnabled, getLastCheckedAt, setLastCheckedAt, clearLastCheckedAt } from '@/services/healthImport/settings';
 
 const HEX_SKINS: { key: PremiumHexSkin; label: string }[] = [
   { key: 'solid', label: 'None' },
@@ -96,6 +103,14 @@ export default function ProfileScreen() {
   const [aktivniJunak, setAktivniJunak] = useState<MyHero | null>(null);
   const [spotifyPovezan, setSpotifyPovezan] = useState(false);
   const [spotifyNalaganje, setSpotifyNalaganje] = useState(false);
+  // ── Apple Watch runs (Apple Health) — iOS only, see services/healthImport/ ──
+  const [appleHealthEnabled, setAppleHealthEnabled] = useState(false);
+  const [appleHealthBusy, setAppleHealthBusy] = useState(false);
+  const [appleHealthLastChecked, setAppleHealthLastChecked] = useState<string | null>(null);
+  const [watchQueue, setWatchQueue] = useState<PendingWatchRun[]>([]);
+  const [reviewVisible, setReviewVisible] = useState(false);
+  const [reviewTotal, setReviewTotal] = useState(0);
+  const [reviewHandled, setReviewHandled] = useState(0);
   const usmerjevalnik = useRouter();
 
   // Animacija dihanja za profilno sliko
@@ -149,8 +164,155 @@ export default function ProfileScreen() {
         setCachedJSON(HERO_CACHE_KEY, aktivni);
       });
       isSpotifyConnected().then(setSpotifyPovezan);
+      if (Platform.OS === 'ios') void naloziInPreveriAppleHealth();
     }, [])
   );
+
+  // Loads the on/off state + last-checked time, then — if already
+  // enabled — syncs again right now. Run every time Profile is opened
+  // (useFocusEffect, same as the other loads above), not just once, so
+  // this keeps pulling newly-finished watch runs without needing a
+  // separate app-wide background trigger.
+  const naloziInPreveriAppleHealth = async () => {
+    const uporabnik = await getCurrentUser();
+    if (!uporabnik) return;
+
+    const omogoceno = await isHealthImportEnabled(uporabnik.id);
+    setAppleHealthEnabled(omogoceno);
+    setAppleHealthLastChecked(await getLastCheckedAt(uporabnik.id));
+    setWatchQueue(oldestFirst(await getQueue(uporabnik.id)));
+
+    if (!omogoceno) return;
+
+    const rezultat = await syncNow(uporabnik.id);
+    if (rezultat.ran) {
+      const zdaj = new Date().toISOString();
+      await setLastCheckedAt(uporabnik.id, zdaj);
+      setAppleHealthLastChecked(zdaj);
+      setWatchQueue(oldestFirst(await getQueue(uporabnik.id)));
+    }
+  };
+
+  // Tap when off: explains what's read, requests HealthKit access, and
+  // runs the first sync. Tap when already on: just checks again now —
+  // turning the feature OFF is a separate, quieter action (see
+  // izkljuciAppleHealth below), same spirit as Delete account being
+  // separated from Sign out.
+  const obdelajAppleHealth = () => {
+    if (appleHealthBusy) return;
+
+    if (!appleHealthEnabled) {
+      Alert.alert(
+        'Apple Watch runs',
+        'ZoneRuns reads your outdoor runs and their GPS routes from Apple Health, so runs recorded on your Apple Watch — even with no phone along — can be reviewed and claim territory. Nothing is saved or claimed until you choose to post each run.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Continue', onPress: () => void omogociAppleHealth() },
+        ],
+      );
+      return;
+    }
+
+    void preveriZdajAppleHealth();
+  };
+
+  const omogociAppleHealth = async () => {
+    if (!isHealthKitAvailable()) {
+      Alert.alert('Not available', 'Apple Health isn’t available on this device.');
+      return;
+    }
+    const uporabnik = await getCurrentUser();
+    if (!uporabnik) return;
+
+    setAppleHealthBusy(true);
+    try {
+      await requestReadAccess();
+      await setHealthImportEnabled(uporabnik.id, true);
+      setAppleHealthEnabled(true);
+
+      const rezultat = await syncNow(uporabnik.id);
+      const zdaj = new Date().toISOString();
+      await setLastCheckedAt(uporabnik.id, zdaj);
+      setAppleHealthLastChecked(zdaj);
+      const vrsta = oldestFirst(await getQueue(uporabnik.id));
+      setWatchQueue(vrsta);
+
+      // HealthKit never reports whether read access was actually granted,
+      // only that the prompt was shown — an empty first sync is the only
+      // signal we get, so hint at Settings instead of claiming an error.
+      if (rezultat.ran && vrsta.length === 0) {
+        Alert.alert('No runs found?', 'Check Health → Sharing → Apps → ZoneRuns to confirm access is turned on.');
+      }
+    } finally {
+      setAppleHealthBusy(false);
+    }
+  };
+
+  const preveriZdajAppleHealth = async () => {
+    const uporabnik = await getCurrentUser();
+    if (!uporabnik) return;
+    setAppleHealthBusy(true);
+    try {
+      await syncNow(uporabnik.id);
+      const zdaj = new Date().toISOString();
+      await setLastCheckedAt(uporabnik.id, zdaj);
+      setAppleHealthLastChecked(zdaj);
+      setWatchQueue(oldestFirst(await getQueue(uporabnik.id)));
+    } finally {
+      setAppleHealthBusy(false);
+    }
+  };
+
+  const izkljuciAppleHealth = () => {
+    Alert.alert(
+      'Turn off Apple Watch runs?',
+      'Syncing stops, and any runs still waiting to be reviewed are cleared from the queue.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Turn off',
+          style: 'destructive',
+          onPress: async () => {
+            const uporabnik = await getCurrentUser();
+            if (!uporabnik) return;
+            await clearAllForUser(uporabnik.id);
+            await clearAccessRequestedFlag();
+            await setHealthImportEnabled(uporabnik.id, false);
+            await clearLastCheckedAt(uporabnik.id);
+            setAppleHealthEnabled(false);
+            setAppleHealthLastChecked(null);
+            setWatchQueue([]);
+          },
+        },
+      ],
+    );
+  };
+
+  const osveziVrstoTekov = async () => {
+    const uporabnik = await getCurrentUser();
+    if (!uporabnik) return;
+    setWatchQueue(oldestFirst(await getQueue(uporabnik.id)));
+  };
+
+  const odpriPregledTekov = () => {
+    if (watchQueue.length === 0) return;
+    setReviewTotal(watchQueue.length);
+    setReviewHandled(0);
+    setReviewVisible(true);
+  };
+
+  // After a run is posted or discarded, the queue shrinks — re-fetch so
+  // the NEXT call shows the new oldest run, while queuePosition keeps
+  // counting up against the total snapshotted when the review opened
+  // ("1 of 3" → "2 of 3"), not against the shrinking live length.
+  const naNaslednjiTekVPregledu = async () => {
+    const steviloZdaj = reviewHandled + 1;
+    setReviewHandled(steviloZdaj);
+    await osveziVrstoTekov();
+    if (steviloZdaj >= reviewTotal) {
+      setReviewVisible(false);
+    }
+  };
 
   const obdelajSpotify = async () => {
     setSpotifyNalaganje(true);
@@ -677,6 +839,55 @@ export default function ProfileScreen() {
             </View>
           </GlassCard>
 
+          {/* ── Apple Watch runs (Apple Health) — iOS only ── */}
+          {Platform.OS === 'ios' && (
+            <>
+              <GlassCard onPress={obdelajAppleHealth} style={styles.territoryCardWrap}>
+                <View style={styles.territoryCard}>
+                  <ThemedText style={styles.appleHealthEmoji}>⌚️</ThemedText>
+                  <View style={{ flex: 1 }}>
+                    <ThemedText type="h3" variant="primary">Apple Watch runs</ThemedText>
+                    <ThemedText type="bodySmall" variant="muted">
+                      {appleHealthBusy
+                        ? 'Checking…'
+                        : !appleHealthEnabled
+                          ? 'Import outdoor runs recorded on your Apple Watch'
+                          : appleHealthLastChecked
+                            ? `Connected — last checked ${new Date(appleHealthLastChecked).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                            : 'Connected — tap to check now'}
+                    </ThemedText>
+                  </View>
+                  {appleHealthEnabled ? (
+                    <IconSymbol name="checkmark.circle.fill" size={20} color={AuroraColors.primary} />
+                  ) : (
+                    <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
+                  )}
+                </View>
+              </GlassCard>
+
+              {appleHealthEnabled && watchQueue.length > 0 && (
+                <GlassCard onPress={odpriPregledTekov} style={styles.territoryCardWrap}>
+                  <View style={styles.territoryCard}>
+                    <IconSymbol name="exclamationmark.triangle.fill" size={20} color={AuroraColors.accentAmber} />
+                    <View style={{ flex: 1 }}>
+                      <ThemedText type="h3" variant="primary">
+                        {watchQueue.length} watch {watchQueue.length === 1 ? 'run' : 'runs'} to review
+                      </ThemedText>
+                      <ThemedText type="bodySmall" variant="muted">Choose a caption and whether each one counts for territory</ThemedText>
+                    </View>
+                    <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
+                  </View>
+                </GlassCard>
+              )}
+
+              {appleHealthEnabled && (
+                <TouchableOpacity style={styles.deleteAccountLink} onPress={izkljuciAppleHealth} activeOpacity={0.7}>
+                  <ThemedText type="bodySmall" variant="muted">Turn off Apple Watch runs</ThemedText>
+                </TouchableOpacity>
+              )}
+            </>
+          )}
+
           <TouchableOpacity style={styles.logoutButton} onPress={obdelajOdjavo} activeOpacity={0.7}>
             <IconSymbol name="arrow.right.square.fill" size={20} color={AuroraColors.danger} />
             <ThemedText type="bodyBold" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger}>
@@ -691,6 +902,18 @@ export default function ProfileScreen() {
           </TouchableOpacity>
         </View>
       </ScrollView>
+
+      {Platform.OS === 'ios' && (
+        <PostRunModal
+          mode="watch"
+          visible={reviewVisible}
+          pending={watchQueue[0] ?? null}
+          queuePosition={{ index: reviewHandled, total: reviewTotal }}
+          onPosted={() => void naNaslednjiTekVPregledu()}
+          onDiscarded={() => void naNaslednjiTekVPregledu()}
+          onLater={() => setReviewVisible(false)}
+        />
+      )}
     </ThemedView>
   );
 }
@@ -824,6 +1047,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
+  },
+  appleHealthEmoji: {
+    fontSize: 22,
+    width: 22,
+    textAlign: 'center',
   },
   storeIconWrap: {
     width: 36,
