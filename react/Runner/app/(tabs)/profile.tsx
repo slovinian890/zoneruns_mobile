@@ -525,19 +525,19 @@ export default function ProfileScreen() {
   const obdelajIzbrisRacuna = () => {
     Alert.alert(
       'Delete account',
-      'This permanently deletes your account, runs, territory, and everything else tied to it. This cannot be undone.',
+      'This permanently deletes your account, runs, territory, posts, messages, coins and heroes. This cannot be undone.\n\nAn active Premium subscription is not cancelled automatically. Cancel it in Settings → Apple ID → Subscriptions.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Delete',
+          text: 'Delete account',
           style: 'destructive',
           onPress: async () => {
             const rezultat = await deleteAccount();
-            if (rezultat.success) {
-              usmerjevalnik.replace('/signin');
-            } else {
-              Alert.alert('Error', rezultat.error || 'Failed to delete account');
+            if (!rezultat.success) {
+              Alert.alert('Error', rezultat.error || 'Could not delete your account. Please try again.');
+              return;
             }
+            usmerjevalnik.replace('/signin');
           },
         },
       ]
@@ -895,8 +895,9 @@ export default function ProfileScreen() {
             </ThemedText>
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.deleteAccountLink} onPress={obdelajIzbrisRacuna} activeOpacity={0.7}>
-            <ThemedText type="bodySmall" variant="muted">
+          <TouchableOpacity style={styles.deleteAccountButton} onPress={obdelajIzbrisRacuna} activeOpacity={0.7}>
+            <IconSymbol name="trash.fill" size={16} color={AuroraColors.textFaint} />
+            <ThemedText type="bodySmall" lightColor={AuroraColors.textFaint} darkColor={AuroraColors.textFaint}>
               Delete account
             </ThemedText>
           </TouchableOpacity>
@@ -1072,6 +1073,14 @@ const styles = StyleSheet.create({
     marginTop: Spacing.md,
     borderWidth: 1,
     borderColor: AuroraColors.danger,
+  },
+  deleteAccountButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xs,
+    paddingVertical: Spacing.md,
+    marginTop: Spacing.xs,
   },
   deleteAccountLink: {
     alignItems: 'center',

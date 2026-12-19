@@ -9,18 +9,45 @@
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.filip90.runner",
       "usesAppleSignIn": true,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "This app needs access to your location to track your running route.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "This app needs access to your location to track your running route.",
-        "NSCameraUsageDescription": "This app needs access to your camera to take profile pictures.",
-        "NSPhotoLibraryUsageDescription": "This app needs access to your photo library to select profile pictures.",
+        "NSLocationWhenInUseUsageDescription": "ZoneRuns uses your location while you record a run to draw your route, measure distance and pace, and claim the map hexes you run through.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "ZoneRuns keeps recording your run when the screen is locked or you switch apps, so your route and claimed hexes stay accurate. Location is only used during a run you start.",
+        "NSCameraUsageDescription": "ZoneRuns uses the camera so you can take a profile picture or a photo to share in a post.",
+        "NSPhotoLibraryUsageDescription": "ZoneRuns accesses your photos so you can choose a profile picture or add a photo to a post.",
         "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": [
-          "location",
-          "audio"
+          "location"
+        ]
+      },
+      "privacyManifests": {
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "C617.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "35F9.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryDiskSpace",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "E174.1"
+            ]
+          }
         ]
       }
     },
@@ -61,9 +88,10 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Allow $(PRODUCT_NAME) to use your location to track your running route.",
+          "locationAlwaysAndWhenInUsePermission": "ZoneRuns keeps recording your run when the screen is locked or you switch apps, so your route and claimed hexes stay accurate. Location is only used during a run you start.",
           "isAndroidBackgroundLocationEnabled": true,
-          "isAndroidForegroundServiceEnabled": true
+          "isAndroidForegroundServiceEnabled": true,
+          "locationWhenInUsePermission": "ZoneRuns uses your location while you record a run to draw your route, measure distance and pace, and claim the map hexes you run through."
         }
       ],
       [
