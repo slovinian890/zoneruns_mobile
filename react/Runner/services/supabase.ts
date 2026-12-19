@@ -311,6 +311,12 @@ export interface ClaimTerritoryResult {
   /** Brand-new hexes this claim actually added — 0 is possible (e.g. a path claim over ground you already fully own). */
   claimed_hex_count?: number;
   claimed_area_m2?: number;
+  /**
+   * Path-mode only: hexes you already owned that this run's path passed
+   * through and leveled up for free (same effect as fortifyHex, capped at
+   * MAX_HEX_LEVEL) — see migration 029_path_mode_levels_own_hexes.sql.
+   */
+  leveled_up_hex_count?: number;
   /** Enemy hexes hit hard enough to knock down a defense level, but not enough to finish — see migration 012. */
   weakened_count?: number;
   /** Enemy hexes that were already at level 1 and just got finished — they go neutral, not to you. See migration 016. */

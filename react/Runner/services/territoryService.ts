@@ -68,13 +68,21 @@ export function territoryResultMessage(
 ): { title: string; message: string } | null {
   if (result.success && result.claim_mode === 'path') {
     const steviloPolj = result.claimed_hex_count ?? 0;
-    if (steviloPolj === 0) return null;
-    return {
-      title: 'Territory claimed! 🏴',
-      message: `Claimed ${steviloPolj} ${zoneWord(steviloPolj)} along your path!${
-        result.night_bonus ? '\n🌙 Night run bonus — captured at +2 levels!' : ''
-      }`,
-    };
+    const steviloPolepsanih = result.leveled_up_hex_count ?? 0;
+    if (steviloPolj === 0 && steviloPolepsanih === 0) return null;
+
+    const vrstice: string[] = [];
+    if (steviloPolj > 0) {
+      vrstice.push(
+        `Claimed ${steviloPolj} ${zoneWord(steviloPolj)} along your path!${
+          result.night_bonus ? '\n🌙 Night run bonus — captured at +2 levels!' : ''
+        }`,
+      );
+    }
+    if (steviloPolepsanih > 0) {
+      vrstice.push(`🛡️ Leveled up ${steviloPolepsanih} of your own ${zoneWord(steviloPolepsanih)} — free!`);
+    }
+    return { title: 'Territory claimed! 🏴', message: vrstice.join('\n') };
   }
 
   if (result.success) {
