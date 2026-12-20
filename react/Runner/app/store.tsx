@@ -1,6 +1,6 @@
 /**
  * The in-app store: ZoneRuns Premium (subscription), coin packs
- * (consumable) and heroes (non-consumable, also unlockable with coins).
+ * (consumable) and featured heroes (unlocked with coins).
  *
  * Buying goes through useStore() (components/store-provider.tsx); this
  * screen only shows what's for sale and what you already own. Everything
@@ -34,7 +34,7 @@ import { useStore } from '@/components/store-provider';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import {
   COIN_PACKS,
-  HERO_PRODUCTS,
+  FEATURED_HERO_SLUGS,
   PREMIUM_PERKS,
   PREMIUM_PLANS,
   PRIVACY_URL,
@@ -227,13 +227,12 @@ export default function StoreScreen() {
 
           {/* ── heroes ── */}
           <ThemedText type="h3" style={styles.sectionTitle}>Heroes</ThemedText>
-          {HERO_PRODUCTS.map(({ productId, heroSlug }) => {
+          {FEATURED_HERO_SLUGS.map((heroSlug) => {
             const hero = heroes.find((h) => h.slug === heroSlug);
             if (!hero) return null;
             const rarityColor = RARITY_COLORS[hero.rarity] ?? AuroraColors.textMuted;
-            const price = priceOf(productId);
             return (
-              <GlassCard key={productId} style={styles.heroCard}>
+              <GlassCard key={heroSlug} style={styles.heroCard}>
                 <View style={styles.row}>
                   <HeroSprite slug={hero.slug} tier={hero.tier ?? 1} size={56} animated={hero.owned} />
                   <View style={{ flex: 1 }}>
@@ -249,13 +248,6 @@ export default function StoreScreen() {
                     </View>
                   ) : (
                     <View style={styles.heroButtons}>
-                      <Chip
-                        label={price ?? '—'}
-                        filled
-                        busy={store.purchasingId === productId}
-                        disabled={!store.isAvailable || !price || !!store.purchasingId}
-                        onPress={() => store.buy(productId)}
-                      />
                       <Chip
                         label={`${hero.unlock_cost} coins`}
                         icon="coins.fill"

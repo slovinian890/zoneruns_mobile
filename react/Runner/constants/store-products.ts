@@ -11,7 +11,6 @@
  */
 
 export type CoinPack = { productId: string; coins: number; label: string; badge?: string };
-export type HeroProduct = { productId: string; heroSlug: string };
 export type PremiumPlan = { productId: string; label: string; period: string; badge?: string };
 
 export const COIN_PACKS: CoinPack[] = [
@@ -20,13 +19,11 @@ export const COIN_PACKS: CoinPack[] = [
   { productId: 'com.filip90.runner.coins.1200', coins: 1200, label: 'Chest of coins', badge: 'Best value' },
 ];
 
-/** Heroes that can be bought with money. They can still be unlocked with coins too. */
-export const HERO_PRODUCTS: HeroProduct[] = [
-  { productId: 'com.filip90.runner.hero.fire_dragon', heroSlug: 'fire-dragon' },
-  { productId: 'com.filip90.runner.hero.kitsune', heroSlug: 'kitsune' },
-  { productId: 'com.filip90.runner.hero.shadow_sovereign', heroSlug: 'shadow-sovereign' },
-  { productId: 'com.filip90.runner.hero.lich_king', heroSlug: 'lich-king' },
-];
+/**
+ * Heroes featured on the Store screen. They are unlocked with coins only:
+ * the real-money hero products were removed from App Store Connect.
+ */
+export const FEATURED_HERO_SLUGS = ['fire-dragon', 'kitsune', 'shadow-sovereign', 'lich-king'];
 
 export const PREMIUM_PLANS: PremiumPlan[] = [
   { productId: 'com.filip90.runner.premium.monthly', label: 'Monthly', period: 'month' },
@@ -41,10 +38,7 @@ export const PREMIUM_PERKS: { icon: string; text: string }[] = [
   { icon: 'person.2.fill', text: 'Clans of up to 40 runners' },
 ];
 
-export const IN_APP_PRODUCT_IDS = [
-  ...COIN_PACKS.map((p) => p.productId),
-  ...HERO_PRODUCTS.map((p) => p.productId),
-];
+export const IN_APP_PRODUCT_IDS = COIN_PACKS.map((p) => p.productId);
 export const SUBSCRIPTION_PRODUCT_IDS = PREMIUM_PLANS.map((p) => p.productId);
 
 const CONSUMABLE_IDS = new Set(COIN_PACKS.map((p) => p.productId));
