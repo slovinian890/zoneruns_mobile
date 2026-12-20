@@ -1,4 +1,4 @@
-import { StyleSheet, View, TouchableOpacity, Alert, KeyboardAvoidingView, Platform, Animated } from 'react-native';
+import { StyleSheet, View, TouchableOpacity, Alert, KeyboardAvoidingView, Platform, Animated, Linking } from 'react-native';
 import { useState, useRef, useEffect } from 'react';
 import { router } from 'expo-router';
 import * as AppleAuthentication from 'expo-apple-authentication';
@@ -11,6 +11,7 @@ import { Spacing, AuroraColors } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { signIn, signUp, signInWithApple } from '@/services/authService';
 import { updateProfile } from '@/services/profileService';
+import { PRIVACY_URL, TERMS_URL } from '@/constants/store-products';
 
 type NacinAvtentikacije = 'signin' | 'signup';
 
@@ -301,6 +302,18 @@ export default function SignInScreen() {
               </>
             )}
 
+            <ThemedText type="caption" variant="muted" style={styles.legalText}>
+              By continuing you agree to the{' '}
+              <ThemedText type="caption" style={styles.legalLink} onPress={() => Linking.openURL(TERMS_URL)}>
+                Terms of Use
+              </ThemedText>
+              {' '}and{' '}
+              <ThemedText type="caption" style={styles.legalLink} onPress={() => Linking.openURL(PRIVACY_URL)}>
+                Privacy Policy
+              </ThemedText>
+              . There is no tolerance for abusive or objectionable content.
+            </ThemedText>
+
             <View style={styles.toggleContainer}>
               <ThemedText type="body" variant="secondary">
                 {nacin === 'signin' ? "Don't have an account? " : 'Already have an account? '}
@@ -322,6 +335,13 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  legalText: {
+    textAlign: 'center',
+    marginTop: Spacing.md,
+  },
+  legalLink: {
+    textDecorationLine: 'underline',
   },
   keyboardView: {
     flex: 1,

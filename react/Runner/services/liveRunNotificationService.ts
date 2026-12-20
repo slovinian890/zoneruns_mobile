@@ -65,11 +65,21 @@ type LiveRunNowPlayingModule = {
   ): { remove: () => void };
 };
 
-/** Lazily resolved + memoized; `null` on Android or if the native module isn't linked. */
+/**
+ * Off on iOS for App Store review: keeping a silent audio track playing in
+ * the background just to hold a Now Playing card open breaks Guideline
+ * 2.5.4 (background audio is only for audible content), and the "audio"
+ * background mode is removed from app.json. Background location alone keeps
+ * a run recording. A Live Activity is the App Store-friendly way to bring
+ * lock-screen controls back on iOS.
+ */
+const IOS_LOCK_SCREEN_CONTROLS_ENABLED = false;
+
+/** Lazily resolved + memoized; `null` on Android, when disabled, or if the native module isn't linked. */
 let iosModule: LiveRunNowPlayingModule | null | undefined;
 function nowPlayingModule(): LiveRunNowPlayingModule | null {
   if (iosModule === undefined) {
-    iosModule = IS_IOS
+    iosModule = IS_IOS && IOS_LOCK_SCREEN_CONTROLS_ENABLED
       ? requireOptionalNativeModule<LiveRunNowPlayingModule>('LiveRunNowPlaying')
       : null;
   }

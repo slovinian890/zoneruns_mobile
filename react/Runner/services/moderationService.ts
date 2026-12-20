@@ -1,0 +1,85 @@
+/**
+ * Reporting and blocking (App Store Review Guideline 1.2).
+ *
+ * Blocking is enforced in the database (see
+ * supabase/migrations/030_report_and_block.sql): once a block exists, posts,
+ * comments and messages between the two users are hidden in both directions.
+ * Reports land in the `content_reports` table for the developer to review.
+ */
+import { supabase } from './supabase';
+import { getCurrentUser } from './authService';
+
+export type ReportedContentType = 'user' | 'post' | 'comment' | 'message' | 'group_message';
+
+export const REPORT_REASONS = [
+  'Spam',
+  'Harassment or hate',
+  'Nudity or sexual content',
+  'Something else',
+] as const;
+
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+type ActionResult = { success: boolean; error?: string };
+
+export const reportContent = async (report: {
+  contentType: ReportedContentType;
+  reportedUserId: string;
+  contentId?: string;
+  reason: ReportReason;
+}): Promise<ActionResult> => {
+  const user = await getCurrentUser();
+  if (!user) return { success: false, error: 'Not signed in' };
+
+  const { error } = await supabase.from('content_reports').insert({
+    reporter_id: user.id,
+    reported_user_id: report.reportedUserId,
+    content_type: report.contentType,
+    content_id: report.contentId ?? null,
+    reason: report.reason,
+  });
+  return error ? { success: false, error: error.message } : { success: true };
+};
+
+export const blockUser = async (userId: string): Promise<ActionResult> => {
+  const user = await getCurrentUser();
+  if (!user) return { success: false, error: 'Not signed in' };
+
+  const { error } = await supabase
+    .from('blocked_users')
+    .upsert({ blocker_id: user.id, blocked_id: userId }, { ignoreDuplicates: true });
+  if (error) return { success: false, error: error.message };
+
+  // A block also ends the follow relationship both ways.
+  await supabase
+    .from('followers')
+    .delete()
+    .or(`and(follower_id.eq.${user.id},following_id.eq.${userId}),and(follower_id.eq.${userId},following_id.eq.${user.id})`);
+  return { success: true };
+};
+
+export const unblockUser = async (userId: string): Promise<ActionResult> => {
+  const user = await getCurrentUser();
+  if (!user) return { success: false, error: 'Not signed in' };
+
+  const { error } = await supabase
+    .from('blocked_users')
+    .delete()
+    .eq('blocker_id', user.id)
+    .eq('blocked_id', userId);
+  return error ? { success: false, error: error.message } : { success: true };
+};
+
+/** Whether the signed-in user has blocked `userId`. */
+export const hasBlocked = async (userId: string): Promise<boolean> => {
+  const user = await getCurrentUser();
+  if (!user) return false;
+
+  const { data } = await supabase
+    .from('blocked_users')
+    .select('blocked_id')
+    .eq('blocker_id', user.id)
+    .eq('blocked_id', userId)
+    .maybeSingle();
+  return !!data;
+};

@@ -11,6 +11,9 @@ import { getProfileById } from '@/services/profileService';
 import { getUserStats } from '@/services/statsService';
 import { followUser, unfollowUser, isFollowing, getFollowerCount, getFollowingCount } from '@/services/socialService';
 import { Profile, UserStats } from '@/services/supabase';
+import { getCurrentUser } from '@/services/authService';
+import { hasBlocked, unblockUser } from '@/services/moderationService';
+import { showBlockDialog, showReportDialog } from '@/components/moderation-actions';
 
 export default function UserProfileScreen() {
   const barvnaShema = useColorScheme();
@@ -25,6 +28,8 @@ export default function UserProfileScreen() {
   const [steviloSledilcev, setSteviloSledilcev] = useState(0);
   const [steviloSledim, setSteviloSledim] = useState(0);
   const [nalaganjeDejanja, setNalaganjeDejanja] = useState(false);
+  const [jeMojProfil, setJeMojProfil] = useState(false);
+  const [blokiran, setBlokiran] = useState(false);
 
   useEffect(() => {
     if (uporabnikId) {
@@ -38,13 +43,17 @@ export default function UserProfileScreen() {
     
     try {
       setNalaganje(true);
-      const [rezultatProfila, rezultatStatistike, sledenje, stSledilcev, stSledim] = await Promise.all([
+      const [rezultatProfila, rezultatStatistike, sledenje, stSledilcev, stSledim, jaz, jeBlokiran] = await Promise.all([
         getProfileById(uporabnikId),
         getUserStats(uporabnikId),
         isFollowing(uporabnikId),
         getFollowerCount(uporabnikId),
         getFollowingCount(uporabnikId),
+        getCurrentUser(),
+        hasBlocked(uporabnikId),
       ]);
+      setJeMojProfil(jaz?.id === uporabnikId);
+      setBlokiran(jeBlokiran);
 
       if (rezultatProfila.success && rezultatProfila.profile) {
         setProfil(rezultatProfila.profile);
@@ -63,6 +72,33 @@ export default function UserProfileScreen() {
     } finally {
       setNalaganje(false);
     }
+  };
+
+  const odpriMeniModeracije = () => {
+    if (!uporabnikId || !profil) return;
+    const ime = profil.display_name || profil.username;
+    Alert.alert(ime, undefined, [
+      { text: 'Report this runner', onPress: () => showReportDialog({ contentType: 'user', reportedUserId: uporabnikId }) },
+      blokiran
+        ? {
+            text: `Unblock ${ime}`,
+            onPress: async () => {
+              const rezultat = await unblockUser(uporabnikId);
+              if (rezultat.success) setBlokiran(false);
+              else Alert.alert('Unblock failed', rezultat.error || 'Please try again.');
+            },
+          }
+        : {
+            text: `Block ${ime}`,
+            style: 'destructive' as const,
+            onPress: () =>
+              showBlockDialog(uporabnikId, ime, () => {
+                setBlokiran(true);
+                setSledinUporabniku(false);
+              }),
+          },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
   const preklopiSledenje = async () => {
@@ -124,7 +160,17 @@ export default function UserProfileScreen() {
           <IconSymbol name="chevron.left" size={24} color={barve.text} />
         </TouchableOpacity>
         <ThemedText type="h3">Profile</ThemedText>
-        <View style={{ width: 24 }} />
+        {jeMojProfil ? (
+          <View style={{ width: 24 }} />
+        ) : (
+          <TouchableOpacity
+            onPress={odpriMeniModeracije}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Report or block">
+            <IconSymbol name="ellipsis" size={22} color={barve.text} />
+          </TouchableOpacity>
+        )}
       </View>
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>

@@ -51,11 +51,12 @@ const CONSUMABLE_IDS = new Set(COIN_PACKS.map((p) => p.productId));
 export const isConsumableProduct = (productId: string) => CONSUMABLE_IDS.has(productId);
 export const isSubscriptionProduct = (productId: string) => SUBSCRIPTION_PRODUCT_IDS.includes(productId);
 
-// Required by App Review on any screen that sells a subscription. zoneruns.app
-// isn't a registered domain, so these point at the hosted privacy/terms/support
-// page until a real domain exists — see PRIVACY_POLICY_URL's own comment.
-const LEGAL_PAGE_URL = 'https://claude.ai/artifact/QFShS5pEcGNQugkKaXafa7';
-export const TERMS_URL = `${LEGAL_PAGE_URL}#terms`;
-export const PRIVACY_URL = `${LEGAL_PAGE_URL}#privacy`;
+/**
+ * Required by App Review on any screen that sells a subscription, and at
+ * sign-up (Guideline 1.2: users must agree to terms that forbid abusive
+ * content). Both pages live in the zoneruns_website repo.
+ */
+export const TERMS_URL = 'https://zonerunswebsite.vercel.app/terms';
+export const PRIVACY_URL = 'https://zonerunswebsite.vercel.app/privacy';
 /** For App Store Connect's "Support URL" field (not currently linked from in-app code). */
-export const SUPPORT_URL = `${LEGAL_PAGE_URL}#support`;
+export const SUPPORT_URL = 'https://zonerunswebsite.vercel.app/';

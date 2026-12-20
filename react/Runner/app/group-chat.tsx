@@ -6,6 +6,7 @@ import {
   TextInput,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
 } from 'react-native';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { ThemedView } from '@/components/themed-view';
@@ -24,6 +25,7 @@ import { getGroup } from '@/services/groupsService';
 import { getCurrentUser } from '@/services/authService';
 import { Group, GroupMessage, GroupMessageWithAuthor } from '@/services/supabase';
 import { RealtimeChannel } from '@supabase/supabase-js';
+import { showModerationMenu } from '@/components/moderation-actions';
 
 export default function GroupChatScreen() {
   const colorScheme = useColorScheme();
@@ -122,11 +124,21 @@ export default function GroupChatScreen() {
 
   const izrisiSporocilo = ({ item }: { item: GroupMessageWithAuthor }) => {
     const jeMoje = item.sender_id === trenutniUporabnikId;
+    const imePosiljatelja = item.profiles?.display_name || item.profiles?.username || 'Runner';
     return (
-      <View style={[styles.bubbleRow, jeMoje ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
+      <Pressable
+        disabled={jeMoje}
+        onLongPress={() =>
+          showModerationMenu(
+            { contentType: 'group_message', reportedUserId: item.sender_id, contentId: item.id },
+            imePosiljatelja,
+            () => setSporocila((prej) => prej.filter((m) => m.sender_id !== item.sender_id))
+          )
+        }
+        style={[styles.bubbleRow, jeMoje ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
         {!jeMoje && (
           <ThemedText type="caption" variant="muted" style={styles.senderName}>
-            {item.profiles?.display_name || item.profiles?.username || 'Runner'}
+            {imePosiljatelja}
           </ThemedText>
         )}
         <View
@@ -143,7 +155,7 @@ export default function GroupChatScreen() {
         <ThemedText type="caption" variant="muted" style={jeMoje ? styles.timeMine : styles.timeTheirs}>
           {oblikujCas(item.created_at)}
         </ThemedText>
-      </View>
+      </Pressable>
     );
   };
 
