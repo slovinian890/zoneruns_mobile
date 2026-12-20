@@ -1,5 +1,7 @@
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Crypto from 'expo-crypto';
+import * as AuthSession from 'expo-auth-session';
+import * as WebBrowser from 'expo-web-browser';
 import { supabase, Session, User, AuthChangeEvent } from './supabase';
 
 // ============================================
@@ -146,6 +148,72 @@ export const signInWithApple = async (): Promise<AppleSignInResult> => {
       return { success: false, error: 'canceled' };
     }
     console.error('Apple sign in error:', error);
+    return { success: false, error: 'An unexpected error occurred' };
+  }
+};
+
+const GOOGLE_REDIRECT_URI = AuthSession.makeRedirectUri({ scheme: 'runner', path: 'auth-callback' });
+
+/** Reads `key=value` pairs from both the query string and the #fragment of a redirect URL. */
+const readRedirectParams = (url: string): Record<string, string> => {
+  const params: Record<string, string> = {};
+  const [beforeHash, fragment = ''] = url.split('#');
+  const query = beforeHash.split('?')[1] ?? '';
+  for (const part of [query, fragment]) {
+    new URLSearchParams(part).forEach((value, key) => {
+      params[key] = value;
+    });
+  }
+  return params;
+};
+
+/**
+ * Sign in (or sign up) with Google through Supabase's OAuth flow in a secure
+ * in-app browser sheet. Only needs a Google "Web application" client in the
+ * Supabase Google provider; no native Google SDK or iOS client ID. The
+ * redirect URL (runner://auth-callback) must be listed under Supabase →
+ * Authentication → URL Configuration → Redirect URLs.
+ */
+export const signInWithGoogle = async (): Promise<AuthResult> => {
+  try {
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: GOOGLE_REDIRECT_URI, skipBrowserRedirect: true },
+    });
+    if (error || !data.url) {
+      return { success: false, error: error?.message ?? 'Could not start Google sign in' };
+    }
+
+    const result = await WebBrowser.openAuthSessionAsync(data.url, GOOGLE_REDIRECT_URI);
+    if (result.type !== 'success') {
+      return { success: false, error: 'canceled' };
+    }
+
+    const params = readRedirectParams(result.url);
+    if (params.error_description || params.error) {
+      return { success: false, error: params.error_description || params.error };
+    }
+
+    const sessionResult = params.code
+      ? await supabase.auth.exchangeCodeForSession(params.code)
+      : params.access_token && params.refresh_token
+        ? await supabase.auth.setSession({ access_token: params.access_token, refresh_token: params.refresh_token })
+        : null;
+
+    if (!sessionResult) {
+      return { success: false, error: 'Google did not return a session' };
+    }
+    if (sessionResult.error) {
+      return { success: false, error: sessionResult.error.message };
+    }
+
+    return {
+      success: true,
+      user: sessionResult.data.user ?? undefined,
+      session: sessionResult.data.session ?? undefined,
+    };
+  } catch (error) {
+    console.error('Google sign in error:', error);
     return { success: false, error: 'An unexpected error occurred' };
   }
 };

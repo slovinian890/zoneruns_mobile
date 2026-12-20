@@ -1,4 +1,5 @@
-import { StyleSheet, View, TouchableOpacity, Alert, KeyboardAvoidingView, Platform, Animated, Linking } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, Alert, KeyboardAvoidingView, Platform, Animated, Linking } from 'react-native';
+import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { useState, useRef, useEffect } from 'react';
 import { router } from 'expo-router';
 import * as AppleAuthentication from 'expo-apple-authentication';
@@ -9,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spacing, AuroraColors } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { signIn, signUp, signInWithApple } from '@/services/authService';
+import { signIn, signUp, signInWithApple, signInWithGoogle } from '@/services/authService';
 import { updateProfile } from '@/services/profileService';
 import { PRIVACY_URL, TERMS_URL } from '@/constants/store-products';
 
@@ -155,6 +156,18 @@ export default function SignInScreen() {
     }
   };
 
+  const obdelajGoogle = async () => {
+    setNalaganje(true);
+    const rezultat = await signInWithGoogle();
+    setNalaganje(false);
+
+    if (rezultat.success) {
+      router.replace('/(tabs)');
+    } else if (rezultat.error !== 'canceled') {
+      Alert.alert('Sign in failed', rezultat.error || 'Could not sign in with Google');
+    }
+  };
+
   const obdelajOddajo = () => {
     if (nacin === 'signin') {
       obdelajPrijavo();
@@ -284,23 +297,32 @@ export default function SignInScreen() {
               style={styles.submitButton}
             />
 
-            {appleNaVoljo && (
-              <>
-                <View style={styles.dividerRow}>
-                  <View style={styles.dividerLine} />
-                  <ThemedText type="caption" variant="muted" style={styles.dividerText}>or</ThemedText>
-                  <View style={styles.dividerLine} />
-                </View>
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <ThemedText type="caption" variant="muted" style={styles.dividerText}>or</ThemedText>
+              <View style={styles.dividerLine} />
+            </View>
 
-                <AppleAuthentication.AppleAuthenticationButton
-                  buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-                  buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
-                  cornerRadius={12}
-                  style={styles.appleButton}
-                  onPress={obdelajApple}
-                />
-              </>
+            {appleNaVoljo && (
+              <AppleAuthentication.AppleAuthenticationButton
+                buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+                buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+                cornerRadius={12}
+                style={styles.appleButton}
+                onPress={obdelajApple}
+              />
             )}
+
+            <TouchableOpacity
+              style={styles.googleButton}
+              onPress={obdelajGoogle}
+              disabled={nalaganje}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Continue with Google">
+              <FontAwesome name="google" size={18} color="#1F1F1F" />
+              <Text style={styles.googleButtonText}>Continue with Google</Text>
+            </TouchableOpacity>
 
             <ThemedText type="caption" variant="muted" style={styles.legalText}>
               By continuing you agree to the{' '}
@@ -427,7 +449,24 @@ const styles = StyleSheet.create({
   appleButton: {
     width: '100%',
     height: 50,
+    marginBottom: Spacing.sm,
+  },
+  googleButton: {
+    width: '100%',
+    height: 50,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
     marginBottom: Spacing.md,
+  },
+  googleButtonText: {
+    // Matches the size and weight of Apple's "Continue with Apple" label.
+    fontSize: 19,
+    fontWeight: '500',
+    color: '#1F1F1F',
   },
   toggleContainer: {
     flexDirection: 'row',
