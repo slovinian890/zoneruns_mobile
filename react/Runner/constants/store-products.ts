@@ -59,4 +59,4 @@ export const isSubscriptionProduct = (productId: string) => SUBSCRIPTION_PRODUCT
 export const TERMS_URL = 'https://zonerunswebsite.vercel.app/terms';
 export const PRIVACY_URL = 'https://zonerunswebsite.vercel.app/privacy';
 /** For App Store Connect's "Support URL" field (not currently linked from in-app code). */
-export const SUPPORT_URL = 'https://claude.ai/artifact/QFShS5pEcGNQugkKaXafa7#support';
+export const SUPPORT_URL = 'https://zonerunswebsite.vercel.app/';
