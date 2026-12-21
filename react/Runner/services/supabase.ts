@@ -302,18 +302,26 @@ export interface ClaimTerritoryResult {
   gap_m?: number;
   area_m2?: number;
   /**
-   * 'loop' = closed a real >=300m² loop and filled its interior (can steal/
-   * weaken enemy hexes). 'path' = fallback: claimed only the empty hexes the
-   * GPS line actually passed through — never touches a hex someone already
-   * owns. See migrations/026_path_claim_mode.sql.
+   * 'loop' = closed a real >=300m² loop and filled its interior. 'path' =
+   * fallback: only the hexes the raw GPS line actually passed through.
+   * Both modes claim empty hexes for free and contest (weaken/neutralize)
+   * an enemy-owned hex the same way — 'path' just can't fill an interior
+   * it never enclosed, so it only ever touches hexes it literally crossed.
+   * See migrations/026_path_claim_mode.sql and 031_path_mode_contests_enemy_hexes.sql.
    */
   claim_mode?: 'loop' | 'path';
   /** Brand-new hexes this claim actually added — 0 is possible (e.g. a path claim over ground you already fully own). */
   claimed_hex_count?: number;
   claimed_area_m2?: number;
-  /** Enemy hexes hit hard enough to knock down a defense level, but not enough to finish — see migration 012. */
+  /**
+   * Path-mode only: hexes you already owned that this run's path passed
+   * through and leveled up for free (same effect as fortifyHex, capped at
+   * MAX_HEX_LEVEL) — see migration 029_path_mode_levels_own_hexes.sql.
+   */
+  leveled_up_hex_count?: number;
+  /** Enemy hexes hit hard enough to knock down a defense level, but not enough to finish — see migration 012 (loop) and 031 (path). */
   weakened_count?: number;
-  /** Enemy hexes that were already at level 1 and just got finished — they go neutral, not to you. See migration 016. */
+  /** Enemy hexes that were already at level 1 and just got finished — they go neutral, not to you. See migration 016 (loop) and 031 (path). */
   neutralized_count?: number;
   /** Coins paid out this run from bounties on hexes just neutralized above. */
   bounty_earned?: number;

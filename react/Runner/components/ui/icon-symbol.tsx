@@ -25,6 +25,8 @@ const ICON_MAPPING: Record<string, IconConfig> = {
   'gearshape.fill': { library: 'fa', name: 'cog' },
   'chevron.left': { library: 'fa', name: 'chevron-left' },
   'chevron.right': { library: 'fa', name: 'chevron-right' },
+  'chevron.down': { library: 'fa', name: 'chevron-down' },
+  'chevron.up': { library: 'fa', name: 'chevron-up' },
   'xmark': { library: 'fa', name: 'times' },
   'ellipsis': { library: 'fa', name: 'ellipsis-h' },
   'flag.fill': { library: 'fa', name: 'flag' },

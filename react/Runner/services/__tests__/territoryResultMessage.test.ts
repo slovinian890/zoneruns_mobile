@@ -27,6 +27,37 @@ describe('territoryResultMessage', () => {
     expect(r?.message).toContain('🌙 Night run bonus — captured at +2 levels!');
   });
 
+  // 031_path_mode_contests_enemy_hexes.sql: a path claim can now weaken or
+  // neutralize an enemy hex it crosses, not just a closed loop — the message
+  // must surface that instead of going silent just because no new ground
+  // was gained.
+  it('reports a path-mode claim that only weakened an enemy hex (no new ground gained)', () => {
+    const r = territoryResultMessage(result({ claim_mode: 'path', claimed_hex_count: 0, weakened_count: 1 }), false);
+    expect(r).not.toBeNull();
+    expect(r?.message).toBe('⚔️ Weakened 1 enemy zone!');
+  });
+
+  it('pluralizes "enemy zones" for a path-mode claim that weakened more than one', () => {
+    const r = territoryResultMessage(result({ claim_mode: 'path', claimed_hex_count: 0, weakened_count: 3 }), false);
+    expect(r?.message).toContain('⚔️ Weakened 3 enemy zones!');
+  });
+
+  it('reports a path-mode claim that neutralized an enemy hex down to unclaimed', () => {
+    const r = territoryResultMessage(
+      result({ claim_mode: 'path', claimed_hex_count: 0, stolen: [{ user_id: 'victim-1', area_m2: 150, zones_lost: 1 }] }),
+      false,
+    );
+    expect(r?.message).toBe('💥 Cleared 1 zone from an opponent — now unclaimed.');
+  });
+
+  it('combines gained, weakened, and bounty lines on a single path-mode claim', () => {
+    const r = territoryResultMessage(
+      result({ claim_mode: 'path', claimed_hex_count: 2, weakened_count: 1, bounty_earned: 10 }),
+      false,
+    );
+    expect(r?.message).toBe('Claimed 2 zones along your path!\n⚔️ Weakened 1 enemy zone!\n+10 bounty coins for hexes cleared! 🎯');
+  });
+
   it('reports a plain loop claim with no stolen territory', () => {
     const r = territoryResultMessage(result({ claimed_area_m2: 450 }), false);
     expect(r?.message).toBe('Claimed 450 m² of territory!');

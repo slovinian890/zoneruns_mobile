@@ -54,6 +54,7 @@ const styles = StyleSheet.create({
   value: {
     fontVariant: ['tabular-nums'],
     letterSpacing: -0.5,
+    textAlign: 'center',
   },
   label: {
     fontSize: 11,
@@ -62,5 +63,6 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     color: AuroraColors.textFaint,
     marginTop: Spacing.xs / 2,
+    textAlign: 'center',
   },
 });

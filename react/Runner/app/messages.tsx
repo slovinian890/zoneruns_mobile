@@ -8,6 +8,7 @@ import { useAmbientVariant } from '@/components/ambient-background';
 import { Avatar } from '@/components/ui/avatar';
 import { listRowDividerStyle } from '@/components/ui/list-row';
 import { ScreenHeader } from '@/components/ui/screen-header';
+import { NotificationBadge } from '@/components/ui/notification-badge';
 import { EmptyState } from '@/components/ui/empty-state';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { SearchBar } from '@/components/ui/search-bar';
@@ -129,13 +130,7 @@ export default function MessagesScreen() {
               {isMine ? 'You: ' : ''}
               {item.last_message}
             </ThemedText>
-            {unread && (
-              <View style={styles.unreadBadge}>
-                <ThemedText type="caption" lightColor={AuroraColors.onPrimary} darkColor={AuroraColors.onPrimary}>
-                  {item.unread_count}
-                </ThemedText>
-              </View>
-            )}
+            <NotificationBadge count={item.unread_count} style={styles.unreadBadge} />
           </View>
         </View>
       </TouchableOpacity>
@@ -238,10 +233,7 @@ const styles = StyleSheet.create({
     minWidth: 20,
     height: 20,
     borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
     paddingHorizontal: 6,
-    backgroundColor: AuroraColors.primary,
   },
   emptyState: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl },
 });

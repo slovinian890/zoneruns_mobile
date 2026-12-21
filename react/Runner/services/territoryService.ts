@@ -68,13 +68,39 @@ export function territoryResultMessage(
 ): { title: string; message: string } | null {
   if (result.success && result.claim_mode === 'path') {
     const steviloPolj = result.claimed_hex_count ?? 0;
-    if (steviloPolj === 0) return null;
-    return {
-      title: 'Territory claimed! 🏴',
-      message: `Claimed ${steviloPolj} ${zoneWord(steviloPolj)} along your path!${
-        result.night_bonus ? '\n🌙 Night run bonus — captured at +2 levels!' : ''
-      }`,
-    };
+    const steviloPolepsanih = result.leveled_up_hex_count ?? 0;
+    const steviloOslabljenih = result.weakened_count ?? 0;
+    const ukradeno = result.stolen ?? [];
+    const steviloNevtraliziranih = ukradeno.reduce((v, s) => v + (s.zones_lost ?? 0), 0);
+    if (steviloPolj === 0 && steviloPolepsanih === 0 && steviloOslabljenih === 0 && steviloNevtraliziranih === 0) return null;
+
+    const vrstice: string[] = [];
+    if (steviloPolj > 0) {
+      vrstice.push(
+        `Claimed ${steviloPolj} ${zoneWord(steviloPolj)} along your path!${
+          result.night_bonus ? '\n🌙 Night run bonus — captured at +2 levels!' : ''
+        }`,
+      );
+    }
+    if (steviloPolepsanih > 0) {
+      vrstice.push(`🛡️ Leveled up ${steviloPolepsanih} of your own ${zoneWord(steviloPolepsanih)} — free!`);
+    }
+    // Attacking an enemy hex along your path (not just inside a closed
+    // loop) — see migrations/031_path_mode_contests_enemy_hexes.sql.
+    if (steviloOslabljenih > 0) {
+      vrstice.push(`⚔️ Weakened ${steviloOslabljenih} enemy ${zoneWord(steviloOslabljenih)}!`);
+    }
+    if (steviloNevtraliziranih > 0) {
+      vrstice.push(
+        `💥 Cleared ${steviloNevtraliziranih} ${zoneWord(steviloNevtraliziranih)} from ${
+          ukradeno.length === 1 ? 'an opponent' : `${ukradeno.length} opponents`
+        } — now unclaimed.`,
+      );
+    }
+    if (result.bounty_earned) {
+      vrstice.push(`+${result.bounty_earned} bounty coins for hexes cleared! 🎯`);
+    }
+    return { title: 'Territory claimed! 🏴', message: vrstice.join('\n') };
   }
 
   if (result.success) {

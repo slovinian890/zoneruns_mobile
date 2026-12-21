@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   Alert,
   Linking,
+  Image,
 } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useEffect, useState, useRef, useCallback } from 'react';
@@ -76,6 +77,19 @@ import { useFocusEffect, useRouter } from 'expo-router';
 // the trail or counted toward distance / loop closure — a bad single fix
 // otherwise shows up as a spike in the route and can throw off both.
 const NAJSLABSA_SPREJEMLJIVA_NATANCNOST_M = 30;
+
+// A segment at least this long (km) is a real GPS jump, not a step — reject
+// it instead of teleporting distance/hex-crossing across town.
+const MAX_SKOK_KM = 0.1;
+
+// Below this (km), a segment is ordinary GPS jitter around a stationary
+// point, not real movement — standing still was adding every tiny jitter
+// segment to the running total, so distance (and pace, which is just
+// duration ÷ distance) crept upward the whole time someone stood in place.
+// The floor scales with the fix's own reported accuracy (worse fix ⇒ needs
+// more movement to count as real) with a 5m minimum, since two independent
+// fixes can easily disagree by close to their accuracy radius even at rest.
+const MIN_GIBANJE_FLOOR_M = 5;
 
 // Last-known hex grid for the Compete screen — painted immediately on entry
 // (stale by however long since the last visit) while the real fetch below
@@ -456,9 +470,10 @@ export default function HomeScreen() {
 
       setLokacija(novaLok);
 
-      // Trusted point: the run's first point, or a segment small enough that
-      // it isn't a GPS jump — same criterion used for counting distance below,
-      // so one wild jump doesn't "cross" a hex far from the actual route.
+      // Trusted point: the run's first point, or a segment that's both past
+      // the jitter floor and short enough that it isn't a GPS jump — same
+      // criterion used for counting distance below, so neither standing
+      // still nor one wild jump "crosses" a hex that wasn't really visited.
       let zanesljivaTocka = !zadnjaLokacijaRef.current;
 
       if (zadnjaLokacijaRef.current) {
@@ -468,16 +483,24 @@ export default function HomeScreen() {
           latitude,
           longitude,
         );
-        if (odsek < 0.1) {
+        const gibanjeFloorKm = Math.max(MIN_GIBANJE_FLOOR_M, accuracy ?? MIN_GIBANJE_FLOOR_M) / 1000;
+        if (odsek >= gibanjeFloorKm && odsek < MAX_SKOK_KM) {
           setRazdalja((prej) => prej + odsek);
           razdaljaRef.current += odsek;
           zanesljivaTocka = true;
+          // Only advance the anchor on confirmed movement — a jitter tick
+          // that failed the floor above keeps comparing the *next* fix
+          // against this same last-real position, so slow real movement
+          // still accumulates across ticks instead of being dropped one
+          // sub-floor sliver at a time.
+          zadnjaLokacijaRef.current = { latitude, longitude };
         }
+      } else {
+        zadnjaLokacijaRef.current = { latitude, longitude };
       }
 
       if (zanesljivaTocka) oznaciPoljeKotPrecrtano(latitude, longitude);
 
-      zadnjaLokacijaRef.current = { latitude, longitude };
       setPot((prej) => [...prej, { latitude, longitude }]);
     };
 
@@ -810,6 +833,20 @@ export default function HomeScreen() {
     const podatki = await getHexesInBounds(okvir.minLat, okvir.minLng, okvir.maxLat, okvir.maxLng);
     setHexCelice(podatki);
   }, []);
+
+  // get_hexes_in_bounds joins each hex's owner trail_color/premium_hex_skin
+  // live from profiles, so the data is never stale server-side — but
+  // hexCelice itself is only fetched on bounds-change/mode-entry, so picking
+  // a new premium hex skin on the Profile tab and switching straight back
+  // here (same tab instance, nacin still 'compete') showed the old skin
+  // until the map was panned. Refetch on refocus so it's immediate.
+  useFocusEffect(
+    useCallback(() => {
+      if (nacin === 'compete') {
+        osveziHexCelice();
+      }
+    }, [nacin, osveziHexCelice]),
+  );
 
   const osveziMojeKovance = useCallback(async () => {
     const rezultat = await getCurrentUserStats();
@@ -1150,8 +1187,12 @@ export default function HomeScreen() {
         <View style={styles.headerContent}>
           <View style={[styles.headerTitleRow, styles.spaceBetween]}>
             <View style={styles.headerTitleLeft}>
-              <IconSymbol name="figure.run" size={28} color={AuroraColors.primary} />
-              <ThemedText type="h3">Run Tracker</ThemedText>
+              <Image
+                source={require('@/assets/images/icon.png')}
+                style={styles.headerLogo}
+                resizeMode="contain"
+              />
+              <ThemedText type="h3">ZoneRuns</ThemedText>
             </View>
             <TouchableOpacity
               onPress={() => usmerjevalnik.push('/store')}
@@ -1355,6 +1396,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
+  },
+  headerLogo: {
+    width: 28,
+    height: 28,
+    borderRadius: 7,
   },
   coinPill: {
     flexDirection: 'row',

@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
+import { NotificationBadge } from '@/components/ui/notification-badge';
 import { AuroraColors, Spacing } from '@/constants/theme';
 
 export interface ScreenHeaderAction {
@@ -47,14 +48,10 @@ function HeaderIconButton({ icon, onPress, badge, accessibilityLabel }: ScreenHe
           <BlurView intensity={32} tint="dark" style={StyleSheet.absoluteFillObject} />
           <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.iconBtnTint]} />
           <IconSymbol name={icon} size={18} color={AuroraColors.text} />
-          {!!badge && (
-            <View style={styles.badge}>
-              <ThemedText type="caption" lightColor={AuroraColors.onPrimary} darkColor={AuroraColors.onPrimary}>
-                {badge > 9 ? '9+' : badge}
-              </ThemedText>
-            </View>
-          )}
         </View>
+        {/* Outside the button: iconBtn clips to its circle, which would cut a
+            two-or-three character count in half. */}
+        <NotificationBadge count={badge ?? 0} style={styles.badge} />
       </Animated.View>
     </Pressable>
   );
@@ -152,13 +149,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -2,
     right: -2,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: AuroraColors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 3,
   },
   fade: {
     position: 'absolute',

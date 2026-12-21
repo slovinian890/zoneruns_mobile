@@ -5,6 +5,7 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useAmbientVariant } from '@/components/ambient-background';
+import { useNotificationBadges } from '@/components/notification-badges-provider';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ListRow, listRowDividerStyle } from '@/components/ui/list-row';
 import { RunningBadge } from '@/components/ui/running-badge';
@@ -24,7 +25,6 @@ import {
 } from '@/services/socialService';
 import { searchProfiles } from '@/services/profileService';
 import { getCurrentUser } from '@/services/authService';
-import { getUnreadMessageCount } from '@/services/messagesService';
 import { subscribeToRunningFriends, unsubscribeFromRunningFriends, RunningFriend } from '@/services/presenceService';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { Profile } from '@/services/supabase';
@@ -54,7 +54,7 @@ export default function FriendsScreen() {
   const [trenutniUporabnikId, setTrenutniUporabnikId] = useState<string | null>(null);
   const [steviloSledim, setSteviloSledim] = useState(0);
   const [steviloSledilcev, setSteviloSledilcev] = useState(0);
-  const [nepreebranaSporocila, setNepreebranaSporocila] = useState(0);
+  const { messageCount: nepreebranaSporocila, markFollowersSeen: oznaciSledilceVidene } = useNotificationBadges();
   const [tecejoZdaj, setTecejoZdaj] = useState<Map<string, RunningFriend>>(new Map());
 
   // Live "who's running right now" — updates this list in place the moment
@@ -80,8 +80,10 @@ export default function FriendsScreen() {
   useFocusEffect(
     useCallback(() => {
       naloziPodatke();
-      getUnreadMessageCount().then(setNepreebranaSporocila);
-    }, [])
+      // Opening this tab is what "sees" new followers; unread messages keep
+      // their badge until the thread itself is read.
+      oznaciSledilceVidene();
+    }, [oznaciSledilceVidene])
   );
 
   const naloziPodatke = async () => {

@@ -6,6 +6,7 @@ import { WebView } from 'react-native-webview';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useAmbientVariant } from '@/components/ambient-background';
+import { useNotificationBadges } from '@/components/notification-badges-provider';
 import { Avatar } from '@/components/ui/avatar';
 import { EmptyState } from '@/components/ui/empty-state';
 import { GlassCard } from '@/components/ui/glass-card';
@@ -138,6 +139,7 @@ export default function FeedScreen() {
   const insets = useSafeAreaInsets();
   const jeTema = true;
   const usmerjevalnik = useRouter();
+  const { markFeedSeen: oznaciFeedVideno } = useNotificationBadges();
   const [objave, setObjave] = useState<PostWithAuthor[]>([]);
   const [nalaganje, setNalaganje] = useState(true);
   useAmbientVariant(nalaganje ? 'loading' : 'default');
@@ -203,6 +205,9 @@ export default function FeedScreen() {
         setNapakaFeeda(null);
         setObjave(rezultat.data ?? []);
         setCachedJSON(FEED_CACHE_KEY, rezultat.data ?? []);
+        // Everything up to the newest post just shown counts as seen, so the
+        // tab badge clears — and anything posted after this moment still counts.
+        oznaciFeedVideno(rezultat.data?.[0]?.created_at);
       }
     } catch (napaka) {
       console.error('[FeedScreen] Error loading posts:', napaka);
