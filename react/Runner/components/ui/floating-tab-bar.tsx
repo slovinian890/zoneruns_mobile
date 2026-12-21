@@ -7,6 +7,7 @@ import Animated from 'react-native-reanimated';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 
 import { ThemedText } from '@/components/themed-text';
+import { NotificationBadge } from '@/components/ui/notification-badge';
 import { AuroraColors, Shadows, Spacing } from '@/constants/theme';
 
 /** Height of the bar itself, not counting the safe-area inset below it — screens pad their scroll content by this + inset. */
@@ -15,11 +16,13 @@ export const TAB_BAR_HEIGHT = 64;
 function TabButton({
   label,
   icon,
+  badge,
   focused,
   onPress,
 }: {
   label: string;
   icon: React.ReactNode;
+  badge?: number | string;
   focused: boolean;
   onPress: () => void;
 }) {
@@ -45,7 +48,10 @@ function TabButton({
           transitionTimingFunction: 'ease-out',
         }}>
         {focused && <View style={styles.activeGlow} pointerEvents="none" />}
-        {icon}
+        <View style={styles.iconWrap}>
+          {icon}
+          <NotificationBadge count={badge ?? 0} style={styles.badge} />
+        </View>
         <ThemedText
           type="caption"
           style={styles.label}
@@ -90,6 +96,7 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
               key={route.key}
               label={label}
               icon={icon}
+              badge={options.tabBarBadge}
               focused={focused}
               onPress={() => {
                 const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
@@ -127,6 +134,15 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  iconWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badge: {
+    position: 'absolute',
+    top: -2,
+    right: -10,
   },
   activeGlow: {
     position: 'absolute',

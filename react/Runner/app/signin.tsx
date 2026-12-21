@@ -1,15 +1,17 @@
-import { StyleSheet, View, TouchableOpacity, Alert, KeyboardAvoidingView, Platform, Animated } from 'react-native';
+import { StyleSheet, View, TouchableOpacity, Alert, KeyboardAvoidingView, Platform, Animated as RNAnimated, Image } from 'react-native';
 import { useState, useRef, useEffect } from 'react';
 import { router } from 'expo-router';
 import * as AppleAuthentication from 'expo-apple-authentication';
+import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useAmbientVariant } from '@/components/ambient-background';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { GoogleSignInButton } from '@/components/ui/google-signin-button';
 import { Spacing, AuroraColors } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { signIn, signUp, signInWithApple } from '@/services/authService';
+import { signIn, signUp, signInWithApple, signInWithGoogle } from '@/services/authService';
 import { updateProfile } from '@/services/profileService';
 
 type NacinAvtentikacije = 'signin' | 'signup';
@@ -23,6 +25,7 @@ export default function SignInScreen() {
   const [nalaganje, setNalaganje] = useState(false);
   const [prikaziGeslo, setPrikaziGeslo] = useState(false);
   const [appleNaVoljo, setAppleNaVoljo] = useState(false);
+  const [prikaziEpostoObrazec, setPrikaziEpostoObrazec] = useState(false);
 
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
@@ -30,17 +33,17 @@ export default function SignInScreen() {
   }, []);
 
   // Icon animation
-  const dihalniPulz = useRef(new Animated.Value(1)).current;
+  const dihalniPulz = useRef(new RNAnimated.Value(1)).current;
 
   useEffect(() => {
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(dihalniPulz, {
+    RNAnimated.loop(
+      RNAnimated.sequence([
+        RNAnimated.timing(dihalniPulz, {
           toValue: 1.08,
           duration: 2000,
           useNativeDriver: true,
         }),
-        Animated.timing(dihalniPulz, {
+        RNAnimated.timing(dihalniPulz, {
           toValue: 1,
           duration: 2000,
           useNativeDriver: true,
@@ -154,6 +157,18 @@ export default function SignInScreen() {
     }
   };
 
+  const obdelajGoogle = async () => {
+    setNalaganje(true);
+    const rezultat = await signInWithGoogle();
+    setNalaganje(false);
+
+    if (rezultat.success) {
+      router.replace('/(tabs)');
+    } else if (rezultat.error !== 'canceled') {
+      Alert.alert('Sign in failed', rezultat.error || 'Could not sign in with Google');
+    }
+  };
+
   const obdelajOddajo = () => {
     if (nacin === 'signin') {
       obdelajPrijavo();
@@ -176,7 +191,7 @@ export default function SignInScreen() {
         <View style={styles.content}>
           <View style={styles.header}>
             <View style={styles.iconContainer}>
-              <Animated.View
+              <RNAnimated.View
                 style={[
                   styles.breathingRing,
                   {
@@ -186,131 +201,161 @@ export default function SignInScreen() {
                 ]}
               />
               <View style={styles.iconWrapper}>
-                <IconSymbol name="figure.run" size={48} color={AuroraColors.primary} />
+                <Image
+                  source={require('@/assets/images/icon.png')}
+                  style={styles.logoImage}
+                  resizeMode="contain"
+                />
               </View>
             </View>
 
-            <ThemedText type="h1" style={styles.title}>Run Tracker</ThemedText>
+            <ThemedText type="h1" style={styles.title}>ZoneRuns</ThemedText>
             <ThemedText type="body" variant="secondary" style={styles.subtitle}>
               {nacin === 'signin' ? 'Welcome back!' : 'Create your account'}
             </ThemedText>
           </View>
 
           <View style={styles.form}>
-            {nacin === 'signup' && (
-              <View style={styles.inputContainer}>
-                <ThemedText type="bodyBold" style={styles.label}>Username</ThemedText>
-                <Input
-                  icon="person.fill"
-                  value={uporabniskoIme}
-                  onChangeText={setUporabniskoIme}
-                  placeholder="Choose a username"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  textContentType="username"
-                  autoComplete="username"
-                  editable={!nalaganje}
-                />
-              </View>
-            )}
-
-            <View style={styles.inputContainer}>
-              <ThemedText type="bodyBold" style={styles.label}>Email address</ThemedText>
-              <Input
-                icon="envelope.fill"
-                value={eposta}
-                onChangeText={setEposta}
-                placeholder="you@email.com"
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                textContentType="emailAddress"
-                autoComplete="email"
-                editable={!nalaganje}
-              />
-            </View>
-
-            <View style={styles.inputContainer}>
-              <ThemedText type="bodyBold" style={styles.label}>Password</ThemedText>
-              <Input
-                icon="lock.fill"
-                value={geslo}
-                onChangeText={setGeslo}
-                placeholder={nacin === 'signin' ? 'Enter password' : 'Create password'}
-                secureTextEntry={!prikaziGeslo}
-                autoCapitalize="none"
-                autoCorrect={false}
-                textContentType={nacin === 'signin' ? 'password' : 'newPassword'}
-                autoComplete={nacin === 'signin' ? 'current-password' : 'new-password'}
-                editable={!nalaganje}
-                rightElement={
-                  <TouchableOpacity onPress={() => setPrikaziGeslo(!prikaziGeslo)} style={styles.eyeIcon} hitSlop={8}>
-                    <IconSymbol
-                      name={prikaziGeslo ? 'eye.slash.fill' : 'eye.fill'}
-                      size={18}
-                      color={AuroraColors.textMuted}
-                    />
-                  </TouchableOpacity>
-                }
-              />
-              {nacin === 'signup' && (
-                <ThemedText type="caption" variant="muted" style={styles.passwordHint}>
-                  Must be at least 6 characters
-                </ThemedText>
-              )}
-            </View>
-
-            {nacin === 'signin' && (
-              <TouchableOpacity
-                style={styles.forgotPassword}
-                onPress={() => router.push('/verify')}
-                activeOpacity={0.7}>
-                <ThemedText type="bodySmall" variant="secondary">
-                  Forgot password?
-                </ThemedText>
-              </TouchableOpacity>
-            )}
-
-            <Button
-              label={
-                nalaganje
-                  ? (nacin === 'signin' ? 'Signing in...' : 'Creating account...')
-                  : (nacin === 'signin' ? 'Sign in' : 'Create account')
-              }
-              onPress={obdelajOddajo}
-              disabled={nalaganje}
-              loading={nalaganje}
-              style={styles.submitButton}
-            />
+            <GoogleSignInButton onPress={obdelajGoogle} disabled={nalaganje} style={styles.socialButton} />
 
             {appleNaVoljo && (
-              <>
-                <View style={styles.dividerRow}>
-                  <View style={styles.dividerLine} />
-                  <ThemedText type="caption" variant="muted" style={styles.dividerText}>or</ThemedText>
-                  <View style={styles.dividerLine} />
-                </View>
-
-                <AppleAuthentication.AppleAuthenticationButton
-                  buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-                  buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
-                  cornerRadius={12}
-                  style={styles.appleButton}
-                  onPress={obdelajApple}
-                />
-              </>
+              <AppleAuthentication.AppleAuthenticationButton
+                buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+                buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+                cornerRadius={14}
+                style={styles.appleButton}
+                onPress={obdelajApple}
+              />
             )}
 
-            <View style={styles.toggleContainer}>
-              <ThemedText type="body" variant="secondary">
-                {nacin === 'signin' ? "Don't have an account? " : 'Already have an account? '}
-              </ThemedText>
-              <TouchableOpacity onPress={preklopiNacin} disabled={nalaganje}>
-                <ThemedText type="bodyBold" variant="primary">
-                  {nacin === 'signin' ? 'Sign up' : 'Sign in'}
-                </ThemedText>
-              </TouchableOpacity>
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <ThemedText type="caption" variant="muted" style={styles.dividerText}>or</ThemedText>
+              <View style={styles.dividerLine} />
             </View>
+
+            <TouchableOpacity
+              style={styles.otherOptionsToggle}
+              onPress={() => setPrikaziEpostoObrazec((v) => !v)}
+              activeOpacity={0.7}
+              disabled={nalaganje}>
+              <ThemedText type="bodyBold" variant="secondary">
+                {prikaziEpostoObrazec ? 'Hide other options' : 'Other sign-in options'}
+              </ThemedText>
+              <Animated.View
+                style={{
+                  transform: [{ rotate: prikaziEpostoObrazec ? '180deg' : '0deg' }],
+                  transitionProperty: 'transform',
+                  transitionDuration: '200ms',
+                  transitionTimingFunction: 'ease-out',
+                }}>
+                <IconSymbol name="chevron.down" size={14} color={AuroraColors.textMuted} />
+              </Animated.View>
+            </TouchableOpacity>
+
+            {prikaziEpostoObrazec && (
+              <Animated.View
+                entering={FadeInDown.duration(220)}
+                exiting={FadeOutUp.duration(160)}
+                style={styles.emailForm}>
+                {nacin === 'signup' && (
+                  <View style={styles.inputContainer}>
+                    <ThemedText type="bodyBold" style={styles.label}>Username</ThemedText>
+                    <Input
+                      icon="person.fill"
+                      value={uporabniskoIme}
+                      onChangeText={setUporabniskoIme}
+                      placeholder="Choose a username"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      textContentType="username"
+                      autoComplete="username"
+                      editable={!nalaganje}
+                    />
+                  </View>
+                )}
+
+                <View style={styles.inputContainer}>
+                  <ThemedText type="bodyBold" style={styles.label}>Email address</ThemedText>
+                  <Input
+                    icon="envelope.fill"
+                    value={eposta}
+                    onChangeText={setEposta}
+                    placeholder="you@email.com"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    textContentType="emailAddress"
+                    autoComplete="email"
+                    editable={!nalaganje}
+                  />
+                </View>
+
+                <View style={styles.inputContainer}>
+                  <ThemedText type="bodyBold" style={styles.label}>Password</ThemedText>
+                  <Input
+                    icon="lock.fill"
+                    value={geslo}
+                    onChangeText={setGeslo}
+                    placeholder={nacin === 'signin' ? 'Enter password' : 'Create password'}
+                    secureTextEntry={!prikaziGeslo}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    textContentType={nacin === 'signin' ? 'password' : 'newPassword'}
+                    autoComplete={nacin === 'signin' ? 'current-password' : 'new-password'}
+                    editable={!nalaganje}
+                    rightElement={
+                      <TouchableOpacity onPress={() => setPrikaziGeslo(!prikaziGeslo)} style={styles.eyeIcon} hitSlop={8}>
+                        <IconSymbol
+                          name={prikaziGeslo ? 'eye.slash.fill' : 'eye.fill'}
+                          size={18}
+                          color={AuroraColors.textMuted}
+                        />
+                      </TouchableOpacity>
+                    }
+                  />
+                  {nacin === 'signup' && (
+                    <ThemedText type="caption" variant="muted" style={styles.passwordHint}>
+                      Must be at least 6 characters
+                    </ThemedText>
+                  )}
+                </View>
+
+                {nacin === 'signin' && (
+                  <TouchableOpacity
+                    style={styles.forgotPassword}
+                    onPress={() => router.push('/verify')}
+                    activeOpacity={0.7}>
+                    <ThemedText type="bodySmall" variant="secondary">
+                      Forgot password?
+                    </ThemedText>
+                  </TouchableOpacity>
+                )}
+
+                <Button
+                  label={
+                    nalaganje
+                      ? (nacin === 'signin' ? 'Signing in...' : 'Creating account...')
+                      : (nacin === 'signin' ? 'Sign in' : 'Create account')
+                  }
+                  onPress={obdelajOddajo}
+                  disabled={nalaganje}
+                  loading={nalaganje}
+                  style={styles.submitButton}
+                />
+
+                <View style={styles.toggleContainer}>
+                  <ThemedText type="body" variant="secondary">
+                    {nacin === 'signin' ? "Don't have an account? " : 'Already have an account? '}
+                  </ThemedText>
+                  <TouchableOpacity onPress={preklopiNacin} disabled={nalaganje}>
+                    <ThemedText type="bodyBold" variant="primary">
+                      {nacin === 'signin' ? 'Sign up' : 'Sign in'}
+                    </ThemedText>
+                  </TouchableOpacity>
+                </View>
+              </Animated.View>
+            )}
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -361,6 +406,11 @@ const styles = StyleSheet.create({
     borderColor: AuroraColors.border,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  logoImage: {
+    width: '100%',
+    height: '100%',
   },
   title: {
     marginBottom: Spacing.xs,
@@ -408,6 +458,20 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 50,
     marginBottom: Spacing.md,
+  },
+  socialButton: {
+    width: '100%',
+    marginBottom: Spacing.md,
+  },
+  otherOptionsToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xs,
+    paddingVertical: Spacing.sm,
+  },
+  emailForm: {
+    marginTop: Spacing.sm,
   },
   toggleContainer: {
     flexDirection: 'row',

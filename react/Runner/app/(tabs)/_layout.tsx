@@ -1,10 +1,13 @@
 import { Tabs } from 'expo-router';
 import React from 'react';
 
+import { useNotificationBadges } from '@/components/notification-badges-provider';
 import { FloatingTabBar } from '@/components/ui/floating-tab-bar';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 
 export default function TabLayout() {
+  const { feedCount, socialCount } = useNotificationBadges();
+
   return (
     <Tabs
       tabBar={(props) => <FloatingTabBar {...props} />}
@@ -23,6 +26,8 @@ export default function TabLayout() {
         name="feed"
         options={{
           title: 'Feed',
+          // 0 would render an empty pill — undefined is how bottom-tabs says "no badge".
+          tabBarBadge: feedCount || undefined,
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="newspaper.fill" color={color} />,
         }}
       />
@@ -37,6 +42,7 @@ export default function TabLayout() {
         name="friends"
         options={{
           title: 'Social',
+          tabBarBadge: socialCount || undefined,
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="person.2.fill" color={color} />,
         }}
       />

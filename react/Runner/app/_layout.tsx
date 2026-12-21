@@ -9,6 +9,7 @@ import AuthGuard from '@/components/auth-guard';
 import { AmbientBackgroundProvider } from '@/components/ambient-background';
 import { AttackAlertProvider } from '@/components/attack-alert-provider';
 import { DailyLoginProvider } from '@/components/daily-login-provider';
+import { NotificationBadgesProvider } from '@/components/notification-badges-provider';
 import { StoreProvider } from '@/components/store-provider';
 import { AuroraColors } from '@/constants/theme';
 // Registers the background-location task at module load, before any
@@ -65,27 +66,29 @@ export default function RootLayout() {
             <DailyLoginProvider>
               <StoreProvider>
                 <AttackAlertProvider>
-                  <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' } }}>
-                    <Stack.Screen name="signin" options={{ presentation: 'fullScreenModal' }} />
-                    <Stack.Screen name="verify" options={{ presentation: 'fullScreenModal' }} />
-                    <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                    <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
-                    <Stack.Screen name="user-profile" options={{ headerShown: false }} />
-                    <Stack.Screen name="messages" options={{ headerShown: false }} />
-                    <Stack.Screen name="chat" options={{ headerShown: false }} />
-                    <Stack.Screen name="groups" options={{ headerShown: false }} />
-                    <Stack.Screen name="create-group" options={{ headerShown: false }} />
-                    <Stack.Screen name="group-detail" options={{ headerShown: false }} />
-                    <Stack.Screen name="group-chat" options={{ headerShown: false }} />
-                    <Stack.Screen name="analytics" options={{ headerShown: false }} />
-                    <Stack.Screen name="badges" options={{ headerShown: false }} />
-                    <Stack.Screen name="leaderboard" options={{ headerShown: false }} />
-                    <Stack.Screen name="heroes" options={{ headerShown: false }} />
-                    <Stack.Screen name="replay" options={{ headerShown: false }} />
-                    <Stack.Screen name="store" options={{ headerShown: false }} />
-                    <Stack.Screen name="premium-paywall" options={{ headerShown: false, presentation: 'modal' }} />
-                  </Stack>
-                  <StatusBar style="light" />
+                  <NotificationBadgesProvider>
+                    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' } }}>
+                      <Stack.Screen name="signin" options={{ presentation: 'fullScreenModal' }} />
+                      <Stack.Screen name="verify" options={{ presentation: 'fullScreenModal' }} />
+                      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                      <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
+                      <Stack.Screen name="user-profile" options={{ headerShown: false }} />
+                      <Stack.Screen name="messages" options={{ headerShown: false }} />
+                      <Stack.Screen name="chat" options={{ headerShown: false }} />
+                      <Stack.Screen name="groups" options={{ headerShown: false }} />
+                      <Stack.Screen name="create-group" options={{ headerShown: false }} />
+                      <Stack.Screen name="group-detail" options={{ headerShown: false }} />
+                      <Stack.Screen name="group-chat" options={{ headerShown: false }} />
+                      <Stack.Screen name="analytics" options={{ headerShown: false }} />
+                      <Stack.Screen name="badges" options={{ headerShown: false }} />
+                      <Stack.Screen name="leaderboard" options={{ headerShown: false }} />
+                      <Stack.Screen name="heroes" options={{ headerShown: false }} />
+                      <Stack.Screen name="replay" options={{ headerShown: false }} />
+                      <Stack.Screen name="store" options={{ headerShown: false }} />
+                      <Stack.Screen name="premium-paywall" options={{ headerShown: false, presentation: 'modal' }} />
+                    </Stack>
+                    <StatusBar style="light" />
+                  </NotificationBadgesProvider>
                 </AttackAlertProvider>
               </StoreProvider>
             </DailyLoginProvider>

@@ -388,29 +388,53 @@ WITH CHECK (auth.uid() = user_id);
 
 -- 11. FUNCTIONS & TRIGGERS
 
--- Function to auto-create profile on user signup
+-- Function to auto-create profile on user signup.
+-- A username missing from raw_user_meta_data (Apple Sign In, a profile added
+-- straight from the dashboard/SQL) falls back to the email's local part,
+-- de-duplicated with a +2/+3/... suffix on collision since username is
+-- UNIQUE NOT NULL; display_name falls back to a plain placeholder rather
+-- than the email handle. A username the signup form did supply is inserted
+-- as-is -- this fallback never touches it.
 CREATE OR REPLACE FUNCTION public.handle_new_user()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  v_username TEXT := NEW.raw_user_meta_data->>'username';
+  v_base TEXT;
+  v_suffix INT := 1;
 BEGIN
+  IF v_username IS NULL THEN
+    v_base := COALESCE(NULLIF(REGEXP_REPLACE(LOWER(SPLIT_PART(NEW.email, '@', 1)), '[^a-z0-9_]', '', 'g'), ''), 'runner');
+    v_username := v_base;
+
+    WHILE EXISTS (SELECT 1 FROM public.profiles WHERE username = v_username) LOOP
+      v_suffix := v_suffix + 1;
+      v_username := v_base || v_suffix::TEXT;
+    END LOOP;
+  END IF;
+
   INSERT INTO public.profiles (id, username, display_name, email)
   VALUES (
     NEW.id,
-    COALESCE(NEW.raw_user_meta_data->>'username', SPLIT_PART(NEW.email, '@', 1)),
-    COALESCE(NEW.raw_user_meta_data->>'display_name', SPLIT_PART(NEW.email, '@', 1)),
+    v_username,
+    COALESCE(NEW.raw_user_meta_data->>'display_name', 'Janez'),
     NEW.email
   );
-  
+
   -- Also create initial user_stats record
   INSERT INTO public.user_stats (user_id)
   VALUES (NEW.id);
-  
+
   -- Also create initial profile_settings record
   INSERT INTO public.profile_settings (user_id)
   VALUES (NEW.id);
-  
+
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
 
 -- Trigger to create profile on signup
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;

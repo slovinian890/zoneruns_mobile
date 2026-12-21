@@ -1,6 +1,7 @@
 import { StyleSheet, View, ScrollView, TextInput, TouchableOpacity, Modal, Alert, Switch } from 'react-native';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ViewShot from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
 import { ThemedView } from '@/components/themed-view';
@@ -129,6 +130,7 @@ export default function PostRunModal(props: PostRunModalProps) {
   const barvnaShema = useColorScheme();
   const barve = Colors[barvnaShema ?? 'light'];
   const usmerjevalnik = useRouter();
+  const insets = useSafeAreaInsets();
   const [opis, setOpis] = useState('');
   const [objavljanje, setObjavljanje] = useState(false);
   const [deljenje, setDeljenje] = useState(false);
@@ -430,7 +432,14 @@ export default function PostRunModal(props: PostRunModalProps) {
   return (
     <Modal visible={props.visible} transparent animationType="slide" onRequestClose={onCloseAny}>
       <View style={styles.overlay}>
-        <ThemedView style={[styles.modal, { backgroundColor: barvnaShema === 'dark' ? barve.card : '#FFFFFF' }]}>
+        {/* Always the dark card color, never '#FFFFFF' — every text color in
+            this modal comes from the Aurora theme, which (see Colors.light
+            === Colors.dark in constants/theme.ts) renders the same near-white
+            regardless of the device's light/dark setting. A light-mode-only
+            white background here was the one place that forgot that, which
+            made most of this modal's text render white-on-white and vanish
+            for anyone not in dark mode. */}
+        <ThemedView style={[styles.modal, { backgroundColor: barve.card }]}>
           {/* Header */}
           <View style={[styles.header, { backgroundColor: barve.primary }]}>
             <View style={{ flex: 1 }}>
@@ -446,7 +455,10 @@ export default function PostRunModal(props: PostRunModalProps) {
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={styles.scrollArea} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.scrollArea}
+            contentContainerStyle={[styles.content, { paddingBottom: 20 + insets.bottom }]}
+            showsVerticalScrollIndicator={false}>
             {/* Summary card — captured for sharing (Instagram Stories etc.) in phone mode */}
             <View style={styles.shareCardHeaderRow}>
               <ThemedText type="bodyBold">Run summary</ThemedText>
@@ -759,6 +771,10 @@ const styles = StyleSheet.create({
   },
   heroValue: {
     fontSize: 56,
+    // type="h1" otherwise brings its own lineHeight (32 * 1.2 = 38.4,
+    // see constants/theme.ts) along for the ride — a box shorter than the
+    // font size itself, which clipped the top/bottom of every digit here.
+    lineHeight: 64,
     letterSpacing: -1,
     textAlign: 'center',
   },
