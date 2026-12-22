@@ -6,22 +6,23 @@
  * also reach a backgrounded app once Expo push is actually wired up
  * (see services/notificationsService.ts's header comment).
  */
-import { useCallback, useEffect, useRef, useState, type PropsWithChildren } from 'react';
+import { useCallback, useEffect, useState, type PropsWithChildren } from 'react';
 import { StyleSheet, View, Pressable } from 'react-native';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import * as Haptics from 'expo-haptics';
-import type { RealtimeChannel } from '@supabase/supabase-js';
+import * as Haptics from '@/services/haptics';
 
 import { GlassCard } from '@/components/ui/glass-card';
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { AuroraColors, Spacing } from '@/constants/theme';
+import { useAppSettings } from '@/hooks/use-app-settings';
 import { supabase, AttackNotification } from '@/services/supabase';
 import {
   configureNotificationHandler,
   registerForAttackPushNotifications,
+  unregisterAttackPushNotifications,
   subscribeToAttackNotifications,
   unsubscribeFromAttackNotifications,
   addAttackNotificationResponseListener,
@@ -32,8 +33,8 @@ const AUTO_DISMISS_MS = 6000;
 
 export function AttackAlertProvider({ children }: PropsWithChildren) {
   const [queue, setQueue] = useState<AttackNotification[]>([]);
-  const channelRef = useRef<RealtimeChannel | null>(null);
-  const userIdRef = useRef<string | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
+  const { attackAlerts } = useAppSettings();
   const router = useRouter();
 
   const enqueue = useCallback((row: AttackNotification) => {
@@ -48,42 +49,34 @@ export function AttackAlertProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     configureNotificationHandler();
 
-    const teardown = () => {
-      if (channelRef.current) {
-        unsubscribeFromAttackNotifications(channelRef.current);
-        channelRef.current = null;
-      }
-    };
-
-    const setupForUser = (userId: string) => {
-      registerForAttackPushNotifications(userId);
-      channelRef.current = subscribeToAttackNotifications(userId, enqueue);
-    };
-
-    // Dedup against onAuthStateChange firing an immediate INITIAL_SESSION
-    // event (same id getSession() below already handled) and against
-    // routine TOKEN_REFRESHED events (same id, shouldn't re-subscribe).
-    const applySession = (userId: string | null) => {
-      if (userId === userIdRef.current) return;
-      userIdRef.current = userId;
-      teardown();
-      if (userId) setupForUser(userId);
-    };
-
-    supabase.auth.getSession().then(({ data }) => applySession(data.session?.user?.id ?? null));
+    // Repeated events for the same user (INITIAL_SESSION, TOKEN_REFRESHED)
+    // set the same id, so the subscription below isn't rebuilt for them.
+    supabase.auth.getSession().then(({ data }) => setUserId(data.session?.user?.id ?? null));
 
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      applySession(session?.user?.id ?? null);
+      setUserId(session?.user?.id ?? null);
     });
 
     const tapSub = addAttackNotificationResponseListener(goToCompete);
 
     return () => {
-      teardown();
       tapSub.remove();
       authListener.subscription.unsubscribe();
     };
-  }, [enqueue, goToCompete]);
+  }, [goToCompete]);
+
+  // Both delivery paths follow the "Attack alerts" switch in Settings.
+  useEffect(() => {
+    if (!userId) return;
+    if (!attackAlerts) {
+      unregisterAttackPushNotifications(userId);
+      return;
+    }
+
+    registerForAttackPushNotifications(userId);
+    const channel = subscribeToAttackNotifications(userId, enqueue);
+    return () => unsubscribeFromAttackNotifications(channel);
+  }, [userId, attackAlerts, enqueue]);
 
   const dismissTop = useCallback(() => {
     setQueue((q) => q.slice(1));

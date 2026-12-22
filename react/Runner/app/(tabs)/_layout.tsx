@@ -1,12 +1,37 @@
+import type { BottomTabNavigationOptions } from '@react-navigation/bottom-tabs';
 import { Tabs } from 'expo-router';
 import React from 'react';
+import { Easing } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import { useNotificationBadges } from '@/components/notification-badges-provider';
 import { FloatingTabBar } from '@/components/ui/floating-tab-bar';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 
+/**
+ * The old tab shrinks up and away while the new one settles into place. No
+ * sideways slide: tabs are peers, so there's no direction to show. Kept short
+ * because it plays on every tab switch.
+ */
+const MELT_TRANSITION: BottomTabNavigationOptions = {
+  transitionSpec: {
+    animation: 'timing',
+    config: { duration: 200, easing: Easing.bezier(0.23, 1, 0.32, 1) },
+  },
+  sceneStyleInterpolator: ({ current }) => ({
+    sceneStyle: {
+      opacity: current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [0, 1, 0] }),
+      transform: [
+        { translateY: current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [-18, 0, -18] }) },
+        { scale: current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [0.95, 1, 0.95] }) },
+      ],
+    },
+  }),
+};
+
 export default function TabLayout() {
   const { feedCount, socialCount } = useNotificationBadges();
+  const reducedMotion = useReducedMotion();
 
   return (
     <Tabs
@@ -14,6 +39,7 @@ export default function TabLayout() {
       screenOptions={{
         headerShown: false,
         sceneStyle: { backgroundColor: 'transparent' },
+        ...(reducedMotion ? {} : MELT_TRANSITION),
       }}>
       <Tabs.Screen
         name="index"

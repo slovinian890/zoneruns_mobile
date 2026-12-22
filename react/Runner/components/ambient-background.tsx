@@ -14,6 +14,7 @@ import {
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { AuroraColors } from '@/constants/theme';
+import { useAppSettings } from '@/hooks/use-app-settings';
 
 const AnimatedImage = Animated.createAnimatedComponent(Image);
 // The actual reference photo — a chromatic light-streak — recoloured for a
@@ -61,6 +62,10 @@ const VARIANT_TARGETS: Record<AmbientVariant, { chartreuse: number; forest: numb
 const DRIFT_DURATION = 18000;
 const DRIFT_EASE = Easing.inOut(Easing.sin);
 
+// Glide back to the resting position when "Moving background" is switched off
+// in Settings. With the system's reduced motion on, withTiming jumps there.
+const SETTLE = { duration: 600, easing: Easing.out(Easing.cubic) };
+
 // The sweep glow's own travel speed — independent of its opacity above, and
 // much quicker than the calm glows' drift so it reads as a deliberate light
 // sweeping through, not just atmosphere. Swaps to SWEEP_DURATION_LOADING
@@ -83,8 +88,8 @@ function useDrift(baseXFrac: number, baseYFrac: number, ampFrac: number, width: 
     const bx = baseXFrac * width;
     const by = baseYFrac * height;
     if (reducedMotion) {
-      x.set(bx);
-      y.set(by);
+      x.set(withTiming(bx, SETTLE));
+      y.set(withTiming(by, SETTLE));
       return;
     }
     x.set(withRepeat(withTiming(bx + ampFrac * width, { duration: DRIFT_DURATION, easing: DRIFT_EASE }), -1, true));
@@ -108,8 +113,8 @@ function useSweep(baseXFrac: number, baseYFrac: number, ampXFrac: number, ampYFr
     const bx = baseXFrac * width;
     const by = baseYFrac * height;
     if (reducedMotion) {
-      x.set(bx);
-      y.set(by);
+      x.set(withTiming(bx, SETTLE));
+      y.set(withTiming(by, SETTLE));
       return;
     }
     const duration = fast ? SWEEP_DURATION_LOADING : SWEEP_DURATION_CALM;
@@ -134,9 +139,9 @@ function useImageMotion(width: number, height: number, reducedMotion: boolean, f
 
   useEffect(() => {
     if (reducedMotion || width === 0 || height === 0) {
-      scale.set(1);
-      tx.set(0);
-      ty.set(0);
+      scale.set(withTiming(1, SETTLE));
+      tx.set(withTiming(0, SETTLE));
+      ty.set(withTiming(0, SETTLE));
       return;
     }
     const duration = fast ? IMAGE_DURATION_LOADING : IMAGE_DURATION_CALM;
@@ -155,7 +160,9 @@ interface AmbientBackgroundProps {
 
 function AmbientBackground({ variant }: AmbientBackgroundProps) {
   const { width, height } = useWindowDimensions();
-  const reducedMotion = useReducedMotion();
+  const { movingBackground } = useAppSettings();
+  const systemReducedMotion = useReducedMotion();
+  const reducedMotion = systemReducedMotion || !movingBackground;
 
   const r1 = width * 0.75;
   const r2 = width * 0.7;

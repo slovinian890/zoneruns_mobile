@@ -22,6 +22,7 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, AttackNotification } from './supabase';
 import { getCurrentUser } from './authService';
 import { formatArea } from './territoryService';
+import { getAppSettings, loadAppSettings } from './appSettings';
 
 const ATTACK_CHANNEL_ID = 'attacks';
 
@@ -69,6 +70,12 @@ async function ensureAndroidChannel(): Promise<void> {
   });
 }
 
+async function getPushToken(): Promise<string> {
+  const projectId = Constants.expoConfig?.extra?.eas?.projectId as string | undefined;
+  const response = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined);
+  return response.data;
+}
+
 /**
  * Request permission, grab an Expo push token, and upsert it. Safe to call
  * on every app start — cheap no-op if already registered, and silently
@@ -79,6 +86,9 @@ export async function registerForAttackPushNotifications(userId: string): Promis
   if (Platform.OS === 'web') return null;
 
   try {
+    await loadAppSettings();
+    if (!getAppSettings().attackAlerts) return null;
+
     await ensureAndroidChannel();
 
     const { status: existingStatus } = await Notifications.getPermissionsAsync();
@@ -89,9 +99,9 @@ export async function registerForAttackPushNotifications(userId: string): Promis
     }
     if (status !== 'granted') return null;
 
-    const projectId = Constants.expoConfig?.extra?.eas?.projectId as string | undefined;
-    const tokenResponse = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined);
-    const token = tokenResponse.data;
+    const token = await getPushToken();
+    // Alerts may have been switched off while the token was being fetched.
+    if (!getAppSettings().attackAlerts) return null;
 
     await supabase
       .from('push_tokens')
@@ -101,6 +111,28 @@ export async function registerForAttackPushNotifications(userId: string): Promis
   } catch (e) {
     console.warn('registerForAttackPushNotifications exception:', e);
     return null;
+  }
+}
+
+/**
+ * Stop pushes to this phone (attack alerts switched off in Settings). Other
+ * phones signed in to the same account keep theirs. Safe to call repeatedly:
+ * it runs on every app start while alerts are off, which also covers having
+ * been offline when the switch was flipped.
+ */
+export async function unregisterAttackPushNotifications(userId: string): Promise<void> {
+  if (Platform.OS === 'web') return;
+
+  try {
+    // Never allowed on this phone, so there is no token to remove.
+    const { status } = await Notifications.getPermissionsAsync();
+    if (status !== 'granted') return;
+
+    const token = await getPushToken();
+    const { error } = await supabase.from('push_tokens').delete().eq('user_id', userId).eq('token', token);
+    if (error) console.warn('Could not remove push token:', error.message);
+  } catch (e) {
+    console.warn('unregisterAttackPushNotifications exception:', e);
   }
 }
 

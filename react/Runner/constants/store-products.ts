@@ -32,6 +32,7 @@ export const PREMIUM_PLANS: PremiumPlan[] = [
 
 /** Shown on the Store screen and the Premium paywall (app/premium-paywall.tsx). */
 export const PREMIUM_PERKS: { icon: string; text: string }[] = [
+  { icon: 'trophy.fill', text: 'Unlimited competitive runs (free: 2 a day)' },
   { icon: 'figure.run', text: 'Unlimited Ghost Runs' },
   { icon: 'flame.fill', text: 'Hot zones heat map' },
   { icon: 'star.fill', text: 'Rainbow, gold and sparkle hex skins' },

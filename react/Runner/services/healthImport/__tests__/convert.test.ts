@@ -172,43 +172,43 @@ describe('toUploadPayload', () => {
 describe('decideDefaultClaimChoice', () => {
   const now = '2026-12-01T12:00:00.000Z';
 
-  it('defaults to Yes when the loop is closed, recent, and not already claimed today', () => {
-    const result = decideDefaultClaimChoice({ gapMeters: 10, startedAtUtc: '2026-12-01T10:00:00.000Z', nowUtc: now, alreadyClaimedToday: false });
+  it('defaults to Yes when the loop is closed, recent, and the daily limit is not reached', () => {
+    const result = decideDefaultClaimChoice({ gapMeters: 10, startedAtUtc: '2026-12-01T10:00:00.000Z', nowUtc: now, dailyLimitReached: false });
     expect(result).toEqual({ defaultChoice: true });
   });
 
   it('is exactly at the loop-close threshold (gap == threshold): still counts as closed', () => {
-    const result = decideDefaultClaimChoice({ gapMeters: 40, startedAtUtc: '2026-12-01T10:00:00.000Z', nowUtc: now, alreadyClaimedToday: false });
+    const result = decideDefaultClaimChoice({ gapMeters: 40, startedAtUtc: '2026-12-01T10:00:00.000Z', nowUtc: now, dailyLimitReached: false });
     expect(result.defaultChoice).toBe(true);
   });
 
   it('defaults to No with a gap reason when the loop is not closed', () => {
-    const result = decideDefaultClaimChoice({ gapMeters: 120, startedAtUtc: '2026-12-01T10:00:00.000Z', nowUtc: now, alreadyClaimedToday: false });
+    const result = decideDefaultClaimChoice({ gapMeters: 120, startedAtUtc: '2026-12-01T10:00:00.000Z', nowUtc: now, dailyLimitReached: false });
     expect(result.defaultChoice).toBe(false);
     expect(result.disabledReason).toBe('Loop not closed, gap 120 m');
   });
 
   it('defaults to No when the gap could not be computed at all', () => {
-    const result = decideDefaultClaimChoice({ gapMeters: null, startedAtUtc: '2026-12-01T10:00:00.000Z', nowUtc: now, alreadyClaimedToday: false });
+    const result = decideDefaultClaimChoice({ gapMeters: null, startedAtUtc: '2026-12-01T10:00:00.000Z', nowUtc: now, dailyLimitReached: false });
     expect(result.defaultChoice).toBe(false);
     expect(result.disabledReason).toBe('Loop not closed, gap unknown');
   });
 
   it('defaults to No when older than the max age, even with a closed loop', () => {
-    const result = decideDefaultClaimChoice({ gapMeters: 5, startedAtUtc: '2026-11-01T10:00:00.000Z', nowUtc: now, alreadyClaimedToday: false });
+    const result = decideDefaultClaimChoice({ gapMeters: 5, startedAtUtc: '2026-11-01T10:00:00.000Z', nowUtc: now, dailyLimitReached: false });
     expect(result.defaultChoice).toBe(false);
     expect(result.disabledReason).toBe('Older than 7 days');
   });
 
-  it('defaults to No when territory was already claimed today, even with a closed loop', () => {
-    const result = decideDefaultClaimChoice({ gapMeters: 5, startedAtUtc: '2026-12-01T10:00:00.000Z', nowUtc: now, alreadyClaimedToday: true });
+  it('defaults to No when the daily limit is reached, even with a closed loop', () => {
+    const result = decideDefaultClaimChoice({ gapMeters: 5, startedAtUtc: '2026-12-01T10:00:00.000Z', nowUtc: now, dailyLimitReached: true });
     expect(result.defaultChoice).toBe(false);
-    expect(result.disabledReason).toBe('Already claimed territory today');
+    expect(result.disabledReason).toBe('No competitive runs left that day');
   });
 
-  it('checks already-claimed before the age/gap reasons (most specific/actionable reason wins)', () => {
-    // old AND already claimed -- already-claimed is checked first
-    const result = decideDefaultClaimChoice({ gapMeters: null, startedAtUtc: '2026-01-01T10:00:00.000Z', nowUtc: now, alreadyClaimedToday: true });
-    expect(result.disabledReason).toBe('Already claimed territory today');
+  it('checks the daily limit before the age/gap reasons (most specific/actionable reason wins)', () => {
+    // old AND over the limit -- the limit is checked first
+    const result = decideDefaultClaimChoice({ gapMeters: null, startedAtUtc: '2026-01-01T10:00:00.000Z', nowUtc: now, dailyLimitReached: true });
+    expect(result.disabledReason).toBe('No competitive runs left that day');
   });
 });

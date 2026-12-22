@@ -125,6 +125,8 @@ export interface Run {
   claim_skipped_reason?: string | null;
   /** Set when this run's time window overlapped an existing run by >50% (e.g. watch + phone recording the same run) — points at the run that actually claimed. */
   duplicate_of?: string | null;
+  /** One row when this run was competitive (it captured territory), empty otherwise. Only getRun and getUserRuns fetch it. */
+  territory_claims?: { id: string }[];
 }
 
 export interface UserStats {
@@ -290,6 +292,13 @@ export interface TerritoryFeature {
   geojson: TerritoryGeoJSON;
 }
 
+/** How many enemy tiles a run knocked down from one level to the next one below it. */
+export interface TileLevelDrop {
+  from: number;
+  to: number;
+  tiles: number;
+}
+
 /** Result of the claim_territory_from_run RPC */
 export interface ClaimTerritoryResult {
   success: boolean;
@@ -298,7 +307,7 @@ export interface ClaimTerritoryResult {
    * back here — as of migrations/026_path_claim_mode.sql, any of those just
    * means the claim falls back to `claim_mode: 'path'` instead of failing.
    */
-  reason?: 'already_claimed' | 'run_not_found' | 'not_owner' | 'too_few_points' | 'daily_limit_reached' | 'too_old';
+  reason?: 'already_claimed' | 'run_not_found' | 'not_owner' | 'too_few_points' | 'daily_limit_reached' | 'too_old' | 'duplicate' | 'speed';
   gap_m?: number;
   area_m2?: number;
   /**
@@ -321,6 +330,8 @@ export interface ClaimTerritoryResult {
   leveled_up_hex_count?: number;
   /** Enemy hexes hit hard enough to knock down a defense level, but not enough to finish — see migration 012 (loop) and 031 (path). */
   weakened_count?: number;
+  /** The levels behind weakened_count. Added by the app (makeRunCompetitive), not returned by the RPC; missing if it couldn't be read. */
+  weakened_levels?: TileLevelDrop[];
   /** Enemy hexes that were already at level 1 and just got finished — they go neutral, not to you. See migration 016 (loop) and 031 (path). */
   neutralized_count?: number;
   /** Coins paid out this run from bounties on hexes just neutralized above. */

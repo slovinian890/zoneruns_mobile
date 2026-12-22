@@ -1,0 +1,228 @@
+import { useCallback, useState } from 'react';
+import { Alert, Linking, ScrollView, StyleSheet } from 'react-native';
+import Constants from 'expo-constants';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { useAmbientVariant } from '@/components/ambient-background';
+import { useStore } from '@/components/store-provider';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { SegmentedControl } from '@/components/ui/segmented-control';
+import { SettingsRow, SettingsSection, SettingsSwitchRow } from '@/components/ui/settings-list';
+import { PRIVACY_URL, SUPPORT_URL, TERMS_URL } from '@/constants/store-products';
+import { Spacing } from '@/constants/theme';
+import { useAppSettings } from '@/hooks/use-app-settings';
+import { COUNTDOWN_OPTIONS, updateAppSettings, type AppSettings } from '@/services/appSettings';
+import { deleteAccount, getCurrentUser, signOut } from '@/services/authService';
+import * as Haptics from '@/services/haptics';
+import { getCachedIsPremium, getCurrentProfile } from '@/services/profileService';
+
+const COUNTDOWN_SEGMENTS = COUNTDOWN_OPTIONS.map((seconds) => ({
+  key: String(seconds),
+  label: seconds === 0 ? 'Off' : `${seconds}s`,
+}));
+
+export default function SettingsScreen() {
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const store = useStore();
+  const settings = useAppSettings();
+  const [isPremium, setIsPremium] = useState(false);
+  const [email, setEmail] = useState<string | null>(null);
+  useAmbientVariant('default');
+
+  useFocusEffect(
+    useCallback(() => {
+      getCurrentUser().then((user) => setEmail(user?.email ?? null));
+      getCachedIsPremium().then((cached) => {
+        if (cached !== null) setIsPremium(cached);
+      });
+      getCurrentProfile().then(({ profile }) => {
+        if (profile) setIsPremium(profile.is_premium);
+      });
+    }, [])
+  );
+
+  // The tick comes after the change, so switching vibration on can be felt
+  // and switching it off stays silent.
+  const change = async (update: Partial<AppSettings>) => {
+    await updateAppSettings(update);
+    Haptics.selectionAsync();
+  };
+
+  const changeCountdown = (key: string) => {
+    const countdownSeconds = COUNTDOWN_OPTIONS.find((seconds) => String(seconds) === key);
+    if (countdownSeconds !== undefined) updateAppSettings({ countdownSeconds });
+  };
+
+  // Signing out swaps the tabs for the sign-in screen. Settings sits on top of
+  // them, so it has to close first or the old account's tabs stay underneath.
+  const closeSettings = () => {
+    if (router.canDismiss()) router.dismissAll();
+  };
+
+  const confirmSignOut = () => {
+    Alert.alert('Sign out', 'Are you sure you want to sign out?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign out',
+        style: 'destructive',
+        onPress: async () => {
+          closeSettings();
+          await signOut();
+          router.replace('/signin');
+        },
+      },
+    ]);
+  };
+
+  // Apple Guideline 5.1.1(v): account deletion must be reachable in-app, not
+  // just "contact support". delete_my_account() drops the auth.users row and
+  // every table FK'd to it cascades from there — this is permanent.
+  const confirmDeleteAccount = () => {
+    Alert.alert(
+      'Delete account',
+      'This permanently deletes your account, runs, territory, posts, messages, coins and heroes. This cannot be undone.\n\nAn active Premium subscription is not cancelled automatically. Cancel it in Settings → Apple ID → Subscriptions.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete account',
+          style: 'destructive',
+          onPress: async () => {
+            closeSettings();
+            const result = await deleteAccount();
+            if (!result.success) {
+              Alert.alert('Error', result.error || 'Could not delete your account. Please try again.');
+              return;
+            }
+            router.replace('/signin');
+          },
+        },
+      ]
+    );
+  };
+
+  return (
+    <ThemedView style={styles.container}>
+      <ScreenHeader title="Settings" onBack={() => router.back()} />
+
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.xl }]}
+        showsVerticalScrollIndicator={false}>
+        <SettingsSection title="Running">
+          <SettingsRow icon="stopwatch" title="Start countdown" subtitle="Time to put your phone away">
+            <SegmentedControl
+              segments={COUNTDOWN_SEGMENTS}
+              value={String(settings.countdownSeconds)}
+              onChange={changeCountdown}
+            />
+          </SettingsRow>
+          <SettingsSwitchRow
+            icon="sun.max.fill"
+            title="Keep screen on"
+            subtitle="Off saves battery during runs"
+            value={settings.keepScreenOn}
+            onChange={(keepScreenOn) => change({ keepScreenOn })}
+          />
+        </SettingsSection>
+
+        <SettingsSection title="Alerts and privacy">
+          <SettingsSwitchRow
+            icon="bell.fill"
+            title="Attack alerts"
+            subtitle="When your territory is taken"
+            value={settings.attackAlerts}
+            onChange={(attackAlerts) => change({ attackAlerts })}
+          />
+          <SettingsSwitchRow
+            icon="dot.radiowaves.left.and.right"
+            title="Show when I’m running"
+            subtitle="Live badge and Spotify song, from your next run"
+            value={settings.shareLiveRun}
+            onChange={(shareLiveRun) => change({ shareLiveRun })}
+          />
+          <SettingsRow icon="hand.raised.fill" title="Blocked runners" onPress={() => router.push('/blocked-users')} />
+          <SettingsRow
+            icon="gearshape.fill"
+            title="Phone permissions"
+            subtitle="Location, notifications, camera"
+            onPress={() => Linking.openSettings()}
+          />
+        </SettingsSection>
+
+        <SettingsSection title="Look and feel">
+          <SettingsSwitchRow
+            icon="iphone.radiowaves.left.and.right"
+            title="Vibration"
+            subtitle="Taps, new hexes and countdowns"
+            value={settings.haptics}
+            onChange={(haptics) => change({ haptics })}
+          />
+          <SettingsSwitchRow
+            icon="sparkles"
+            title="Moving background"
+            subtitle="Turn off to save battery"
+            value={settings.movingBackground}
+            onChange={(movingBackground) => change({ movingBackground })}
+          />
+        </SettingsSection>
+
+        <SettingsSection title="Premium">
+          {isPremium ? (
+            <SettingsRow icon="crown.fill" title="Manage subscription" onPress={store.manageSubscription} />
+          ) : (
+            <SettingsRow
+              icon="crown.fill"
+              title="Get Premium"
+              subtitle="Hex skins, hot zones, Ghost Runs"
+              onPress={() => router.push('/premium-paywall')}
+            />
+          )}
+          {store.isAvailable && (
+            <SettingsRow
+              icon="arrow.clockwise"
+              title={store.isRestoring ? 'Restoring…' : 'Restore purchases'}
+              onPress={store.restore}
+              disabled={store.isRestoring}
+            />
+          )}
+        </SettingsSection>
+
+        <SettingsSection title="Help">
+          <SettingsRow icon="questionmark.circle.fill" title="Help and support" onPress={() => Linking.openURL(SUPPORT_URL)} />
+          <SettingsRow icon="doc.text.fill" title="Terms of Use" onPress={() => Linking.openURL(TERMS_URL)} />
+          <SettingsRow icon="lock.fill" title="Privacy Policy" onPress={() => Linking.openURL(PRIVACY_URL)} />
+        </SettingsSection>
+
+        <SettingsSection title="Account">
+          <SettingsRow
+            icon="arrow.right.square.fill"
+            title="Sign out"
+            subtitle={email ? `Signed in as ${email}` : undefined}
+            onPress={confirmSignOut}
+          />
+          <SettingsRow icon="trash.fill" title="Delete account" danger onPress={confirmDeleteAccount} />
+        </SettingsSection>
+
+        <ThemedText type="caption" variant="secondary" style={styles.version}>
+          ZoneRuns {Constants.expoConfig?.version}
+        </ThemedText>
+      </ScrollView>
+    </ThemedView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: 'transparent',
+  },
+  content: {
+    padding: Spacing.md,
+  },
+  version: {
+    textAlign: 'center',
+  },
+});

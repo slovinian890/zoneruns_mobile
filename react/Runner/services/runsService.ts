@@ -58,6 +58,10 @@ export const calculatePace = (distanceKm: number, durationSeconds: number): stri
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 };
 
+/** A date as YYYY-MM-DD in the phone's own time zone. toISOString() would give the UTC day, which is still yesterday just after midnight in Europe. */
+export const localDateYmd = (date: Date): string =>
+  `${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, '0')}-${date.getDate().toString().padStart(2, '0')}`;
+
 // ============================================
 // RUN CRUD OPERATIONS
 // ============================================
@@ -118,7 +122,7 @@ export const getRun = async (runId: string): Promise<{ success: boolean; run?: R
   try {
     const { data, error } = await supabase
       .from('runs')
-      .select('*')
+      .select('*, territory_claims(id)')
       .eq('id', runId)
       .single();
 
@@ -158,7 +162,7 @@ export const getUserRuns = async (
     // Get paginated data
     const { data, error } = await supabase
       .from('runs')
-      .select('*')
+      .select('*, territory_claims(id)')
       .eq('user_id', user.id)
       .order('run_date', { ascending: false })
       .order('created_at', { ascending: false })

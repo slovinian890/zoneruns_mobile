@@ -10,7 +10,7 @@ import {
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import * as Location from 'expo-location';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '@/services/haptics';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
@@ -25,10 +25,11 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import { StatBlock } from '@/components/ui/stat-block';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import RunningMap from '@/components/running-map';
+import RunCountdown from '@/components/run-countdown';
 import HexBattleMap from '@/components/hex-battle-map';
 import HexActionModal from '@/components/hex-action-modal';
 import BountyAmountModal from '@/components/bounty-amount-modal';
-import { createRun, secondsToInterval, calculatePace } from '@/services/runsService';
+import { createRun, secondsToInterval, calculatePace, localDateYmd } from '@/services/runsService';
 import { updateUserStatsAfterRun, checkAndAwardAchievements, getCurrentUserStats, getCachedCoins } from '@/services/statsService';
 import { getCurrentUser } from '@/services/authService';
 import { Run, RouteData, HexCell, HexHeatCell, ClaimTerritoryResult, MyActiveGroup } from '@/services/supabase';
@@ -41,21 +42,20 @@ import { isSpotifyConnected, getCurrentlyPlayingTrack, SpotifyTrack } from '@/se
 import {
   getHexesInBounds,
   getHexHeatInBounds,
-  claimTerritoryFromRun,
   getMyTerritoryStats,
   isLoopReady,
-  territoryResultMessage,
   fortifyHex,
   placeBounty,
   cancelMyBounty,
   hexCellKey,
   latLngToHexCell,
   isHexAlly,
+  distanceMeters,
   MAX_HEX_LEVEL,
   HexCellId,
 } from '@/services/territoryService';
-import { getPlaceLabel, notifyAttackVictims } from '@/services/notificationsService';
 import { coinsForDistance } from '@/services/coinsService';
+import { getAppSettings } from '@/services/appSettings';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import {
   startBackgroundLocationTracking,
@@ -64,6 +64,8 @@ import {
   getCachedLocation,
   cacheLocation,
 } from '@/services/locationTask';
+import { watchLiveLocation } from '@/services/liveLocation';
+import { startTrack, resumeTrack, trackFix, shouldDisplayFix, TrackState } from '@/services/gpsTracking';
 import {
   showLiveRunNotification,
   dismissLiveRunNotification,
@@ -74,23 +76,13 @@ import {
 } from '@/services/liveRunNotificationService';
 import { useFocusEffect, useRouter } from 'expo-router';
 
-// GPS fixes worse than this (meters) are dropped instead of being drawn into
-// the trail or counted toward distance / loop closure — a bad single fix
-// otherwise shows up as a spike in the route and can throw off both.
-const NAJSLABSA_SPREJEMLJIVA_NATANCNOST_M = 30;
+// Ignore position changes smaller than this (meters) on the map, so a phone
+// lying still doesn't re-render the whole screen every second.
+const MIN_PREMIK_PRIKAZA_M = 1;
 
-// A segment at least this long (km) is a real GPS jump, not a step — reject
-// it instead of teleporting distance/hex-crossing across town.
-const MAX_SKOK_KM = 0.1;
-
-// Below this (km), a segment is ordinary GPS jitter around a stationary
-// point, not real movement — standing still was adding every tiny jitter
-// segment to the running total, so distance (and pace, which is just
-// duration ÷ distance) crept upward the whole time someone stood in place.
-// The floor scales with the fix's own reported accuracy (worse fix ⇒ needs
-// more movement to count as real) with a 5m minimum, since two independent
-// fixes can easily disagree by close to their accuracy radius even at rest.
-const MIN_GIBANJE_FLOOR_M = 5;
+// The first fix of a session can be one the OS remembered from a while ago.
+// Older than this it still paints the map, but can't unlock Start run.
+const NAJVECJA_STAROST_PRVE_LOKACIJE_MS = 15_000;
 
 // Last-known hex grid for the Compete screen — painted immediately on entry
 // (stale by however long since the last visit) while the real fetch below
@@ -99,26 +91,6 @@ const MIN_GIBANJE_FLOOR_M = 5;
 // reads as "my/others' tiles take forever to show up" even though the data
 // itself was already loaded a minute ago.
 const HEX_CELLS_CACHE_KEY = 'compete_hex_cells';
-
-// ── Haversine formula for calculating distance (km) between two GPS points ──
-// Uses Earth's radius (6371 km) and trigonometric functions for an accurate
-// distance calculation across the sphere's surface
-const izracunajRazdaljo = (
-  sir1: number,
-  dol1: number,
-  sir2: number,
-  dol2: number,
-): number => {
-  const R = 6371;
-  const dSir = ((sir2 - sir1) * Math.PI) / 180;
-  const dDol = ((dol2 - dol1) * Math.PI) / 180;
-  const a =
-    Math.sin(dSir / 2) ** 2 +
-    Math.cos((sir1 * Math.PI) / 180) *
-      Math.cos((sir2 * Math.PI) / 180) *
-      Math.sin(dDol / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-};
 
 function sporociloZaNapakoPolja(reason?: string): string {
   switch (reason) {
@@ -174,6 +146,8 @@ export default function HomeScreen() {
   const [pot, setPot] = useState<{ latitude: number; longitude: number }[]>([]);
   const [shranjevanje, setShranjevanje] = useState(false);
   const [pavzirano, setPavzirano] = useState(false);
+  // Seconds to count down before recording starts (Settings); 0 = no countdown showing.
+  const [odstevanje, setOdstevanje] = useState(0);
   // Count of unique hex cells the GPS trail has already crossed this run —
   // just a live "feel" during the run, not the actual capture (that happens
   // only in ustaviTek via claim_territory_from_run on a closed loop).
@@ -188,10 +162,14 @@ export default function HomeScreen() {
   const [duhTekZeUporabljenDanes, setDuhTekZeUporabljenDanes] = useState(false);
 
   // ── Refs ──
-  const narocninaLokacije = useRef<Location.LocationSubscription | null>(null);
+  // Newest GPS fix, updated on every fix (unlike `lokacija`, which skips tiny
+  // changes), so a run always starts from where the runner is right now.
+  const zadnjiFixRef = useRef<Location.LocationObject | null>(null);
+  const zadnjiPrikazRef = useRef<number | null>(null);
+  // Set while a run is recording; gets every fix that sprejmiFix lets through.
+  const obdelajFixTekaRef = useRef<((lok: Location.LocationObject) => void) | null>(null);
   const casovnikRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const zadnjaLokacijaRef = useRef<{ latitude: number; longitude: number } | null>(null);
-  const mirovanjeNarocnina = useRef<Location.LocationSubscription | null>(null);
+  const sledRef = useRef<TrackState>(startTrack(null));
   const narocninaTekZaPrijatelje = useRef<ReturnType<typeof startTrackingRunning> | null>(null);
   const spotifyIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const zadnjaSkladbaRef = useRef<SpotifyTrack | null>(null);
@@ -305,10 +283,31 @@ export default function HomeScreen() {
     transform: [{ scale: dihalniPulz.value }],
   }));
 
-  // ── Continuous location tracking while idle ──
-  // Requests permissions, checks services, and starts watching GPS position
+  // ── Every GPS fix enters here ──
+  // The foreground watch and the background task both report during a run, so
+  // the same fix usually arrives twice — only ever move forward in time.
+  const sprejmiFix = useCallback((lok: Location.LocationObject) => {
+    if (zadnjiFixRef.current && lok.timestamp <= zadnjiFixRef.current.timestamp) return;
+    zadnjiFixRef.current = lok;
+
+    if (shouldDisplayFix(lok, zadnjiPrikazRef.current)) {
+      zadnjiPrikazRef.current = lok.timestamp;
+      setLokacija((prej) =>
+        prej && distanceMeters(prej.coords, lok.coords) < MIN_PREMIK_PRIKAZA_M ? prej : lok,
+      );
+      cacheLocation(lok.coords.latitude, lok.coords.longitude);
+    }
+
+    obdelajFixTekaRef.current?.(lok);
+  }, []);
+
+  // ── Live location while the app is open ──
+  // Requests permissions, checks services, and keeps one GPS watch running for
+  // as long as this screen exists — also during a run, so the dot stays live
+  // without a gap when a run starts or stops.
   useEffect(() => {
     let preklicano = false;
+    let spremljanje: ReturnType<typeof watchLiveLocation> | null = null;
 
     // Paint the map with wherever we were last time, instantly — a real
     // BestForNavigation fix can take 10+ seconds outdoors on a cold start,
@@ -348,27 +347,18 @@ export default function HomeScreen() {
           return;
         }
 
-        const trenutna = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.BestForNavigation,
-        });
-        if (!preklicano) {
-          setLokacija(trenutna);
-          setNalaganje(false);
-          setLokacijaSveza(true);
-          cacheLocation(trenutna.coords.latitude, trenutna.coords.longitude);
-        }
+        if (preklicano) return;
 
-        const narocnina = await Location.watchPositionAsync(
-          { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 3000, distanceInterval: 2 },
-          (lok) => {
-            if (preklicano) return;
-            setLokacija(lok);
-            setLokacijaSveza(true);
-            cacheLocation(lok.coords.latitude, lok.coords.longitude);
-          },
-        );
-        if (!preklicano) mirovanjeNarocnina.current = narocnina;
-        else narocnina.remove();
+        // Straight to the watch: waiting for getCurrentPositionAsync first left
+        // the map frozen until it returned, and for good if it failed.
+        let prvi = true;
+        spremljanje = watchLiveLocation((lok) => {
+          const zastarel = prvi && Date.now() - lok.timestamp > NAJVECJA_STAROST_PRVE_LOKACIJE_MS;
+          prvi = false;
+          sprejmiFix(lok);
+          setNalaganje(false);
+          if (!zastarel) setLokacijaSveza(true);
+        });
       } catch {
         if (!preklicano) {
           setSporocilNapake('Error getting your location — check that GPS is turned on');
@@ -379,8 +369,7 @@ export default function HomeScreen() {
 
     return () => {
       preklicano = true;
-      mirovanjeNarocnina.current?.remove();
-      mirovanjeNarocnina.current = null;
+      spremljanje?.remove();
       // Safety net — normally stopped in ustaviTek, but this covers the
       // screen unmounting while a run is still active.
       if (narocninaTekZaPrijatelje.current) {
@@ -392,15 +381,13 @@ export default function HomeScreen() {
         spotifyIntervalRef.current = null;
       }
     };
-  }, []);
+  }, [sprejmiFix]);
 
-  // ── Timer + live GPS tracking during a run ──
-  // When the run starts, stops idle tracking and starts location tracking
-  // via the background task (services/locationTask), which keeps sending
-  // points even when the screen is locked or the app is backgrounded — the
-  // phone usually isn't unlocked in hand the whole run. If background
-  // tracking fails to start for any reason (e.g. permission denied), it
-  // falls back to regular foreground tracking so the run still works.
+  // ── Timer + GPS recording during a run ──
+  // While the app is open, fixes come from the live watch above. The background
+  // task (services/locationTask) is added on top so points keep coming with the
+  // screen locked — the phone usually isn't unlocked in hand the whole run. If
+  // it fails to start (e.g. permission denied), the live watch still records.
   useEffect(() => {
     if (!(nacin === 'running' && zacetniCas)) return;
 
@@ -429,9 +416,6 @@ export default function HomeScreen() {
     const stopActionNarocnina = addStopRunActionListener(() => ustaviTekRef.current());
     const pauseActionNarocnina = addPauseRunActionListener(() => prekiniTekRef.current());
     const resumeActionNarocnina = addResumeRunActionListener(() => nadaljujTekRef.current());
-
-    mirovanjeNarocnina.current?.remove();
-    mirovanjeNarocnina.current = null;
 
     // A new hex cell was just crossed for the first time this run — update
     // the count and immediately (don't wait for the next 1s tick) flash the
@@ -465,83 +449,43 @@ export default function HomeScreen() {
       );
     };
 
-    const obdelajNovoLokacijo = (novaLok: Location.LocationObject) => {
+    // What counts as movement is decided in services/gpsTracking.
+    obdelajFixTekaRef.current = (novaLok) => {
       if (!aktiven || pavziranoRef.current) return;
-      const { latitude, longitude, accuracy } = novaLok.coords;
-      if (accuracy != null && accuracy > NAJSLABSA_SPREJEMLJIVA_NATANCNOST_M) return;
+      const { state, point, addedMeters } = trackFix(sledRef.current, novaLok);
+      sledRef.current = state;
 
-      setLokacija(novaLok);
-
-      // Trusted point: the run's first point, or a segment that's both past
-      // the jitter floor and short enough that it isn't a GPS jump — same
-      // criterion used for counting distance below, so neither standing
-      // still nor one wild jump "crosses" a hex that wasn't really visited.
-      let zanesljivaTocka = !zadnjaLokacijaRef.current;
-
-      if (zadnjaLokacijaRef.current) {
-        const odsek = izracunajRazdaljo(
-          zadnjaLokacijaRef.current.latitude,
-          zadnjaLokacijaRef.current.longitude,
-          latitude,
-          longitude,
-        );
-        const gibanjeFloorKm = Math.max(MIN_GIBANJE_FLOOR_M, accuracy ?? MIN_GIBANJE_FLOOR_M) / 1000;
-        if (odsek >= gibanjeFloorKm && odsek < MAX_SKOK_KM) {
-          setRazdalja((prej) => prej + odsek);
-          razdaljaRef.current += odsek;
-          zanesljivaTocka = true;
-          // Only advance the anchor on confirmed movement — a jitter tick
-          // that failed the floor above keeps comparing the *next* fix
-          // against this same last-real position, so slow real movement
-          // still accumulates across ticks instead of being dropped one
-          // sub-floor sliver at a time.
-          zadnjaLokacijaRef.current = { latitude, longitude };
-        }
-      } else {
-        zadnjaLokacijaRef.current = { latitude, longitude };
+      if (addedMeters > 0) {
+        razdaljaRef.current += addedMeters / 1000;
+        setRazdalja(razdaljaRef.current);
       }
-
-      if (zanesljivaTocka) oznaciPoljeKotPrecrtano(latitude, longitude);
-
-      setPot((prej) => [...prej, { latitude, longitude }]);
+      if (point) {
+        setPot((prej) => [...prej, point]);
+        oznaciPoljeKotPrecrtano(point.latitude, point.longitude);
+      }
     };
 
-    setBackgroundLocationListener((lokacije) => lokacije.forEach(obdelajNovoLokacijo));
-    startBackgroundLocationTracking().then((uspeh) => {
-      if (!uspeh && aktiven) {
-        // Failed to start (e.g. permission denied) – continue in the foreground at least.
-        Location.watchPositionAsync(
-          { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 1500, distanceInterval: 2 },
-          obdelajNovoLokacijo,
-        ).then((nar) => { if (aktiven) narocninaLokacije.current = nar; else nar.remove(); });
-      }
-    });
+    setBackgroundLocationListener((lokacije) => lokacije.forEach(sprejmiFix));
+    startBackgroundLocationTracking();
 
-    activateKeepAwakeAsync('zoneruns-tek');
+    const ohraniZaslon = getAppSettings().keepScreenOn;
+    if (ohraniZaslon) activateKeepAwakeAsync('zoneruns-tek');
 
     return () => {
       aktiven = false;
       casovnikRef.current && clearInterval(casovnikRef.current);
       casovnikRef.current = null;
 
+      obdelajFixTekaRef.current = null;
       setBackgroundLocationListener(null);
       stopBackgroundLocationTracking();
-      narocninaLokacije.current?.remove();
-      narocninaLokacije.current = null;
-      deactivateKeepAwake('zoneruns-tek');
+      if (ohraniZaslon) deactivateKeepAwake('zoneruns-tek');
       stopActionNarocnina.remove();
       pauseActionNarocnina.remove();
       resumeActionNarocnina.remove();
       dismissLiveRunNotification();
-
-      if (!mirovanjeNarocnina.current) {
-        Location.watchPositionAsync(
-          { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 3000, distanceInterval: 2 },
-          (lok) => setLokacija(lok),
-        ).then((nar) => { mirovanjeNarocnina.current = nar; });
-      }
     };
-  }, [nacin, zacetniCas]);
+  }, [nacin, zacetniCas, sprejmiFix]);
 
   // ── Start run ──
   const zacniTek = useCallback(() => {
@@ -554,13 +498,13 @@ export default function HomeScreen() {
     precrtanaPoljaRef.current = new Set();
     steviloPrecrtanihPoljRef.current = 0;
     setSteviloPrecrtanihPolj(0);
-    if (lokacija) {
-      const { latitude, longitude } = lokacija.coords;
-      zadnjaLokacijaRef.current = { latitude, longitude };
+    sledRef.current = startTrack(zadnjiFixRef.current);
+    if (sledRef.current.anchor) {
+      const { latitude, longitude } = sledRef.current.anchor;
       setPot([{ latitude, longitude }]);
     }
     setNacin('running');
-    if (uporabnikId) {
+    if (uporabnikId && getAppSettings().shareLiveRun) {
       const kanal = startTrackingRunning(uporabnikId);
       narocninaTekZaPrijatelje.current = kanal;
 
@@ -582,33 +526,13 @@ export default function HomeScreen() {
         spotifyIntervalRef.current = setInterval(preveriSkladbo, 20_000);
       });
     }
-  }, [lokacija, uporabnikId]);
+  }, [uporabnikId]);
 
-  // ── Show territory-claim result after a run ──
-  // zahtevanGhost is whether the player had Ghost Run toggled on for this
-  // run (passed in rather than closed over, since Ghost Run only actually
-  // applied if rezultat.ghost_active also came back true — see
-  // migrations/019_ghost_run_daily_limit.sql).
-  //
-  // onDone fires once any Alert here has been dismissed (or immediately, if
-  // no Alert was shown) — callers use it to open the Post-Run modal. Opening
-  // that Modal in parallel with one of these Alerts instead of after it lets
-  // iOS silently drop the Modal's presentation ("already presenting"), since
-  // both are competing native presentations with no gap between them — which
-  // is why the post-run popup wasn't showing up after a successful claim,
-  // the single most common case.
-  // Message-building itself lives in services/territoryService.ts's
-  // territoryResultMessage (shared with the Apple Health review popup's
-  // post-upload result — see components/post-run-modal.tsx) — this just
-  // supplies the Alert chrome, unchanged from before the extraction.
-  const prikaziRezultatOzemlja = useCallback((rezultat: ClaimTerritoryResult, zahtevanGhost: boolean, onDone?: () => void) => {
-    const sporocilo = territoryResultMessage(rezultat, zahtevanGhost);
-    if (sporocilo) {
-      Alert.alert(sporocilo.title, sporocilo.message, [{ text: 'OK', onPress: onDone }]);
-    } else {
-      onDone?.();
-    }
-  }, []);
+  const pritisniStart = () => {
+    const { countdownSeconds } = getAppSettings();
+    if (countdownSeconds > 0) setOdstevanje(countdownSeconds);
+    else zacniTek();
+  };
 
   // ── Stop run & save ──
   // Checks minimum duration, calculates pace and calories,
@@ -628,7 +552,7 @@ export default function HomeScreen() {
     if (trajanje < 5) {
       Alert.alert('Run too short', 'Run for at least a few seconds to save it.');
       setRazdalja(0); setTrajanje(0); setPot([]); setZacetniCas(null);
-      zadnjaLokacijaRef.current = null;
+      sledRef.current = startTrack(null);
       pavziranoRef.current = false;
       pavzaZacetekRef.current = null;
       setPavzirano(false);
@@ -661,10 +585,6 @@ export default function HomeScreen() {
         trailColor: barvaSled,
       };
 
-      // Runs in parallel with saving the run below — no API key (uses the
-      // device's already-granted location), so it can silently fail with no consequences.
-      const krajZasegaPromise = getPlaceLabel(podatkiPoti.startLocation ?? null);
-
       const zdaj = new Date();
       const casTekaOblikovan = `${zdaj.getHours().toString().padStart(2, '0')}:${zdaj.getMinutes().toString().padStart(2, '0')}:${zdaj.getSeconds().toString().padStart(2, '0')}`;
       // zacetniCas is the run's true start instant (set once in setZacetniCas(Date.now()),
@@ -677,7 +597,7 @@ export default function HomeScreen() {
 
       const rezultat = await createRun({
         title: `Run – ${zdaj.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`,
-        run_date: zdaj.toISOString().split('T')[0],
+        run_date: localDateYmd(zdaj),
         run_time: casTekaOblikovan,
         distance_km: Math.round(razdalja * 100) / 100,
         duration: trajanjeInterval,
@@ -691,41 +611,39 @@ export default function HomeScreen() {
       if (rezultat.success) {
         if (rezultat.run) {
           const koncniTek = rezultat.run;
-          const rezultatStatistike = await updateUserStatsAfterRun(koncniTek);
-          if (rezultatStatistike.success && rezultatStatistike.stats) {
-            const noveDosezki = await checkAndAwardAchievements(koncniTek, rezultatStatistike.stats);
-            if (noveDosezki.length > 0) {
-              Alert.alert('Achievement unlocked! 🏆', noveDosezki.map((d) => d.title).join(', '));
-            }
-          }
-
-          // Try to claim territory if the route is a closed loop
-          const rezultatOzemlja = await claimTerritoryFromRun(koncniTek.id, await krajZasegaPromise);
-          if (rezultatOzemlja.ghost_active) setDuhTekZeUporabljenDanes(true);
-
-          // If we stole territory from someone, send a push "under attack"
-          // notification to the victims (best-effort – the attack_notifications
-          // row already exists in the DB regardless of whether this call succeeds).
-          if (rezultatOzemlja.success && (rezultatOzemlja.stolen?.length ?? 0) > 0) {
-            void notifyAttackVictims(koncniTek.id);
-          }
-
-          // Opens the Post-Run modal once the territory-result Alert (if any)
-          // has been dismissed — see prikaziRezultatOzemlja above.
-          prikaziRezultatOzemlja(rezultatOzemlja, duhTek, () => {
-            setZadnjiRezultatOzemlja(rezultatOzemlja);
+          // Territory is captured from the popup, by its Competitive switch.
+          const odpriModalObjave = () => {
+            // The previous popup may have been closed before its result arrived.
+            setZadnjiRezultatOzemlja(null);
             setZasluzeniKovanci(coinsForDistance(koncniTek.distance_km));
             setShranjenTek(koncniTek);
             setPrikaziModalObjave(true);
-          });
+          };
+
+          const rezultatStatistike = await updateUserStatsAfterRun(koncniTek);
+          const noveDosezki =
+            rezultatStatistike.success && rezultatStatistike.stats
+              ? await checkAndAwardAchievements(koncniTek, rezultatStatistike.stats)
+              : [];
+          if (noveDosezki.length > 0) {
+            // iOS can't open the popup while an alert is on screen, so it waits for OK.
+            Alert.alert('Achievement unlocked! 🏆', noveDosezki.map((d) => d.title).join(', '), [
+              { text: 'OK', onPress: odpriModalObjave },
+            ]);
+          } else {
+            odpriModalObjave();
+          }
         }
 
         if (rezultat.queued) {
-          Alert.alert('Saved offline', "Your run will sync once you're back online.");
+          Alert.alert(
+            'Saved offline',
+            "Your run will sync once you're back online. You can then make it competitive in the Runs tab, up to 24 hours after the run.",
+          );
         }
 
         setRazdalja(0); setTrajanje(0); setPot([]); setZacetniCas(null);
-        zadnjaLokacijaRef.current = null;
+        sledRef.current = startTrack(null);
         pavziranoRef.current = false;
         pavzaZacetekRef.current = null;
         setPavzirano(false);
@@ -742,7 +660,7 @@ export default function HomeScreen() {
     } finally {
       setShranjevanje(false);
     }
-  }, [trajanje, razdalja, pot, barvaSled, duhTek, prikaziRezultatOzemlja]);
+  }, [trajanje, razdalja, pot, barvaSled, duhTek]);
 
   // ── Pause & resume run ──
   // Pausing only stops the timer/GPS processing (via pavziranoRef) — background
@@ -774,7 +692,7 @@ export default function HomeScreen() {
       if (zacetniCasRef.current != null) zacetniCasRef.current += odmikPavze;
       pavzaZacetekRef.current = null;
     }
-    zadnjaLokacijaRef.current = null;
+    sledRef.current = resumeTrack(sledRef.current);
     pavziranoRef.current = false;
     setPavzirano(false);
     setLiveRunPlaybackState(false);
@@ -1238,7 +1156,7 @@ export default function HomeScreen() {
               darkColor={zankaPripravljena ? AuroraColors.onPrimary : undefined}
               variant={zankaPripravljena ? undefined : 'muted'}>
               {zankaPripravljena
-                ? 'Loop closed — stop to claim territory!'
+                ? 'Loop closed! Go competitive to capture it'
                 : 'Run back toward your start to close the loop'}
             </ThemedText>
           </View>
@@ -1309,7 +1227,7 @@ export default function HomeScreen() {
               <GradientButton
                 label={lokacijaSveza ? 'Start run' : 'Locating…'}
                 icon="play.fill"
-                onPress={zacniTek}
+                onPress={pritisniStart}
                 variant="primary"
                 disabled={!lokacijaSveza}
                 style={{ flex: 1 }}
@@ -1344,11 +1262,26 @@ export default function HomeScreen() {
         )}
       </View>
 
+      {odstevanje > 0 && (
+        <RunCountdown
+          seconds={odstevanje}
+          onDone={() => {
+            setOdstevanje(0);
+            zacniTek();
+          }}
+          onCancel={() => setOdstevanje(0)}
+        />
+      )}
+
       <PostRunModal
         visible={prikaziModalObjave}
         run={shranjenTek}
         territoryResult={zadnjiRezultatOzemlja}
         coinsEarned={zasluzeniKovanci}
+        onCompetitive={(rezultat) => {
+          setZadnjiRezultatOzemlja(rezultat);
+          if (rezultat.ghost_active) setDuhTekZeUporabljenDanes(true);
+        }}
         onClose={() => {
           setPrikaziModalObjave(false);
           setShranjenTek(null);

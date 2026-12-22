@@ -1,4 +1,4 @@
-import { useRef, useEffect, useCallback, useMemo } from 'react';
+import { useRef, useEffect, useCallback, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { AuroraColors, Colors } from '@/constants/theme';
@@ -120,7 +120,7 @@ const generateLeafletHTML = (lat: number, lng: number, isDark: boolean, trailCol
     // The trail is drawn as the hexagons the runner has actually crossed,
     // not a line dragged behind them — see addHexes(). hexPolys/drawnHexKeys
     // track what's already on the map so repeated ticks over the same hex
-    // (GPS fires every ~2m, a hex is ~43m wide) are cheap no-ops.
+    // (GPS fires every second, a hex is ~43m wide) are cheap no-ops.
     var hexLayer = L.featureGroup().addTo(map);
     var drawnHexKeys = {};
     var hexPolys = [];
@@ -187,29 +187,66 @@ const generateLeafletHTML = (lat: number, lng: number, isDark: boolean, trailCol
     });
 
     var isRunning = false;
+
+    // The map follows the runner, before a run too, until they drag it away;
+    // then it leaves them alone for a while before following again.
     var followUser = true;
-
-    // Handle map drag to disable auto-follow
-    map.on('dragstart', function() {
-      followUser = false;
-    });
-
-    // Re-enable follow after 5 seconds
     var followTimeout = null;
-    map.on('dragend', function() {
+    var RESUME_FOLLOW_RUNNING_MS = 5000;
+    var RESUME_FOLLOW_IDLE_MS = 20000;
+
+    function startFollowing() {
       if (followTimeout) clearTimeout(followTimeout);
-      followTimeout = setTimeout(function() {
-        if (isRunning) followUser = true;
-      }, 5000);
-    });
+      followTimeout = null;
+      followUser = true;
+    }
+
+    function stopFollowing() {
+      if (followTimeout) clearTimeout(followTimeout);
+      followTimeout = null;
+      followUser = false;
+    }
+
+    function resumeFollowingLater() {
+      stopFollowing();
+      followTimeout = setTimeout(startFollowing, isRunning ? RESUME_FOLLOW_RUNNING_MS : RESUME_FOLLOW_IDLE_MS);
+    }
+
+    map.on('dragstart', stopFollowing);
+    map.on('dragend', resumeFollowingLater);
+
+    // Fixes arrive about once a second. Gliding the dot (and the map under it)
+    // for nearly that long makes it move steadily instead of hopping.
+    var GLIDE_MS = 900;
+    var MAX_GLIDE_M = 200; // further than this is a correction, so just jump
+    var glideFrame = null;
+    var position = currentMarker.getLatLng();
 
     // Function to update location from React Native
     function updateLocation(lat, lng) {
-      var latlng = L.latLng(lat, lng);
-      currentMarker.setLatLng(latlng);
+      var from = currentMarker.getLatLng();
+      position = L.latLng(lat, lng);
+      if (glideFrame) cancelAnimationFrame(glideFrame);
+      glideFrame = null;
+
+      if (from.distanceTo(position) > MAX_GLIDE_M) {
+        currentMarker.setLatLng(position);
+        if (followUser) map.setView(position, map.getZoom(), { animate: false });
+        return;
+      }
+
+      var to = position;
+      var startedAt = null;
+      function glide(now) {
+        if (startedAt === null) startedAt = now;
+        var t = Math.min(1, (now - startedAt) / GLIDE_MS);
+        currentMarker.setLatLng([from.lat + (to.lat - from.lat) * t, from.lng + (to.lng - from.lng) * t]);
+        glideFrame = t < 1 ? requestAnimationFrame(glide) : null;
+      }
+      glideFrame = requestAnimationFrame(glide);
 
       if (followUser) {
-        map.panTo(latlng, { animate: true, duration: 0.5 });
+        map.panTo(position, { animate: true, duration: GLIDE_MS / 1000, easeLinearity: 1 });
       }
     }
 
@@ -221,10 +258,12 @@ const generateLeafletHTML = (lat: number, lng: number, isDark: boolean, trailCol
       }
     }
 
-    // Function to set running state
+    // Function to set running state. React Native repeats this with every
+    // location update, so only an actual start or stop may do anything —
+    // otherwise each tick drops a new end marker and re-fits the map.
     function setRunning(running) {
+      if (running === isRunning) return;
       isRunning = running;
-      followUser = running;
 
       var el = currentMarker.getElement();
       if (el) {
@@ -236,10 +275,15 @@ const generateLeafletHTML = (lat: number, lng: number, isDark: boolean, trailCol
         }
       }
 
-      if (!running) {
+      if (running) {
+        startFollowing();
+      } else {
         // Add end marker at the last known position
         if (endMarker) map.removeLayer(endMarker);
-        endMarker = L.marker(currentMarker.getLatLng(), { icon: endIcon }).addTo(map);
+        endMarker = L.marker(position, { icon: endIcon }).addTo(map);
+
+        // Leave the finished run on screen for a bit before following again
+        resumeFollowingLater();
 
         // Fit bounds to show every claimed hex
         try {
@@ -256,7 +300,7 @@ const generateLeafletHTML = (lat: number, lng: number, isDark: boolean, trailCol
       drawnHexKeys = {};
       if (startMarker) { map.removeLayer(startMarker); startMarker = null; }
       if (endMarker) { map.removeLayer(endMarker); endMarker = null; }
-      followUser = true;
+      startFollowing();
     }
 
     // Listen for messages from React Native
@@ -306,8 +350,17 @@ export default function RunningMap({ latitude, longitude, colors, route = [], is
   const isReadyRef = useRef(false);
   const wasRunningRef = useRef(isRunning);
 
+  // iOS and Android can both kill a WebView's process while the app is in the
+  // background, which leaves a blank, frozen map. A new key mounts a fresh one,
+  // and its 'ready' message below brings back the position and trail.
+  const [webViewKey, setWebViewKey] = useState(0);
+  const remountWebView = useCallback(() => {
+    isReadyRef.current = false;
+    setWebViewKey((key) => key + 1);
+  }, []);
+
   // Every GPS point gets converted to the hex cell it falls in; only the
-  // genuinely-new cells (a hex is ~43m wide, GPS fires every ~2m) are ever
+  // genuinely-new cells (a hex is ~43m wide, GPS fires every second) are ever
   // sent across the bridge. visitedHexList keeps insertion order so a late
   // 'ready' can resync the WebView with everything crossed so far.
   const visitedHexKeysRef = useRef<Set<string>>(new Set());
@@ -406,7 +459,10 @@ export default function RunningMap({ latitude, longitude, colors, route = [], is
   return (
     <View style={styles.container}>
       <WebView
+        key={webViewKey}
         ref={webViewRef}
+        onContentProcessDidTerminate={remountWebView}
+        onRenderProcessGone={remountWebView}
         source={{ html }}
         style={styles.webview}
         originWhitelist={['*']}

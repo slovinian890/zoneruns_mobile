@@ -4,40 +4,115 @@
  * size, …), instead of a plain Alert. One place that makes the full case for
  * Premium, so it always looks the same no matter which lock you tapped.
  *
- * Presented as a modal (app/_layout.tsx) with its own close button, per App
- * Review's requirement that a paywall reachable outside Settings must have a
- * visible way out. Buying goes through the same useStore() as app/store.tsx;
- * this screen just reloads is_premium when entitlementVersion bumps so it
- * can swap the plan picker for a "you're in" state after a successful buy.
+ * A frosted-glass popup over the screen you came from. It's a transparentModal
+ * with `animation: 'none'` (app/_layout.tsx) because the blur, scrim and card
+ * all follow one `progress` value here: a native fade would put the BlurView
+ * inside a half-transparent parent, where iOS stops drawing the blur.
+ *
+ * It keeps its own close button, per App Review's requirement that a paywall
+ * reachable outside Settings must have a visible way out. Buying goes through
+ * the same useStore() as app/store.tsx; this screen just reloads is_premium
+ * when entitlementVersion bumps so it can swap the plan picker for a "you're
+ * in" state after a successful buy.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BackHandler,
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import Svg, { Defs, RadialGradient, Circle, Stop } from 'react-native-svg';
+import { BlurView } from 'expo-blur';
+import * as Haptics from '@/services/haptics';
+import Animated, {
+  Easing,
+  ReduceMotion,
+  interpolate,
+  useAnimatedProps,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
-import { ThemedView } from '@/components/themed-view';
-import { ThemedText } from '@/components/themed-text';
-import { useAmbientVariant } from '@/components/ambient-background';
-import { GlassCard } from '@/components/ui/glass-card';
+import { PremiumEmblem } from '@/components/premium-emblem';
+import { ThemedText, type ThemedTextProps } from '@/components/themed-text';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { useStore } from '@/components/store-provider';
-import { AuroraColors, BorderRadius, Shadows, Spacing } from '@/constants/theme';
+import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { PREMIUM_PERKS, PREMIUM_PLANS, PRIVACY_URL, TERMS_URL, type PremiumPlan } from '@/constants/store-products';
 import { getCurrentProfile } from '@/services/profileService';
 
-// One accent per perk row, cycling through the app's existing atmosphere
-// spectrum (never a flat brand fill — see constants/theme.ts) so the perk
-// list itself carries a bit of the "premium" feeling instead of four
-// identical amber icons.
-const PERK_ACCENTS = [AuroraColors.accentAmber, AuroraColors.zoneMine, AuroraColors.accentTerracotta, AuroraColors.accentForest];
+const AnimatedBlurView = Animated.createAnimatedComponent(BlurView);
 
-const HALO_SIZE = 128;
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const ENTER_MS = 300;
+const EXIT_MS = 180;
+const BACKDROP_BLUR = 55;
+
+const CARD_RADIUS = 32;
+const CARD_MAX_WIDTH = 400;
+// Past this text size two plans no longer fit next to each other.
+const STACK_PLANS_FONT_SCALE = 1.3;
+// iPhone SE-sized screens: tighter spacing, so the whole popup fits without scrolling.
+const COMPACT_HEIGHT = 720;
+
+// Android can only blur the screen behind from version 12 (see app/_layout.tsx).
+// Older phones get a nearly solid card, so what's behind never fights the text.
+const CAN_BLUR_BACKDROP = Platform.OS !== 'android' || Platform.Version >= 31;
+
+/** Secondary text. The usual textMuted is too dim on glass over the light run map. */
+function SoftText(props: ThemedTextProps) {
+  return <ThemedText lightColor={AuroraColors.primaryPressed} darkColor={AuroraColors.primaryPressed} {...props} />;
+}
+
+/** The card's glass: a soft light falling from the top, and an iridescent hairline rim. */
+function GlassSheen({ width, height }: { width: number; height: number }) {
+  if (width === 0 || height === 0) return null;
+  return (
+    <Svg width={width} height={height} style={StyleSheet.absoluteFill} pointerEvents="none">
+      <Defs>
+        <LinearGradient id="sheen" x1="0%" y1="0%" x2="0%" y2="100%">
+          <Stop offset="0%" stopColor={AuroraColors.primary} stopOpacity={0.14} />
+          <Stop offset="45%" stopColor={AuroraColors.primary} stopOpacity={0.05} />
+          <Stop offset="100%" stopColor={AuroraColors.primary} stopOpacity={0} />
+        </LinearGradient>
+        <LinearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
+          <Stop offset="0%" stopColor={AuroraColors.zoneMine} stopOpacity={0.75} />
+          <Stop offset="22%" stopColor={AuroraColors.primary} stopOpacity={0.5} />
+          <Stop offset="50%" stopColor={AuroraColors.primary} stopOpacity={0.1} />
+          <Stop offset="78%" stopColor={AuroraColors.accentAmber} stopOpacity={0.3} />
+          <Stop offset="100%" stopColor={AuroraColors.danger} stopOpacity={0.65} />
+        </LinearGradient>
+      </Defs>
+      <Rect
+        x={0.5}
+        y={0.5}
+        width={width - 1}
+        height={height - 1}
+        rx={CARD_RADIUS - 0.5}
+        fill="url(#sheen)"
+        stroke="url(#rim)"
+        strokeWidth={1}
+      />
+    </Svg>
+  );
+}
 
 export default function PremiumPaywallScreen() {
-  useAmbientVariant('default');
   const insets = useSafeAreaInsets();
+  const { height: windowHeight, fontScale } = useWindowDimensions();
+  const reducedMotion = useReducedMotion();
   const router = useRouter();
   const store = useStore();
   // Which locked feature sent the viewer here, if any — leads the headline.
@@ -46,12 +121,50 @@ export default function PremiumPaywallScreen() {
   const [isPremium, setIsPremium] = useState(false);
   const [premiumExpiresAt, setPremiumExpiresAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [cardSize, setCardSize] = useState({ width: 0, height: 0 });
   // Defaults to the badged plan (Yearly, "Save 37%") — the recommended option
   // should be pre-selected, not make the viewer hunt for the best deal.
   const [selectedPlanId, setSelectedPlanId] = useState<string>(
     () => PREMIUM_PLANS.find((p) => p.badge)?.productId ?? PREMIUM_PLANS[0].productId
   );
 
+  // ── opening and closing ──
+  const progress = useSharedValue(0);
+  const isClosing = useRef(false);
+
+  useEffect(() => {
+    // The fade itself stays on with Reduce Motion; only the card's movement is dropped (cardStyle).
+    progress.set(withTiming(1, { duration: ENTER_MS, easing: EASE_OUT, reduceMotion: ReduceMotion.Never }));
+  }, [progress]);
+
+  const leave = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  }, [router]);
+
+  const close = useCallback(() => {
+    if (isClosing.current) return;
+    isClosing.current = true;
+    progress.set(
+      withTiming(0, { duration: EXIT_MS, easing: EASE_OUT, reduceMotion: ReduceMotion.Never }, () => {
+        scheduleOnRN(leave);
+      })
+    );
+  }, [leave, progress]);
+
+  const blurProps = useAnimatedProps(() => ({ intensity: progress.get() * BACKDROP_BLUR }));
+  const scrimStyle = useAnimatedStyle(() => ({ opacity: progress.get() }));
+  const cardStyle = useAnimatedStyle(() => ({
+    opacity: progress.get(),
+    transform: reducedMotion
+      ? []
+      : [
+          { translateY: interpolate(progress.get(), [0, 1], [20, 0]) },
+          { scale: interpolate(progress.get(), [0, 1], [0.96, 1]) },
+        ],
+  }));
+
+  // ── entitlement ──
   const load = useCallback(async () => {
     const { profile } = await getCurrentProfile();
     setIsPremium(!!profile?.is_premium);
@@ -62,7 +175,12 @@ export default function PremiumPaywallScreen() {
   useFocusEffect(
     useCallback(() => {
       load();
-    }, [load])
+      const backPress = BackHandler.addEventListener('hardwareBackPress', () => {
+        close();
+        return true;
+      });
+      return () => backPress.remove();
+    }, [load, close])
   );
 
   // A purchase just credited — reload so a successful buy swaps the plan
@@ -77,241 +195,226 @@ export default function PremiumPaywallScreen() {
     () => PREMIUM_PLANS.find((p) => p.productId === selectedPlanId) ?? PREMIUM_PLANS[0],
     [selectedPlanId]
   );
-  const selectedPrice = priceOf(selectedPlan.productId);
-  // Deliberately no price here — the plan cards above already show it; the
-  // button just confirms the action, it doesn't restate the number.
-  const ctaLabel = 'Subscribe';
-  const ctaDisabled = !store.isAvailable || !selectedPrice || !!store.purchasingId;
+  // Waits for `loading` too, so someone who already has Premium can't tap
+  // Subscribe in the moment before their status arrives.
+  const ctaDisabled = loading || !store.isAvailable || !priceOf(selectedPlan.productId) || !!store.purchasingId;
+
+  const selectPlan = (productId: string) => {
+    if (productId === selectedPlanId) return;
+    Haptics.selectionAsync();
+    setSelectedPlanId(productId);
+  };
+
+  const onCardLayout = (e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    setCardSize({ width, height });
+  };
+
+  const compact = windowHeight < COMPACT_HEIGHT;
+  const stackPlans = fontScale > STACK_PLANS_FONT_SCALE;
+  const verticalMargin = { paddingTop: insets.top + Spacing.sm, paddingBottom: insets.bottom + Spacing.sm };
+  const maxCardHeight = windowHeight - verticalMargin.paddingTop - verticalMargin.paddingBottom;
 
   return (
-    <ThemedView style={styles.container}>
-      <Pressable
-        onPress={() => router.back()}
-        hitSlop={12}
-        accessibilityRole="button"
-        accessibilityLabel="Close"
-        style={[styles.closeBtn, { top: insets.top + Spacing.sm }]}>
-        <IconSymbol name="xmark" size={18} color={AuroraColors.text} />
-      </Pressable>
-
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={AuroraColors.primary} />
-        </View>
-      ) : (
-        <View style={[styles.content, { paddingTop: insets.top + Spacing.lg, paddingBottom: insets.bottom + Spacing.md }]}>
-          {/* ── hero ── */}
-          <View style={styles.hero}>
-            <View style={styles.haloWrap}>
-              <Svg width={HALO_SIZE} height={HALO_SIZE} style={StyleSheet.absoluteFill}>
-                <Defs>
-                  <RadialGradient id="crownHalo" cx="50%" cy="50%" r="50%">
-                    <Stop offset="0%" stopColor={AuroraColors.accentAmber} stopOpacity={0.45} />
-                    <Stop offset="55%" stopColor={AuroraColors.accentAmber} stopOpacity={0.14} />
-                    <Stop offset="100%" stopColor={AuroraColors.accentAmber} stopOpacity={0} />
-                  </RadialGradient>
-                </Defs>
-                <Circle cx={HALO_SIZE / 2} cy={HALO_SIZE / 2} r={HALO_SIZE / 2} fill="url(#crownHalo)" />
-              </Svg>
-              <View style={styles.crownBadge}>
-                <IconSymbol name="crown.fill" size={24} color={AuroraColors.accentAmber} />
-              </View>
-            </View>
-            <ThemedText type="h1" style={styles.heroTitle}>ZoneRuns Premium</ThemedText>
-            {feature && (
-              <ThemedText type="bodySmall" variant="muted" style={styles.heroSubtitle}>
-                {feature} is a Premium feature.
-              </ThemedText>
-            )}
-          </View>
-
-          {/* ── perks: one icon + a short line each, no descriptions, no card ── */}
-          <View style={styles.perksList}>
-            {PREMIUM_PERKS.map((perk, i) => (
-              <View key={perk.text} style={styles.perkRow}>
-                <IconSymbol name={perk.icon} size={30} color={PERK_ACCENTS[i % PERK_ACCENTS.length]} />
-                <ThemedText type="bodyBold" style={styles.perkText}>{perk.text}</ThemedText>
-              </View>
-            ))}
-          </View>
-
-          {!store.isAvailable && (
-            <GlassCard style={styles.section} padding={Spacing.sm}>
-              <ThemedText type="caption" variant="muted">
-                {Platform.OS === 'ios'
-                  ? 'Connecting to the App Store…'
-                  : 'Purchases are only available on iPhone for now.'}
-              </ThemedText>
-            </GlassCard>
-          )}
-
-          {/* small fixed gap, not a growing spacer — the bigger perk text above
-              now carries the weight that used to be dead empty space here */}
-          <View style={styles.perksGap} />
-
-          {/* ── plans / already subscribed ── */}
-          {isPremium ? (
-            <GlassCard style={styles.section}>
-              <View style={styles.activeRow}>
-                <IconSymbol name="crown.fill" size={18} color={AuroraColors.accentAmber} />
-                <ThemedText type="bodyBold">
-                  {premiumExpiresAt
-                    ? `Premium until ${new Date(premiumExpiresAt).toLocaleDateString()}`
-                    : 'Premium is active'}
-                </ThemedText>
-              </View>
-              <Pressable onPress={store.manageSubscription} hitSlop={8}>
-                <ThemedText type="link">Manage or cancel subscription</ThemedText>
-              </Pressable>
-            </GlassCard>
-          ) : (
-            <View style={styles.planList}>
-              {PREMIUM_PLANS.map((plan) => {
-                const selected = plan.productId === selectedPlanId;
-                return (
-                  <Pressable
-                    key={plan.productId}
-                    onPress={() => setSelectedPlanId(plan.productId)}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`${plan.label}, ${priceOf(plan.productId) ?? 'price unavailable'} per ${plan.period}`}
-                    style={[styles.planOption, selected && styles.planOptionSelected, selected && Shadows.glowPrimary]}>
-                    {plan.badge && (
-                      <View style={styles.planRibbon}>
-                        <ThemedText
-                          type="caption"
-                          lightColor={AuroraColors.onPrimary}
-                          darkColor={AuroraColors.onPrimary}
-                          style={styles.planRibbonText}>
-                          {plan.badge}
-                        </ThemedText>
-                      </View>
-                    )}
-                    <View style={[styles.radioOuter, selected && styles.radioOuterSelected]}>
-                      {selected && <View style={styles.radioInner} />}
-                    </View>
-                    <View style={styles.planOptionText}>
-                      <ThemedText type="bodyBold">{plan.label}</ThemedText>
-                      <ThemedText type="h3">
-                        {priceOf(plan.productId) ? `${priceOf(plan.productId)} / ${plan.period}` : 'Loading price…'}
-                      </ThemedText>
-                    </View>
-                  </Pressable>
-                );
-              })}
-
-              <GradientButton
-                label={ctaLabel}
-                icon="crown.fill"
-                onPress={() => store.buy(selectedPlan.productId)}
-                disabled={ctaDisabled}
-                busy={store.purchasingId === selectedPlan.productId}
-                style={styles.subscribeButton}
-              />
-            </View>
-          )}
-
-          {isPremium ? (
-            <GradientButton label="Done" icon="checkmark" onPress={() => router.back()} style={styles.doneButton} />
-          ) : (
-            <View style={styles.legalLinks}>
-              <Pressable onPress={() => Linking.openURL(TERMS_URL)} hitSlop={8}>
-                <ThemedText type="caption" style={styles.legalLink}>Terms of Use</ThemedText>
-              </Pressable>
-              <Pressable onPress={() => Linking.openURL(PRIVACY_URL)} hitSlop={8}>
-                <ThemedText type="caption" style={styles.legalLink}>Privacy Policy</ThemedText>
-              </Pressable>
-            </View>
-          )}
-        </View>
+    <View style={styles.container}>
+      {Platform.OS !== 'android' && (
+        <AnimatedBlurView tint="dark" animatedProps={blurProps} style={StyleSheet.absoluteFill} />
       )}
-    </ThemedView>
+      <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]} />
+      {/* The close button already covers this for screen readers. */}
+      <Pressable style={StyleSheet.absoluteFill} onPress={close} accessible={false} />
+
+      <View style={[styles.frame, verticalMargin]} pointerEvents="box-none">
+        <Animated.View
+          style={[styles.card, !CAN_BLUR_BACKDROP && styles.cardSolid, { maxHeight: maxCardHeight }, cardStyle]}
+          onLayout={onCardLayout}
+          accessibilityViewIsModal>
+          <GlassSheen width={cardSize.width} height={cardSize.height} />
+
+          <ScrollView
+            contentContainerStyle={styles.content}
+            alwaysBounceVertical={false}
+            showsVerticalScrollIndicator={false}>
+            <View style={compact && styles.emblemCompact}>
+              <PremiumEmblem />
+            </View>
+
+            <ThemedText type="h2" style={styles.title} accessibilityRole="header">
+              <ThemedText type="h2" style={styles.titleLight}>ZoneRuns </ThemedText>
+              Premium
+            </ThemedText>
+            {feature && (
+              <SoftText type="bodySmall" style={styles.subtitle}>
+                {feature} and more
+              </SoftText>
+            )}
+
+            {/* ── perks: one icon + a short line each, no descriptions, no card ── */}
+            <View style={[styles.perks, compact && styles.perksCompact]}>
+              {PREMIUM_PERKS.map((perk) => (
+                <View key={perk.text} style={styles.perkRow}>
+                  <View style={styles.perkIcon}>
+                    <IconSymbol name={perk.icon} size={17} color={AuroraColors.primary} />
+                  </View>
+                  <ThemedText style={styles.perkText}>{perk.text}</ThemedText>
+                </View>
+              ))}
+            </View>
+
+            {/* ── plans / already subscribed ── */}
+            {isPremium ? (
+              <>
+                <View style={styles.active}>
+                  <ThemedText type="bodyBold">
+                    {premiumExpiresAt
+                      ? `Premium until ${new Date(premiumExpiresAt).toLocaleDateString()}`
+                      : 'Premium is active'}
+                  </ThemedText>
+                  <Pressable onPress={store.manageSubscription} hitSlop={12} accessibilityRole="button">
+                    <SoftText type="bodySmall">Manage or cancel subscription</SoftText>
+                  </Pressable>
+                </View>
+                <GradientButton label="Done" icon="checkmark" onPress={close} />
+              </>
+            ) : (
+              <>
+                <View style={[styles.plans, stackPlans && styles.plansStacked]} accessibilityRole="radiogroup">
+                  {PREMIUM_PLANS.map((plan) => {
+                    const selected = plan.productId === selectedPlanId;
+                    const price = priceOf(plan.productId);
+                    return (
+                      <Pressable
+                        key={plan.productId}
+                        onPress={() => selectPlan(plan.productId)}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={`${plan.label}, ${price ?? 'price unavailable'} per ${plan.period}${plan.badge ? `, ${plan.badge}` : ''}`}
+                        style={[styles.plan, !stackPlans && styles.planSideBySide, selected && styles.planSelected]}>
+                        <View style={styles.planHeader}>
+                          <ThemedText type="bodySmall">{plan.label}</ThemedText>
+                          {plan.badge && (
+                            <ThemedText
+                              type="caption"
+                              lightColor={AuroraColors.accentAmber}
+                              darkColor={AuroraColors.accentAmber}
+                              style={styles.planBadge}>
+                              {plan.badge}
+                            </ThemedText>
+                          )}
+                        </View>
+                        <ThemedText type="h3" numberOfLines={1} adjustsFontSizeToFit style={styles.planPrice}>
+                          {price ?? '–'}
+                        </ThemedText>
+                        <SoftText type="caption">per {plan.period}</SoftText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {/* Deliberately no price on the button — the plans above already show it. */}
+                <GradientButton
+                  label="Subscribe"
+                  icon="crown.fill"
+                  onPress={() => store.buy(selectedPlan.productId)}
+                  disabled={ctaDisabled}
+                  busy={store.purchasingId === selectedPlan.productId}
+                />
+
+                {!store.isAvailable && (
+                  <SoftText type="caption" style={styles.storeNotice}>
+                    {Platform.OS === 'ios'
+                      ? 'Connecting to the App Store…'
+                      : 'Purchases are only available on iPhone for now.'}
+                  </SoftText>
+                )}
+
+                <View style={styles.links}>
+                  <Pressable onPress={store.restore} disabled={store.isRestoring} hitSlop={14} accessibilityRole="button">
+                    <SoftText type="caption">
+                      {store.isRestoring ? 'Restoring…' : 'Restore Purchases'}
+                    </SoftText>
+                  </Pressable>
+                  <Pressable onPress={() => Linking.openURL(TERMS_URL)} hitSlop={14} accessibilityRole="link">
+                    <SoftText type="caption">Terms of Use</SoftText>
+                  </Pressable>
+                  <Pressable onPress={() => Linking.openURL(PRIVACY_URL)} hitSlop={14} accessibilityRole="link">
+                    <SoftText type="caption">Privacy Policy</SoftText>
+                  </Pressable>
+                </View>
+              </>
+            )}
+          </ScrollView>
+
+          <Pressable
+            onPress={close}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+            style={styles.closeBtn}>
+            <IconSymbol name="xmark" size={13} color={AuroraColors.text} />
+          </Pressable>
+        </Animated.View>
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: 'transparent' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  content: { flex: 1, paddingHorizontal: Spacing.lg },
+  container: { flex: 1 },
+  scrim: { backgroundColor: AuroraColors.bg + '80' },
+  frame: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: Spacing.md },
+  card: {
+    width: '100%',
+    maxWidth: CARD_MAX_WIDTH,
+    borderRadius: CARD_RADIUS,
+    overflow: 'hidden',
+    // As see-through as it can get while small text stays readable over the light run map.
+    backgroundColor: AuroraColors.bgElevated + '99',
+  },
+  cardSolid: { backgroundColor: AuroraColors.bgElevated + 'F5' },
+  content: { paddingHorizontal: Spacing.md, paddingBottom: Spacing.md },
+  emblemCompact: { marginVertical: -Spacing.sm },
   closeBtn: {
     position: 'absolute',
-    right: Spacing.md,
-    zIndex: 1,
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    top: 14,
+    right: 14,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: AuroraColors.surfaceStrong,
-    borderWidth: 1,
-    borderColor: AuroraColors.border,
+    backgroundColor: AuroraColors.surface,
   },
-  hero: { alignItems: 'center', marginBottom: Spacing.md },
-  haloWrap: {
-    width: HALO_SIZE,
-    height: HALO_SIZE,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.xs,
-  },
-  crownBadge: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: AuroraColors.surfaceSolid,
-    borderWidth: 1.5,
-    borderColor: AuroraColors.accentAmber + '80',
-  },
-  heroTitle: { textAlign: 'center' },
-  heroSubtitle: { textAlign: 'center', marginTop: Spacing.xs, paddingHorizontal: Spacing.md },
-  section: { marginBottom: Spacing.md },
-  perksList: { gap: Spacing.md, paddingHorizontal: Spacing.md },
-  perkRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  // Thin + semibold in one line is the whole lockup; no color, no extra mark.
+  title: { textAlign: 'center' },
+  titleLight: { fontWeight: '300' },
+  subtitle: { textAlign: 'center', marginTop: Spacing.xs },
+  perks: { gap: 14, marginTop: Spacing.lg - Spacing.xs, marginBottom: Spacing.lg - Spacing.xs, paddingHorizontal: Spacing.xs },
+  perksCompact: { gap: Spacing.sm, marginTop: Spacing.md - 2, marginBottom: Spacing.md - 2 },
+  perkRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  perkIcon: { width: 24, alignItems: 'center' },
   perkText: { flex: 1 },
-  perksGap: { height: Spacing.xl },
-  activeRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginBottom: Spacing.sm },
-  planList: { gap: Spacing.sm, marginBottom: Spacing.md },
-  planOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    padding: Spacing.md,
-    borderRadius: BorderRadius.large,
+  plans: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.sm + Spacing.xs },
+  plansStacked: { flexDirection: 'column' },
+  plan: {
+    padding: 14,
+    borderRadius: BorderRadius.large + 2,
     borderWidth: 1.5,
     borderColor: AuroraColors.border,
-    backgroundColor: AuroraColors.surfaceSolid,
   },
-  planOptionSelected: {
-    borderColor: AuroraColors.accentAmber,
-    backgroundColor: AuroraColors.primarySoft,
-  },
-  planRibbon: {
-    position: 'absolute',
-    top: -9,
-    right: Spacing.md,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.full,
-    backgroundColor: AuroraColors.accentAmber,
-  },
-  planRibbonText: { fontWeight: '600' },
-  // gap:2 -> 1 keeps label/price tight now that price is a bigger h3
-  planOptionText: { flex: 1, gap: 1 },
-  radioOuter: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
-    borderColor: AuroraColors.border,
-    alignItems: 'center',
+  planSideBySide: { flex: 1 },
+  planSelected: { borderColor: AuroraColors.primary, backgroundColor: AuroraColors.primarySoft },
+  planHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
+  planBadge: { fontWeight: '600' },
+  planPrice: { marginTop: Spacing.xs },
+  active: { alignItems: 'center', gap: Spacing.sm, marginBottom: Spacing.md },
+  storeNotice: { textAlign: 'center', marginTop: Spacing.sm },
+  links: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'center',
+    columnGap: Spacing.md,
+    rowGap: Spacing.sm,
+    marginTop: Spacing.md,
   },
-  radioOuterSelected: { borderColor: AuroraColors.primary },
-  radioInner: { width: 12, height: 12, borderRadius: 6, backgroundColor: AuroraColors.primary },
-  subscribeButton: { marginTop: Spacing.xs },
-  doneButton: { marginBottom: Spacing.md },
-  legalLinks: { flexDirection: 'row', justifyContent: 'center', gap: Spacing.md, marginTop: Spacing.md, marginBottom: Spacing.sm },
-  legalLink: { textDecorationLine: 'underline', color: AuroraColors.textMuted },
 });

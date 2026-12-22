@@ -1,18 +1,24 @@
-import { StyleSheet, View, TouchableOpacity, Alert, ScrollView, RefreshControl } from 'react-native';
-import { useCallback, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useIsFocused } from '@react-navigation/native';
 import { useFocusEffect, useRouter } from 'expo-router';
 
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useAmbientVariant } from '@/components/ambient-background';
-import { GlassCard } from '@/components/ui/glass-card';
+import { HeroForms } from '@/components/heroes/hero-forms';
+import { HeroRoster } from '@/components/heroes/hero-roster';
+import { HeroStage, type HeroStageHandle } from '@/components/heroes/hero-stage';
+import { EmptyState } from '@/components/ui/empty-state';
+import { GradientButton } from '@/components/ui/gradient-button';
 import { ScreenHeader } from '@/components/ui/screen-header';
-import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { HeroSprite } from '@/components/hero-sprite';
 import { AuroraColors, Spacing, BorderRadius } from '@/constants/theme';
 import { HERO_TIER_COUNT } from '@/constants/hero-sprites';
+import * as Haptics from '@/services/haptics';
 import {
   getMyHeroes,
   unlockHero,
@@ -21,7 +27,8 @@ import {
   heroUpgradeCost,
   RARITY_COLORS,
 } from '@/services/heroesService';
-import { getCurrentUserStats } from '@/services/statsService';
+import { getCachedJSON, setCachedJSON } from '@/services/localCache';
+import { getCachedCoins, getCurrentUserStats } from '@/services/statsService';
 import { MyHero } from '@/services/supabase';
 
 const RARITY_LABELS: Record<string, string> = {
@@ -31,27 +38,48 @@ const RARITY_LABELS: Record<string, string> = {
   legendary: 'Legendary',
 };
 
+const HINT_SEEN_KEY = 'hero_stage_hint_seen';
+const HEROES_CACHE_KEY = 'heroes';
+const MIN_STAGE_HEIGHT = 220;
+/** Below this window height the roster gets one row, so the hero keeps its room. */
+const TWO_ROW_HEIGHT = 800;
+
+/** Runs for at least this long, so a fast server doesn't skip the wind-up. */
+const POWER_UP_MS = 750;
+const pocakaj = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Who stands on stage first: the active hero, else any the runner owns. */
+const zacetniJunak = (junaki: MyHero[]): string | null =>
+  (junaki.find((j) => j.is_active) ?? junaki.find((j) => j.owned) ?? junaki[0])?.hero_id ?? null;
+
 export default function HeroesScreen() {
   useAmbientVariant('default');
   const insets = useSafeAreaInsets();
+  const { height: visinaOkna } = useWindowDimensions();
   const usmerjevalnik = useRouter();
+  const vFokusu = useIsFocused();
 
   const [junaki, setJunaki] = useState<MyHero[]>([]);
   const [kovanci, setKovanci] = useState(0);
   const [nalaganje, setNalaganje] = useState(true);
-  const [osvezevanje, setOsvezevanje] = useState(false);
-  const [obdelavaId, setObdelavaId] = useState<string | null>(null);
+  const [zaseden, setZaseden] = useState(false);
+  const [izbranId, setIzbranId] = useState<string | null>(null);
+  // Another level's form, shown on stage instead of the current one.
+  const [predogled, setPredogled] = useState<number | null>(null);
+  const [oder, setOder] = useState({ width: 0, height: 0 });
+  const [namigViden, setNamigViden] = useState(true);
+  const oderRef = useRef<HeroStageHandle>(null);
 
   const naloziPodatke = useCallback(async () => {
     try {
       const [seznam, statsRez] = await Promise.all([getMyHeroes(), getCurrentUserStats()]);
       setJunaki(seznam);
-      setKovanci(statsRez.success ? statsRez.stats?.coins ?? 0 : 0);
+      setIzbranId((prej) => prej ?? zacetniJunak(seznam));
+      if (statsRez.success) setKovanci(statsRez.stats?.coins ?? 0);
     } catch (napaka) {
       console.error('Error loading heroes:', napaka);
     } finally {
       setNalaganje(false);
-      setOsvezevanje(false);
     }
   }, []);
 
@@ -61,268 +89,312 @@ export default function HeroesScreen() {
     }, [naloziPodatke])
   );
 
-  const osveziPodatke = () => {
-    setOsvezevanje(true);
-    naloziPodatke();
+  // Last time's heroes, so the hero that just leapt off the profile lands here right away.
+  useEffect(() => {
+    Promise.all([getCachedJSON<MyHero[]>(HEROES_CACHE_KEY), getCachedCoins()]).then(([shranjeni, shranjeniKovanci]) => {
+      if (!shranjeni?.length) return;
+      setJunaki((prej) => (prej.length > 0 ? prej : shranjeni));
+      setIzbranId((prej) => prej ?? zacetniJunak(shranjeni));
+      setKovanci((prej) => prej || (shranjeniKovanci ?? 0));
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!nalaganje && junaki.length > 0) setCachedJSON(HEROES_CACHE_KEY, junaki);
+  }, [junaki, nalaganje]);
+
+  useEffect(() => {
+    getCachedJSON<boolean>(HINT_SEEN_KEY).then((viden) => setNamigViden(viden === true));
+  }, []);
+
+  const skrijNamig = () => {
+    if (namigViden) return;
+    setNamigViden(true);
+    setCachedJSON(HINT_SEEN_KEY, true);
+  };
+
+  const izberiJunaka = (junak: MyHero) => {
+    if (zaseden) return;
+    setPredogled(null);
+    setIzbranId(junak.hero_id);
   };
 
   const sporociloZaRazlog = (razlog: string | undefined, strosek?: number, trenutniKovanci?: number) => {
     switch (razlog) {
       case 'not_enough_coins':
-        return `Not enough coins (need ${strosek}, you have ${trenutniKovanci}).`;
+        return `You need ${strosek} coins and have ${trenutniKovanci}.`;
       case 'max_tier':
         return 'This hero is already at max level.';
       case 'already_owned':
         return 'You already own this hero.';
       default:
-        return 'Something went wrong.';
+        return 'Check your connection and try again.';
     }
+  };
+
+  const odkleni = async (junak: MyHero) => {
+    setZaseden(true);
+    oderRef.current?.charge();
+    const [rez] = await Promise.all([unlockHero(junak.hero_id), pocakaj(POWER_UP_MS)]);
+    if (rez.success) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setPredogled(null);
+      setJunaki((prej) => prej.map((j) => (j.hero_id === junak.hero_id ? { ...j, owned: true, tier: 1 } : j)));
+      setKovanci((prej) => prej - junak.unlock_cost);
+    } else {
+      oderRef.current?.calm();
+      Alert.alert(`${junak.name} wasn’t unlocked`, sporociloZaRazlog(rez.reason, rez.cost, rez.coins));
+    }
+    setZaseden(false);
   };
 
   const obdelajOdklepanje = (junak: MyHero) => {
-    Alert.alert(
-      junak.name,
-      `Unlock for ${junak.unlock_cost} coins?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Unlock',
-          onPress: async () => {
-            setObdelavaId(junak.hero_id);
-            const rez = await unlockHero(junak.hero_id);
-            setObdelavaId(null);
-            if (rez.success) {
-              naloziPodatke();
-            } else {
-              Alert.alert('Error', sporociloZaRazlog(rez.reason, rez.cost, rez.coins));
-            }
-          },
-        },
-      ]
-    );
+    Alert.alert(`Unlock ${junak.name}?`, `This costs ${junak.unlock_cost} coins. You have ${kovanci}.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Unlock', onPress: () => void odkleni(junak) },
+    ]);
+  };
+
+  const obdelajNadgradnjo = async (junak: MyHero) => {
+    const strosek = heroUpgradeCost(junak.tier ?? 1);
+    setZaseden(true);
+    // A preview would hide the change, so go back to the hero as it is now first.
+    setPredogled(null);
+    oderRef.current?.charge();
+    const [rez] = await Promise.all([upgradeHero(junak.hero_id), pocakaj(POWER_UP_MS)]);
+    if (rez.success && rez.new_tier) {
+      const novNivo = rez.new_tier;
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setJunaki((prej) => prej.map((j) => (j.hero_id === junak.hero_id ? { ...j, tier: novNivo } : j)));
+      setKovanci((prej) => prej - strosek);
+    } else {
+      oderRef.current?.calm();
+      Alert.alert(`${junak.name} didn’t level up`, sporociloZaRazlog(rez.reason, rez.cost, rez.coins));
+    }
+    setZaseden(false);
   };
 
   const obdelajAktivacijo = async (junak: MyHero) => {
-    if (junak.is_active) return;
-    setObdelavaId(junak.hero_id);
+    const prejsnji = junaki;
+    // Shown right away, undone if the server says no.
+    setJunaki((prej) => prej.map((j) => ({ ...j, is_active: j.hero_id === junak.hero_id })));
+    Haptics.selectionAsync();
     const rez = await setActiveHero(junak.hero_id);
-    setObdelavaId(null);
-    if (rez.success) {
-      setJunaki((prej) => prej.map((j) => ({ ...j, is_active: j.hero_id === junak.hero_id })));
-    } else {
-      Alert.alert('Error', 'Failed to select hero.');
+    if (!rez.success) {
+      setJunaki(prejsnji);
+      Alert.alert(`Couldn’t switch to ${junak.name}`, sporociloZaRazlog(rez.reason));
     }
   };
 
-  const obdelajNadgradnjo = (junak: MyHero) => {
-    const trenutniNivo = junak.tier ?? 1;
-    const strosek = heroUpgradeCost(trenutniNivo);
-    Alert.alert(
-      junak.name,
-      `Upgrade to level ${trenutniNivo + 1} for ${strosek} coins?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Upgrade',
-          onPress: async () => {
-            setObdelavaId(junak.hero_id);
-            const rez = await upgradeHero(junak.hero_id);
-            setObdelavaId(null);
-            if (rez.success && rez.new_tier) {
-              setJunaki((prej) =>
-                prej.map((j) => (j.hero_id === junak.hero_id ? { ...j, tier: rez.new_tier! } : j))
-              );
-              setKovanci((prej) => prej - strosek);
-            } else {
-              Alert.alert('Error', sporociloZaRazlog(rez.reason, rez.cost, rez.coins));
-            }
-          },
-        },
-      ]
-    );
+  const izmeriOder = (dogodek: LayoutChangeEvent) => {
+    const { width, height } = dogodek.nativeEvent.layout;
+    setOder((prej) => (prej.width === width && prej.height === height ? prej : { width, height }));
   };
 
   const steviloOdklenjenih = junaki.filter((j) => j.owned).length;
+  const izbran = junaki.find((j) => j.hero_id === izbranId) ?? null;
+
+  const vsebina = () => {
+    if (!izbran && nalaganje) {
+      return (
+        <View style={styles.center}>
+          <ActivityIndicator color={AuroraColors.primary} />
+        </View>
+      );
+    }
+    if (!izbran) {
+      return (
+        <EmptyState
+          icon="star.fill"
+          title="Your heroes didn’t load"
+          subtitle="Check your connection and try again."
+          ctaLabel="Try again"
+          onPressCta={() => {
+            setNalaganje(true);
+            naloziPodatke();
+          }}
+        />
+      );
+    }
+
+    const barvaRedkosti = RARITY_COLORS[izbran.rarity] ?? AuroraColors.textMuted;
+    const nivo = izbran.owned ? izbran.tier ?? 1 : null;
+    // A locked hero stands there as a silhouette of its final form until a form is picked.
+    const jeSilhueta = nivo === null && predogled === null;
+    const nivoNaOdru = predogled ?? nivo ?? HERO_TIER_COUNT;
+    const naMaksimumu = nivo !== null && nivo >= HERO_TIER_COUNT;
+    const strosek = nivo === null ? izbran.unlock_cost : heroUpgradeCost(nivo);
+    const manjka = Math.max(0, strosek - kovanci);
+
+    return (
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.sm }]}
+        showsVerticalScrollIndicator={false}
+        alwaysBounceVertical={false}>
+        <View
+          style={styles.stage}
+          onLayout={izmeriOder}
+          onTouchStart={skrijNamig}
+          accessible
+          accessibilityLabel={`${izbran.name}, ${nivo === null ? 'locked' : `level ${nivo}`}`}>
+          {oder.width > 0 && (
+            <HeroStage
+              ref={oderRef}
+              slug={izbran.slug}
+              tier={nivoNaOdru}
+              width={oder.width}
+              height={oder.height}
+              rarityColor={barvaRedkosti}
+              locked={jeSilhueta}
+              interactive
+              showFloor
+              active={vFokusu}
+            />
+          )}
+          {!namigViden && (
+            <Animated.View entering={FadeIn.delay(900).duration(250)} exiting={FadeOut.duration(150)} style={styles.hint} pointerEvents="none">
+              <ThemedText type="caption" variant="secondary">Tap, throw or hold {izbran.name}</ThemedText>
+            </Animated.View>
+          )}
+        </View>
+
+        <View style={styles.details}>
+          <View style={styles.nameRow}>
+            <View style={styles.nameBlock}>
+              <ThemedText type="h2" numberOfLines={1}>{izbran.name}</ThemedText>
+              <ThemedText type="bodySmall" style={{ color: barvaRedkosti }}>{RARITY_LABELS[izbran.rarity]}</ThemedText>
+            </View>
+            {nivo !== null && (
+              izbran.is_active ? (
+                <View style={[styles.chip, styles.chipActive]}>
+                  <IconSymbol name="star.fill" size={12} color={AuroraColors.onPrimary} />
+                  <ThemedText type="bodySmall" lightColor={AuroraColors.onPrimary} darkColor={AuroraColors.onPrimary}>Active</ThemedText>
+                </View>
+              ) : (
+                <Pressable
+                  style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}
+                  hitSlop={8}
+                  onPress={() => obdelajAktivacijo(izbran)}
+                  accessibilityRole="button">
+                  <ThemedText type="bodySmall">Make active</ThemedText>
+                </Pressable>
+              )
+            )}
+          </View>
+
+          <View style={styles.levelRow}>
+            <ThemedText type="bodySmall" variant="secondary" style={styles.levelText}>
+              {nivo === null ? 'Locked' : naMaksimumu ? 'Max level' : `Level ${nivo}`}
+            </ThemedText>
+            <View style={styles.levelBar}>
+              {Array.from({ length: HERO_TIER_COUNT }, (_, i) => (
+                <View
+                  key={i}
+                  style={[styles.levelStep, nivo !== null && i < nivo && { backgroundColor: barvaRedkosti }]}
+                />
+              ))}
+            </View>
+          </View>
+
+          <HeroForms
+            slug={izbran.slug}
+            ownedTier={nivo}
+            shownTier={jeSilhueta ? null : nivoNaOdru}
+            onPreview={(tier) => {
+              if (!zaseden) setPredogled(tier === nivo ? null : tier);
+            }}
+          />
+
+          {!naMaksimumu && (
+            <GradientButton
+              label={
+                manjka > 0
+                  ? `${manjka} more coins to ${nivo === null ? 'unlock' : 'level up'}`
+                  : `${nivo === null ? 'Unlock' : 'Level up'} for ${strosek}`
+              }
+              icon="coins.fill"
+              // Nothing is bought off last time's levels and prices.
+              disabled={manjka > 0 || nalaganje}
+              busy={zaseden}
+              onPress={() => (nivo === null ? obdelajOdklepanje(izbran) : void obdelajNadgradnjo(izbran))}
+            />
+          )}
+        </View>
+
+        <HeroRoster
+          heroes={junaki}
+          selectedId={izbran.hero_id}
+          onSelect={izberiJunaka}
+          rows={visinaOkna >= TWO_ROW_HEIGHT ? 2 : 1}
+        />
+      </ScrollView>
+    );
+  };
 
   return (
-    <ThemedView style={styles.container}>
-      <ScreenHeader
-        title="Heroes"
-        subtitle={junaki.length > 0 ? `${steviloOdklenjenih}/${junaki.length} unlocked` : undefined}
-        onBack={() => usmerjevalnik.back()}
-      />
-
-      {nalaganje ? (
-        <View style={styles.loadingContainer}>
-          <ThemedText type="body" variant="secondary">Loading...</ThemedText>
-        </View>
-      ) : (
-        <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_HEIGHT + insets.bottom + Spacing.lg }]}
-          refreshControl={<RefreshControl refreshing={osvezevanje} onRefresh={osveziPodatke} tintColor={AuroraColors.primary} />}
-          showsVerticalScrollIndicator={false}>
-          <GlassCard style={styles.coinCard}>
-            <View style={styles.coinRow}>
-              <IconSymbol name="coins.fill" size={26} color={AuroraColors.accentAmber} />
-              <View style={{ flex: 1 }}>
-                <ThemedText type="h2" variant="primary">{kovanci}</ThemedText>
-                <ThemedText type="bodySmall" variant="muted">Coins available</ThemedText>
-              </View>
-            </View>
-          </GlassCard>
-
-          <View style={styles.grid}>
-            {junaki.map((junak) => {
-              const rarityColor = RARITY_COLORS[junak.rarity] ?? AuroraColors.textMuted;
-              const tier = junak.tier ?? 1;
-              const naMaksimumu = tier >= HERO_TIER_COUNT;
-              const zaseden = obdelavaId === junak.hero_id;
-
-              return (
-                <TouchableOpacity
-                  key={junak.hero_id}
-                  style={[styles.tile, { borderColor: junak.owned ? rarityColor : AuroraColors.border }]}
-                  activeOpacity={0.75}
-                  disabled={zaseden}
-                  onPress={() => (junak.owned ? obdelajAktivacijo(junak) : obdelajOdklepanje(junak))}>
-                  {junak.is_active && (
-                    <View style={[styles.activeBadge, { backgroundColor: AuroraColors.primary }]}>
-                      <IconSymbol name="star.fill" size={10} color={AuroraColors.onPrimary} />
-                    </View>
-                  )}
-
-                  <View style={[styles.spriteWrap, !junak.owned && styles.spriteLocked]}>
-                    <HeroSprite slug={junak.slug} tier={junak.owned ? tier : 1} size={64} animated={false} />
-                    {!junak.owned && (
-                      <View style={styles.lockOverlay}>
-                        <IconSymbol name="lock.fill" size={16} color={AuroraColors.textMuted} />
-                      </View>
-                    )}
-                  </View>
-
-                  <ThemedText type="bodySmall" numberOfLines={1} style={styles.tileName}>
-                    {junak.name}
-                  </ThemedText>
-                  <ThemedText type="caption" style={{ color: rarityColor }}>
-                    {RARITY_LABELS[junak.rarity]}
-                  </ThemedText>
-
-                  {junak.owned ? (
-                    <>
-                      <ThemedText type="caption" variant="muted" style={styles.tierText}>
-                        Level {tier}/{HERO_TIER_COUNT}
-                      </ThemedText>
-                      {naMaksimumu ? (
-                        <View style={styles.maxChip}>
-                          <ThemedText type="caption" variant="muted">MAX</ThemedText>
-                        </View>
-                      ) : (
-                        <TouchableOpacity
-                          style={styles.upgradeChip}
-                          disabled={zaseden}
-                          onPress={() => obdelajNadgradnjo(junak)}>
-                          <IconSymbol name="coins.fill" size={10} color={AuroraColors.onPrimary} />
-                          <ThemedText type="caption" lightColor={AuroraColors.onPrimary} darkColor={AuroraColors.onPrimary}>
-                            {heroUpgradeCost(tier)}
-                          </ThemedText>
-                        </TouchableOpacity>
-                      )}
-                    </>
-                  ) : (
-                    <View style={styles.unlockChip}>
-                      <IconSymbol name="coins.fill" size={10} color={AuroraColors.text} />
-                      <ThemedText type="caption">{junak.unlock_cost}</ThemedText>
-                    </View>
-                  )}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </ScrollView>
-      )}
-    </ThemedView>
+    <GestureHandlerRootView style={styles.root}>
+      <ThemedView style={styles.container}>
+        <ScreenHeader
+          title="Heroes"
+          subtitle={junaki.length > 0 ? `${steviloOdklenjenih} of ${junaki.length} unlocked` : undefined}
+          onBack={() => usmerjevalnik.back()}
+        />
+        {!nalaganje && junaki.length > 0 && (
+          <Pressable
+            style={[styles.coins, { top: insets.top + Spacing.md }]}
+            hitSlop={8}
+            onPress={() => usmerjevalnik.push('/store')}
+            accessibilityRole="button"
+            accessibilityLabel={`${kovanci} coins. Open the store`}>
+            <IconSymbol name="coins.fill" size={14} color={AuroraColors.accentAmber} />
+            <ThemedText type="bodyBold" style={styles.coinsText}>{kovanci}</ThemedText>
+          </Pressable>
+        )}
+        {vsebina()}
+      </ThemedView>
+    </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   container: { flex: 1, backgroundColor: 'transparent' },
-  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  content: { padding: Spacing.md },
-  coinCard: { marginBottom: Spacing.lg },
-  coinRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, justifyContent: 'space-between' },
-  tile: {
-    width: '31%',
-    alignItems: 'center',
-    gap: 2,
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: 4,
-    borderRadius: BorderRadius.large,
-    borderWidth: 1.5,
-    backgroundColor: AuroraColors.surfaceSolid,
-    marginBottom: Spacing.sm,
-  },
-  activeBadge: {
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  coins: {
     position: 'absolute',
-    top: 6,
-    right: 6,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+    right: Spacing.md,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 1,
-  },
-  spriteWrap: {
-    width: 64,
-    height: 64,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 2,
-  },
-  spriteLocked: {
-    opacity: 0.35,
-  },
-  lockOverlay: {
-    position: 'absolute',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '100%',
-    height: '100%',
-  },
-  tileName: {
-    textAlign: 'center',
-  },
-  tierText: {
-    marginTop: 2,
-  },
-  maxChip: {
-    marginTop: 4,
-    paddingVertical: 3,
-    paddingHorizontal: 8,
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 14,
     borderRadius: BorderRadius.full,
     borderWidth: 1,
     borderColor: AuroraColors.border,
+    backgroundColor: AuroraColors.surface,
   },
-  upgradeChip: {
+  coinsText: { fontVariant: ['tabular-nums'] },
+  // Grows to fill whatever the rest leaves over; scrolls only if it all can't fit.
+  content: { flexGrow: 1, gap: Spacing.sm + 4 },
+  stage: { flexGrow: 1, minHeight: MIN_STAGE_HEIGHT },
+  hint: { position: 'absolute', top: Spacing.sm, alignSelf: 'center' },
+  details: { paddingHorizontal: Spacing.md, gap: Spacing.sm + 2 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  nameBlock: { flex: 1 },
+  chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    marginTop: 4,
-    paddingVertical: 3,
-    paddingHorizontal: 8,
-    borderRadius: BorderRadius.full,
-    backgroundColor: AuroraColors.primary,
-  },
-  unlockChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    marginTop: 4,
-    paddingVertical: 3,
-    paddingHorizontal: 8,
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 16,
     borderRadius: BorderRadius.full,
     borderWidth: 1,
-    borderColor: AuroraColors.border,
+    borderColor: AuroraColors.textFaint,
   },
+  chipActive: { backgroundColor: AuroraColors.primary, borderColor: AuroraColors.primary },
+  chipPressed: { backgroundColor: AuroraColors.surfaceStrong },
+  levelRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  levelText: { minWidth: 62, fontVariant: ['tabular-nums'] },
+  levelBar: { flex: 1, flexDirection: 'row', gap: 3 },
+  levelStep: { flex: 1, height: 6, borderRadius: 2, backgroundColor: AuroraColors.surfaceStrong },
 });

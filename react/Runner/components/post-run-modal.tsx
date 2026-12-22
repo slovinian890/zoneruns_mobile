@@ -1,21 +1,24 @@
-import { StyleSheet, View, ScrollView, TextInput, TouchableOpacity, Modal, Alert, Switch } from 'react-native';
+import { StyleSheet, View, TextInput, TouchableOpacity, Alert, Keyboard, Switch } from 'react-native';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ViewShot from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
-import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { AuroraColors, Colors, Spacing, BorderRadius } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { HexTerritoryPreview } from '@/components/hex-territory-preview';
+import { CompetitiveToggle } from '@/components/competitive-toggle';
+import { RunTileStats } from '@/components/run-tile-stats';
+import { DragDismissSheet } from '@/components/ui/drag-dismiss-sheet';
 import { StatBlock } from '@/components/ui/stat-block';
 import { useExportResolution } from '@/hooks/use-export-resolution';
 import { createPost } from '@/services/socialService';
 import { ClaimTerritoryResult, Run, RouteData } from '@/services/supabase';
 import { intervalToSeconds, calculatePace } from '@/services/runsService';
-import { formatArea, distanceMeters, territoryResultMessage, hasClaimedToday } from '@/services/territoryService';
+import { formatArea, distanceMeters, territoryResultMessage } from '@/services/territoryService';
+import { getCompetitiveAllowance, hasCompetitiveRunLeft } from '@/services/competitiveRunService';
 import { besedaZaKovance } from '@/services/coinsService';
 import { getPlaceLabel } from '@/services/notificationsService';
 import { getCurrentUser } from '@/services/authService';
@@ -87,7 +90,7 @@ function formatDurationLabel(totalSeconds: number): string {
   return `${minute}:${sek.toString().padStart(2, '0')}`;
 }
 
-/** Client-side mirror of supabase/functions/_shared/importRun.ts's localDateAndTime (date part only) — needed to ask has_claimed_on about the run's own local day, not "today" on the device. */
+/** Client-side mirror of supabase/functions/_shared/importRun.ts's localDateAndTime (date part only) — needed to ask about the allowance of the run's own local day, not "today" on the device. */
 function localRunDateYmd(startedAtUtc: string, utcOffsetSeconds: number): string {
   const shifted = new Date(new Date(startedAtUtc).getTime() + utcOffsetSeconds * 1000);
   return shifted.toISOString().slice(0, 10);
@@ -102,7 +105,10 @@ interface PhoneModeProps {
   mode?: 'phone';
   visible: boolean;
   run: Run | null;
+  /** Null until the run is switched to competitive. */
   territoryResult: ClaimTerritoryResult | null;
+  /** The run was just made competitive and its territory captured. */
+  onCompetitive: (result: ClaimTerritoryResult) => void;
   coinsEarned?: number;
   onClose: () => void;
   onPost: () => void;
@@ -119,7 +125,7 @@ interface WatchModeProps {
   onPosted: () => void;
   /** Called once the run has been discarded and removed from the queue. */
   onDiscarded: () => void;
-  /** "Later" / closing any other way — the run stays in the queue untouched. */
+  /** Dragged down (or Android back) — the run stays in the queue untouched. */
   onLater: () => void;
 }
 
@@ -141,7 +147,7 @@ export default function PostRunModal(props: PostRunModalProps) {
   // every effect/handler below checks `isWatchMode` itself and no-ops for
   // phone mode, so none of this changes phone-mode behavior at all. ──
   const [claimChoice, setClaimChoice] = useState(true);
-  const [alreadyClaimedToday, setAlreadyClaimedToday] = useState<boolean | null>(null);
+  const [dailyLimitReached, setDailyLimitReached] = useState<boolean | null>(null);
   const [discarding, setDiscarding] = useState(false);
 
   const watchKey = props.mode === 'watch' ? (props.pending?.workoutUuid ?? null) : null;
@@ -158,25 +164,22 @@ export default function PostRunModal(props: PostRunModalProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watchKey]);
 
-  // Whether territory was already claimed on THIS run's own local day —
-  // needed for decideDefaultClaimChoice's "Already claimed today" case.
+  // Whether THIS run's own local day has no competitive runs left —
+  // needed for decideDefaultClaimChoice's daily-limit case.
   // Defaults to null ("still checking") while in flight; the claim-choice
   // toggle stays conservatively disabled until this resolves.
   useEffect(() => {
     if (props.mode !== 'watch' || !props.pending) {
-      setAlreadyClaimedToday(null);
+      setDailyLimitReached(null);
       return;
     }
     let cancelled = false;
-    setAlreadyClaimedToday(null);
+    setDailyLimitReached(null);
     const localDate = localRunDateYmd(props.pending.startedAtUtc, props.pending.utcOffsetSeconds);
-    hasClaimedToday(localDate)
-      .then((v) => {
-        if (!cancelled) setAlreadyClaimedToday(v);
-      })
-      .catch(() => {
-        if (!cancelled) setAlreadyClaimedToday(false);
-      });
+    getCompetitiveAllowance(localDate).then((allowance) => {
+      // Couldn't check: offer the choice anyway, the server decides on Post.
+      if (!cancelled) setDailyLimitReached(!!allowance && !hasCompetitiveRunLeft(allowance));
+    });
     return () => {
       cancelled = true;
     };
@@ -198,9 +201,9 @@ export default function PostRunModal(props: PostRunModalProps) {
         gapMeters,
         startedAtUtc: pending.startedAtUtc,
         nowUtc: new Date().toISOString(),
-        // Conservative while the already-claimed-today check is still in
+        // Conservative while the daily-limit check is still in
         // flight (null) — never offer Yes before we actually know.
-        alreadyClaimedToday: alreadyClaimedToday ?? true,
+        dailyLimitReached: dailyLimitReached ?? true,
       })
     : null;
   const claimDisabled = !!claimDefault?.disabledReason;
@@ -422,298 +425,271 @@ export default function PostRunModal(props: PostRunModalProps) {
   // territoryResult's shape, widened just enough to also accept the watch
   // flow's not-yet-posted state (null = "hasn't run through claim at all
   // yet", same as a phone run before its claim call resolves).
-  const territoryResult: ClaimTerritoryResult | null = props.mode === 'phone' ? props.territoryResult : null;
+  const territoryResult: ClaimTerritoryResult | null = props.mode !== 'watch' ? props.territoryResult : null;
   const ozemljeZaseženo = !!territoryResult?.success;
   const ukradenoSkupaj = (territoryResult?.stolen ?? []).reduce((v, s) => v + s.area_m2, 0);
 
   const headerTitle = props.mode === 'watch' ? 'Review watch run' : 'Post your run';
-  const onCloseAny = props.mode === 'watch' ? props.onLater : props.onClose;
+  const onCloseAny = () => {
+    if (props.mode === 'watch') {
+      props.onLater();
+      return;
+    }
+    // This component stays mounted between runs, so an unposted caption would otherwise reappear on the next one.
+    setOpis('');
+    props.onClose();
+  };
+
+  const potrdiObjavo = () => {
+    Keyboard.dismiss();
+    void (props.mode === 'watch' ? objaviTekIzUre() : obdelajObjavo());
+  };
 
   return (
-    <Modal visible={props.visible} transparent animationType="slide" onRequestClose={onCloseAny}>
-      <View style={styles.overlay}>
-        {/* Always the dark card color, never '#FFFFFF' — every text color in
-            this modal comes from the Aurora theme, which (see Colors.light
-            === Colors.dark in constants/theme.ts) renders the same near-white
-            regardless of the device's light/dark setting. A light-mode-only
-            white background here was the one place that forgot that, which
-            made most of this modal's text render white-on-white and vanish
-            for anyone not in dark mode. */}
-        <ThemedView style={[styles.modal, { backgroundColor: barve.card }]}>
-          {/* Header */}
-          <View style={[styles.header, { backgroundColor: barve.primary }]}>
-            <View style={{ flex: 1 }}>
-              <ThemedText style={styles.headerTitle}>{headerTitle}</ThemedText>
-              {props.mode === 'watch' && props.queuePosition.total > 1 && (
-                <ThemedText style={styles.headerSubtitle}>
-                  {props.queuePosition.index + 1} of {props.queuePosition.total}
-                </ThemedText>
-              )}
-            </View>
-            <TouchableOpacity onPress={onCloseAny} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
-              <IconSymbol name="xmark" size={24} color="#FFFFFF" />
+    <DragDismissSheet
+      visible={props.visible}
+      onClose={onCloseAny}
+      contentContainerStyle={[styles.content, { paddingBottom: 20 + insets.bottom }]}
+      header={
+        // Post lives up here, not under the caption, so the keyboard never covers it.
+        <View style={styles.header}>
+          <View style={{ flex: 1 }}>
+            <ThemedText type="h3">{headerTitle}</ThemedText>
+            {props.mode === 'watch' && props.queuePosition.total > 1 && (
+              <ThemedText type="caption" variant="secondary">
+                {props.queuePosition.index + 1} of {props.queuePosition.total}
+              </ThemedText>
+            )}
+          </View>
+          <TouchableOpacity
+            style={[styles.postButton, objavljanje && { opacity: 0.6 }]}
+            onPress={potrdiObjavo}
+            disabled={objavljanje || discarding}
+            hitSlop={8}
+            accessibilityRole="button">
+            <ThemedText type="bodyBold" style={styles.postButtonText}>
+              {objavljanje ? 'Posting...' : props.mode === 'watch' ? 'Post' : 'Post to Feed'}
+            </ThemedText>
+          </TouchableOpacity>
+        </View>
+      }>
+      {/* First thing in the sheet, so it isn't missed below the tall summary card */}
+      {props.mode !== 'watch' && (
+        <View style={styles.competitiveWrap}>
+          <CompetitiveToggle
+            key={props.run!.id}
+            run={props.run!}
+            onCounted={props.onCompetitive}
+            onOpenPaywall={() => {
+              // A route can't open above this sheet. The switch stays available in the Runs tab.
+              onCloseAny();
+              usmerjevalnik.push('/premium-paywall');
+            }}
+          />
+        </View>
+      )}
+
+      {/* Summary card — captured for sharing (Instagram Stories etc.) in phone mode */}
+      <View style={styles.shareCardHeaderRow}>
+        <ThemedText type="bodyBold">Run summary</ThemedText>
+        {props.mode !== 'watch' && (
+          <View style={styles.shareCardHeaderActions}>
+            {imaPot && (
+              <TouchableOpacity
+                onPress={() => {
+                  onCloseAny();
+                  usmerjevalnik.push(`/replay?runId=${summary.id}`);
+                }}
+                style={styles.shareIconButton}
+                activeOpacity={0.7}>
+                <IconSymbol name="play.fill" size={14} color={AuroraColors.primary} />
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              onPress={deliKartico}
+              disabled={deljenje}
+              style={[styles.shareIconButton, deljenje && { opacity: 0.6 }]}
+              activeOpacity={0.7}>
+              <IconSymbol name="square.and.arrow.up" size={16} color={AuroraColors.primary} />
             </TouchableOpacity>
           </View>
+        )}
+      </View>
 
-          <ScrollView
-            style={styles.scrollArea}
-            contentContainerStyle={[styles.content, { paddingBottom: 20 + insets.bottom }]}
-            showsVerticalScrollIndicator={false}>
-            {/* Summary card — captured for sharing (Instagram Stories etc.) in phone mode */}
-            <View style={styles.shareCardHeaderRow}>
-              <ThemedText type="bodyBold">Run summary</ThemedText>
-              {props.mode === 'phone' && (
-                <View style={styles.shareCardHeaderActions}>
-                  {imaPot && (
-                    <TouchableOpacity
-                      onPress={() => {
-                        props.onClose();
-                        usmerjevalnik.push(`/replay?runId=${summary.id}`);
-                      }}
-                      style={styles.shareIconButton}
-                      activeOpacity={0.7}>
-                      <IconSymbol name="play.fill" size={14} color={AuroraColors.primary} />
-                    </TouchableOpacity>
-                  )}
-                  <TouchableOpacity
-                    onPress={deliKartico}
-                    disabled={deljenje}
-                    style={[styles.shareIconButton, deljenje && { opacity: 0.6 }]}
-                    activeOpacity={0.7}>
-                    <IconSymbol name="square.and.arrow.up" size={16} color={AuroraColors.primary} />
-                  </TouchableOpacity>
-                </View>
-              )}
+      <ViewShot ref={kartcaRef} options={captureOptions} onLayout={onLayoutKartice} style={styles.shareCardWrap}>
+        <View style={styles.shareCard}>
+          <ThemedText type="caption" variant="muted" style={styles.shareCardDate}>
+            {summary.title.toUpperCase()}
+          </ThemedText>
+
+          {!!summary.recordedOn && (
+            <View style={styles.watchBadgeRow}>
+              {/* No watch glyph exists in ICON_MAPPING (components/ui/icon-symbol.tsx) and an unmapped
+                  name silently falls back to a generic circle — the text alone is clearer than that. */}
+              <ThemedText type="caption" variant="muted">
+                ⌚️ Recorded on {summary.recordedOn}
+              </ThemedText>
             </View>
+          )}
 
-            <ViewShot ref={kartcaRef} options={captureOptions} onLayout={onLayoutKartice} style={styles.shareCardWrap}>
-              <View style={styles.shareCard}>
-                <ThemedText type="caption" variant="muted" style={styles.shareCardDate}>
-                  {summary.title.toUpperCase()}
-                </ThemedText>
+          {imaPot && (
+            <View style={styles.shareCardMap}>
+              <HexTerritoryPreview
+                route={summary.route!}
+                trailColor={summary.route?.trailColor}
+                seed={summary.id}
+                height={280}
+                claimed={ozemljeZaseženo}
+              />
+            </View>
+          )}
 
-                {!!summary.recordedOn && (
-                  <View style={styles.watchBadgeRow}>
-                    {/* No watch glyph exists in ICON_MAPPING (components/ui/icon-symbol.tsx) and an unmapped
-                        name silently falls back to a generic circle — the text alone is clearer than that. */}
-                    <ThemedText type="caption" variant="muted">
-                      ⌚️ Recorded on {summary.recordedOn}
-                    </ThemedText>
-                  </View>
-                )}
+          <View style={styles.heroStat}>
+            <ThemedText type="h1" style={styles.heroValue}>{summary.distanceKm.toFixed(2)}</ThemedText>
+            <ThemedText type="caption" variant="muted" style={styles.heroLabel}>KILOMETERS</ThemedText>
+          </View>
 
-                {imaPot && (
-                  <View style={styles.shareCardMap}>
-                    <HexTerritoryPreview
-                      route={summary.route!}
-                      trailColor={summary.route?.trailColor}
-                      seed={summary.id}
-                      height={280}
-                      claimed={ozemljeZaseženo}
-                    />
-                  </View>
-                )}
+          <StatBlock
+            stats={[
+              { value: formatDurationLabel(summary.durationSec), label: 'time' },
+              { value: summary.pace, label: 'pace/km' },
+            ]}
+          />
 
-                <View style={styles.heroStat}>
-                  <ThemedText type="h1" style={styles.heroValue}>{summary.distanceKm.toFixed(2)}</ThemedText>
-                  <ThemedText type="caption" variant="muted" style={styles.heroLabel}>KILOMETERS</ThemedText>
-                </View>
+          {/* Watch-mode only — phone mode's card never showed an HR/elevation row
+              before this refactor, and run.avg_heart_rate/elevation_m can be
+              populated on a phone run too, so this must stay gated on mode, not
+              just on the values being present, or phone runs gain a new row. */}
+          {props.mode === 'watch' && (!!summary.avgHr || !!summary.elevationM) && (
+            <StatBlock
+              stats={[
+                ...(summary.avgHr ? [{ value: `${summary.avgHr}${summary.maxHr ? ` / ${summary.maxHr}` : ''}`, label: 'avg / max hr' }] : []),
+                ...(summary.elevationM ? [{ value: `${Math.round(summary.elevationM)} m`, label: 'elevation' }] : []),
+              ]}
+            />
+          )}
 
+          {props.mode !== 'watch' && !!props.coinsEarned && (
+            <View style={styles.coinsRow}>
+              <IconSymbol name="coins.fill" size={16} color={AuroraColors.accentAmber} />
+              <ThemedText type="bodyBold" lightColor={AuroraColors.accentAmber} darkColor={AuroraColors.accentAmber}>
+                +{props.coinsEarned} {besedaZaKovance(props.coinsEarned)}
+              </ThemedText>
+            </View>
+          )}
+
+          {props.mode !== 'watch' ? (
+            ozemljeZaseženo && (
+              <View style={styles.zoneStatsWrap}>
                 <StatBlock
                   stats={[
-                    { value: formatDurationLabel(summary.durationSec), label: 'time' },
-                    { value: summary.pace, label: 'pace/km' },
+                    {
+                      value: formatArea(territoryResult!.claimed_area_m2 ?? 0),
+                      label: ukradenoSkupaj > 0 ? 'gained' : 'territory gained',
+                    },
+                    ...(ukradenoSkupaj > 0 ? [{ value: formatArea(ukradenoSkupaj), label: 'cleared' }] : []),
                   ]}
                 />
-
-                {/* Watch-mode only — phone mode's card never showed an HR/elevation row
-                    before this refactor, and run.avg_heart_rate/elevation_m can be
-                    populated on a phone run too, so this must stay gated on mode, not
-                    just on the values being present, or phone runs gain a new row. */}
-                {props.mode === 'watch' && (!!summary.avgHr || !!summary.elevationM) && (
-                  <StatBlock
-                    stats={[
-                      ...(summary.avgHr ? [{ value: `${summary.avgHr}${summary.maxHr ? ` / ${summary.maxHr}` : ''}`, label: 'avg / max hr' }] : []),
-                      ...(summary.elevationM ? [{ value: `${Math.round(summary.elevationM)} m`, label: 'elevation' }] : []),
-                    ]}
-                  />
-                )}
-
-                {props.mode === 'phone' && !!props.coinsEarned && (
+                <RunTileStats result={territoryResult!} />
+                {!!territoryResult!.bounty_earned && (
                   <View style={styles.coinsRow}>
-                    <IconSymbol name="coins.fill" size={16} color={AuroraColors.accentAmber} />
+                    <IconSymbol name="bounty.fill" size={16} color={AuroraColors.accentAmber} />
                     <ThemedText type="bodyBold" lightColor={AuroraColors.accentAmber} darkColor={AuroraColors.accentAmber}>
-                      +{props.coinsEarned} {besedaZaKovance(props.coinsEarned)}
+                      +{territoryResult!.bounty_earned} {besedaZaKovance(territoryResult!.bounty_earned)} from bounty
                     </ThemedText>
                   </View>
                 )}
-
-                {props.mode === 'phone' ? (
-                  ozemljeZaseženo ? (
-                    <View style={styles.zoneStatsWrap}>
-                      <StatBlock
-                        stats={[
-                          {
-                            value: formatArea(territoryResult!.claimed_area_m2 ?? 0),
-                            label: ukradenoSkupaj > 0 ? 'gained' : 'territory gained',
-                          },
-                          ...(ukradenoSkupaj > 0 ? [{ value: formatArea(ukradenoSkupaj), label: 'cleared' }] : []),
-                          ...(territoryResult!.weakened_count
-                            ? [{ value: String(territoryResult!.weakened_count), label: 'weakened' }]
-                            : []),
-                        ]}
-                      />
-                      {!!territoryResult!.bounty_earned && (
-                        <View style={styles.coinsRow}>
-                          <IconSymbol name="bounty.fill" size={16} color={AuroraColors.accentAmber} />
-                          <ThemedText type="bodyBold" lightColor={AuroraColors.accentAmber} darkColor={AuroraColors.accentAmber}>
-                            +{territoryResult!.bounty_earned} {besedaZaKovance(territoryResult!.bounty_earned)} from bounty
-                          </ThemedText>
-                        </View>
-                      )}
-                    </View>
-                  ) : (
-                    <ThemedText type="caption" variant="muted" style={styles.noZoneHint}>
-                      {territoryResult?.reason === 'daily_limit_reached'
-                        ? 'You can only claim territory once a day — try again tomorrow'
-                        : territoryResult?.reason === 'too_few_points'
-                          ? 'Not enough GPS points were recorded to claim this run'
-                          : !territoryResult
-                            ? 'Close the loop back to the start to claim territory'
-                            : 'Territory claim failed'}
-                    </ThemedText>
-                  )
-                ) : (
-                  // Watch mode: a PREVIEW of what posting would do, not a
-                  // real claim yet — nothing has been uploaded. Only the
-                  // gap/loop fact is shown (not an estimated tile count,
-                  // which would mean duplicating the server's own PostGIS
-                  // claim algorithm client-side — the kind of drift that
-                  // already caused a real bug once in this codebase, see
-                  // migrations/027_fix_hex_area_latitude_bug.sql).
-                  <View style={styles.zoneStatsWrap}>
-                    <ThemedText type="caption" variant="muted" style={{ textAlign: 'center' }}>
-                      {gapMeters == null
-                        ? 'Not enough GPS points to preview a loop'
-                        : gapMeters <= 40
-                          ? `✓ Loop closed (gap ${Math.round(gapMeters)} m) — posting can claim territory`
-                          : `Loop not closed — gap ${Math.round(gapMeters)} m`}
-                    </ThemedText>
-                  </View>
-                )}
-
-                <View style={styles.brandingRow}>
-                  <IconSymbol name="hexagon.fill" size={12} color={AuroraColors.primary} />
-                  <ThemedText type="caption" variant="muted">ZoneRuns</ThemedText>
-                </View>
               </View>
-            </ViewShot>
-
-            {/* Count for territory — watch mode only */}
-            {props.mode === 'watch' && (
-              <View style={styles.claimToggleRow}>
-                <View style={{ flex: 1 }}>
-                  <ThemedText style={styles.label}>Count for territory</ThemedText>
-                  {claimDisabled && (
-                    <ThemedText type="caption" variant="muted">{claimDefault?.disabledReason}</ThemedText>
-                  )}
-                </View>
-                <Switch
-                  value={effectiveClaimChoice}
-                  onValueChange={(v) => void setClaimChoiceInQueue(v)}
-                  disabled={claimDisabled}
-                  trackColor={{ true: barve.primary }}
-                />
-              </View>
-            )}
-
-            {/* Caption input */}
-            <View style={styles.inputContainer}>
-              <ThemedText style={styles.label}>What&apos;s on your mind?</ThemedText>
-              <TextInput
-                style={[
-                  styles.input,
-                  {
-                    backgroundColor: barve.background,
-                    borderColor: barve.primary,
-                    color: barve.text,
-                  },
-                ]}
-                value={opis}
-                onChangeText={props.mode === 'watch' ? setOpisInQueue : setOpis}
-                placeholder="Share your running experience..."
-                placeholderTextColor={barve.icon}
-                multiline
-                numberOfLines={4}
-                maxLength={280}
-              />
-              <ThemedText style={styles.charCount}>{opis.length}/280</ThemedText>
+            )
+          ) : (
+            // Watch mode: a PREVIEW of what posting would do, not a
+            // real claim yet — nothing has been uploaded. Only the
+            // gap/loop fact is shown (not an estimated tile count,
+            // which would mean duplicating the server's own PostGIS
+            // claim algorithm client-side — the kind of drift that
+            // already caused a real bug once in this codebase, see
+            // migrations/027_fix_hex_area_latitude_bug.sql).
+            <View style={styles.zoneStatsWrap}>
+              <ThemedText type="caption" variant="muted" style={{ textAlign: 'center' }}>
+                {gapMeters == null
+                  ? 'Not enough GPS points to preview a loop'
+                  : gapMeters <= 40
+                    ? `✓ Loop closed (gap ${Math.round(gapMeters)} m) — posting can claim territory`
+                    : `Loop not closed — gap ${Math.round(gapMeters)} m`}
+              </ThemedText>
             </View>
+          )}
 
-            {/* Post */}
-            <TouchableOpacity
-              style={[styles.postButton, { backgroundColor: barve.primary }, objavljanje && { opacity: 0.6 }]}
-              onPress={props.mode === 'watch' ? objaviTekIzUre : obdelajObjavo}
-              disabled={objavljanje || discarding}>
-              <ThemedText style={styles.postButtonText}>
-                {objavljanje ? 'Posting...' : props.mode === 'watch' ? 'Post' : 'Post to Feed'}
-              </ThemedText>
-            </TouchableOpacity>
+          <View style={styles.brandingRow}>
+            <IconSymbol name="hexagon.fill" size={12} color={AuroraColors.primary} />
+            <ThemedText type="caption" variant="muted">ZoneRuns</ThemedText>
+          </View>
+        </View>
+      </ViewShot>
 
-            {/* Discard (watch) / Skip (phone) — Skip never had a `disabled`
-                prop originally (Skip could always be pressed, even mid-post);
-                that's preserved by only disabling this for the new watch path. */}
-            <TouchableOpacity
-              style={styles.skipButton}
-              onPress={props.mode === 'watch' ? zavrziTekIzUre : props.onClose}
-              disabled={props.mode === 'watch' && (objavljanje || discarding)}>
-              <ThemedText style={[styles.skipButtonText, { color: props.mode === 'watch' ? AuroraColors.danger : barve.icon }]}>
-                {discarding ? 'Discarding...' : props.mode === 'watch' ? 'Discard' : 'Skip'}
-              </ThemedText>
-            </TouchableOpacity>
-          </ScrollView>
-        </ThemedView>
+      {/* Competitive — a watch run isn't saved yet, so its choice is applied by Post */}
+      {props.mode === 'watch' && (
+        <View style={styles.claimToggleRow}>
+          <View style={{ flex: 1 }}>
+            <ThemedText style={styles.label}>Competitive</ThemedText>
+            {claimDisabled && (
+              <ThemedText type="caption" variant="muted">{claimDefault?.disabledReason}</ThemedText>
+            )}
+          </View>
+          <Switch
+            value={effectiveClaimChoice}
+            onValueChange={(v) => void setClaimChoiceInQueue(v)}
+            disabled={claimDisabled}
+            trackColor={{ true: AuroraColors.zoneMine }}
+          />
+        </View>
+      )}
+
+      {/* Caption input */}
+      <View style={styles.inputContainer}>
+        <ThemedText style={styles.label}>What&apos;s on your mind?</ThemedText>
+        <TextInput
+          style={[
+            styles.input,
+            {
+              backgroundColor: barve.background,
+              borderColor: barve.primary,
+              color: barve.text,
+            },
+          ]}
+          value={opis}
+          onChangeText={props.mode === 'watch' ? setOpisInQueue : setOpis}
+          placeholder="Share your running experience..."
+          placeholderTextColor={barve.icon}
+          multiline
+          numberOfLines={4}
+          maxLength={280}
+        />
+        <ThemedText style={styles.charCount}>{opis.length}/280</ThemedText>
       </View>
-    </Modal>
+
+      {/* Watch mode only — a phone run is already saved, so closing is just dragging the sheet down. */}
+      {props.mode === 'watch' && (
+        <TouchableOpacity
+          style={styles.discardButton}
+          onPress={zavrziTekIzUre}
+          disabled={objavljanje || discarding}>
+          <ThemedText type="bodySmall" style={styles.discardButtonText}>
+            {discarding ? 'Discarding...' : 'Discard'}
+          </ThemedText>
+        </TouchableOpacity>
+      )}
+    </DragDismissSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'flex-end',
-  },
-  modal: {
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    // A bare maxHeight here is an *indefinite* size to Yoga (content-based,
-    // only clamped afterward) — the scrollArea's flex: 1 below needs a
-    // definite parent height to resolve against, so with only maxHeight it
-    // collapses to ~0 and only the header (sized by its own content) ever
-    // shows. A real height fixes that.
-    height: '85%',
-  },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 20,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-  },
-  headerSubtitle: {
-    fontSize: 13,
-    color: 'rgba(255, 255, 255, 0.8)',
-    marginTop: 2,
-  },
-  scrollArea: {
-    flex: 1,
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingBottom: Spacing.sm,
   },
   content: {
     padding: 20,
@@ -795,12 +771,8 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: AuroraColors.border,
   },
-  noZoneHint: {
-    textAlign: 'center',
-    marginTop: Spacing.md,
-    paddingTop: Spacing.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: AuroraColors.border,
+  competitiveWrap: {
+    marginBottom: Spacing.md,
   },
   brandingRow: {
     flexDirection: 'row',
@@ -839,21 +811,20 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   postButton: {
-    paddingVertical: 16,
-    borderRadius: BorderRadius.card,
-    alignItems: 'center',
-    marginBottom: 12,
+    minHeight: 40,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.full,
+    backgroundColor: AuroraColors.primary,
   },
   postButtonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: 'bold',
+    color: AuroraColors.onPrimary,
   },
-  skipButton: {
+  discardButton: {
     paddingVertical: 12,
     alignItems: 'center',
   },
-  skipButtonText: {
-    fontSize: 14,
+  discardButtonText: {
+    color: AuroraColors.danger,
   },
 });

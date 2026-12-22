@@ -1,4 +1,4 @@
-import { StyleSheet, View, TouchableOpacity, Alert, FlatList, RefreshControl } from 'react-native';
+import { StyleSheet, View, TouchableOpacity, Alert, RefreshControl } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
@@ -6,9 +6,11 @@ import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useAmbientVariant } from '@/components/ambient-background';
 import { useNotificationBadges } from '@/components/notification-badges-provider';
+import { SuggestedRunnersCard, TopRunnersCard } from '@/components/runner-discovery';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ListRow, listRowDividerStyle } from '@/components/ui/list-row';
 import { RunningBadge } from '@/components/ui/running-badge';
+import { MeltList } from '@/components/ui/melt-scroll';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
@@ -27,6 +29,7 @@ import { searchProfiles } from '@/services/profileService';
 import { getCurrentUser } from '@/services/authService';
 import { subscribeToRunningFriends, unsubscribeFromRunningFriends, RunningFriend } from '@/services/presenceService';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
+import { getRunnerDiscovery, type RunnerDiscovery } from '@/services/runnerDiscoveryService';
 import { Profile } from '@/services/supabase';
 
 type TipZavihka = 'following' | 'followers' | 'search';
@@ -56,6 +59,9 @@ export default function FriendsScreen() {
   const [steviloSledilcev, setSteviloSledilcev] = useState(0);
   const { messageCount: nepreebranaSporocila, markFollowersSeen: oznaciSledilceVidene } = useNotificationBadges();
   const [tecejoZdaj, setTecejoZdaj] = useState<Map<string, RunningFriend>>(new Map());
+  // Runners to follow + top runners, shown under the follow lists.
+  const [odkrivanje, setOdkrivanje] = useState<RunnerDiscovery | null>(null);
+  const [pravkarSledeni, setPravkarSledeni] = useState<Set<string>>(new Set());
 
   // Live "who's running right now" — updates this list in place the moment
   // someone starts or stops, no refresh needed.
@@ -80,6 +86,7 @@ export default function FriendsScreen() {
   useFocusEffect(
     useCallback(() => {
       naloziPodatke();
+      naloziOdkrivanje();
       // Opening this tab is what "sees" new followers; unread messages keep
       // their badge until the thread itself is read.
       oznaciSledilceVidene();
@@ -118,9 +125,28 @@ export default function FriendsScreen() {
     }
   };
 
+  const naloziOdkrivanje = async () => {
+    setOdkrivanje(await getRunnerDiscovery());
+    setPravkarSledeni(new Set());
+  };
+
   const osveziPodatke = () => {
     setOsvezevanje(true);
     naloziPodatke();
+    naloziOdkrivanje();
+  };
+
+  // Follow from a suggestion card: the button flips to "Following" right away
+  // and the card stays put until the next refresh.
+  const slediPredlaganemu = async (uporabnikId: string) => {
+    setPravkarSledeni((prej) => new Set(prej).add(uporabnikId));
+    const rezultat = await followUser(uporabnikId);
+    if (rezultat.success) {
+      naloziPodatke();
+    } else {
+      setPravkarSledeni((prej) => new Set([...prej].filter((id) => id !== uporabnikId)));
+      Alert.alert('Error', rezultat.error || 'Failed to follow user');
+    }
   };
 
   const zadnjaPoizvedbaRef = useRef('');
@@ -163,6 +189,7 @@ export default function FriendsScreen() {
             const rezultat = await unfollowUser(uporabnikId);
             if (rezultat.success) {
               naloziPodatke();
+              naloziOdkrivanje();
             } else {
               Alert.alert('Error', rezultat.error || 'Failed to unfollow');
             }
@@ -291,20 +318,43 @@ export default function FriendsScreen() {
         <View style={styles.loadingContainer}>
           <ThemedText type="body" variant="secondary">Loading...</ThemedText>
         </View>
-      ) : pridobiPodatkeSeznama().length === 0 ? (
-        <EmptyState
-          icon="person.2.fill"
-          title={pridobiPraznoSporocilo()}
-          ctaLabel={aktivniZavihek !== 'search' ? 'Find users' : undefined}
-          onPressCta={aktivniZavihek !== 'search' ? () => setAktivniZavihek('search') : undefined}
-        />
       ) : (
-        <FlatList
+        <MeltList
           data={pridobiPodatkeSeznama()}
           renderItem={izrisiUporabnika}
           keyExtractor={element => element.id}
           contentContainerStyle={[styles.usersList, { paddingBottom: TAB_BAR_HEIGHT + insets.bottom + Spacing.lg }]}
           ItemSeparatorComponent={() => <View style={listRowDividerStyle} />}
+          ListEmptyComponent={
+            <EmptyState
+              icon="person.2.fill"
+              title={pridobiPraznoSporocilo()}
+              ctaLabel={aktivniZavihek !== 'search' ? 'Find users' : undefined}
+              onPressCta={aktivniZavihek !== 'search' ? () => setAktivniZavihek('search') : undefined}
+            />
+          }
+          ListFooterComponent={
+            odkrivanje && aktivniZavihek !== 'search' ? (
+              <>
+                {odkrivanje.suggestedRunners.length > 0 && (
+                  <SuggestedRunnersCard
+                    runners={odkrivanje.suggestedRunners}
+                    followedIds={pravkarSledeni}
+                    onPressRunner={obdelajPritiskUporabnika}
+                    onFollow={slediPredlaganemu}
+                  />
+                )}
+                {odkrivanje.topRunners.length > 0 && (
+                  <TopRunnersCard
+                    runners={odkrivanje.topRunners}
+                    period={odkrivanje.topRunnersPeriod}
+                    onPressRunner={obdelajPritiskUporabnika}
+                    onSeeAll={() => usmerjevalnik.push('/leaderboard')}
+                  />
+                )}
+              </>
+            ) : null
+          }
           showsVerticalScrollIndicator={false}
           refreshControl={
             aktivniZavihek !== 'search' ? (

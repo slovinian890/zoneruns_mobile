@@ -12,14 +12,8 @@ interface HexTerritoryPreviewProps {
   height?: number;
   /** Deterministic seed so the same run always renders the same hex texture. */
   seed?: string;
-  /**
-   * Whether this run actually closed a loop and claimed territory. When
-   * known (e.g. the post-run screen has the real claim result), pass it
-   * explicitly. When omitted (e.g. the run history list, which has no claim
-   * result handy), it falls back to the same closed-loop geometry check the
-   * server uses (`isLoopReady`) so the shown shape still matches reality.
-   */
-  claimed?: boolean;
+  /** Whether this run was competitive, so it captured territory. */
+  claimed: boolean;
 }
 
 // Small deterministic PRNG (mulberry32) so a given run's hex art is stable
@@ -59,11 +53,9 @@ export function HexTerritoryPreview({ route, trailColor, height = 160, seed, cla
   const coords = useMemo(() => route.coordinates ?? [], [route.coordinates]);
   const lineColor = trailColor || route.trailColor || AuroraColors.primary;
   const rngSeed = hashString(seed ?? JSON.stringify(coords.slice(0, 3)));
-  // Same closed-loop rule the server applies when claiming territory (see
-  // claim_territory_from_run in supabase/migrations/002_territory_system.sql)
-  // so a run with no claim result handy still only shows a fill when it
-  // would actually have been claimed, not for every path drawn.
-  const isClaimed = claimed ?? isLoopReady(coords);
+  // Only a closed loop captures its inside. An open route captures just the
+  // hexes it crossed, so filling it would show land the runner didn't get.
+  const isClaimed = claimed && isLoopReady(coords);
 
   const content = useMemo(() => {
     const W = 400; // viewBox width — the SVG scales to fill the container

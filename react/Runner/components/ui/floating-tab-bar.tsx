@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
-import * as Haptics from 'expo-haptics';
-import Animated from 'react-native-reanimated';
+import * as Haptics from '@/services/haptics';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 
 import { ThemedText } from '@/components/themed-text';
@@ -47,7 +47,6 @@ function TabButton({
           transitionDuration: '120ms',
           transitionTimingFunction: 'ease-out',
         }}>
-        {focused && <View style={styles.activeGlow} pointerEvents="none" />}
         <View style={styles.iconWrap}>
           {icon}
           <NotificationBadge count={badge ?? 0} style={styles.badge} />
@@ -64,6 +63,52 @@ function TabButton({
   );
 }
 
+const INDICATOR_SIZE = 40;
+/** Centre of the tab icons, measured from the top of the bar. */
+const INDICATOR_CENTER_Y = 24;
+
+/**
+ * The highlight behind the selected icon. Its two edges move at different
+ * speeds, so it stretches like a drop of liquid towards the new tab and then
+ * pulls itself back into a circle.
+ */
+function LiquidIndicator({ slotWidth, index }: { slotWidth: number; index: number }) {
+  const center = slotWidth * (index + 0.5);
+  const left = useSharedValue(center - INDICATOR_SIZE / 2);
+  const right = useSharedValue(center + INDICATOR_SIZE / 2);
+  const previous = useRef({ index, slotWidth });
+
+  useEffect(() => {
+    const from = previous.current;
+    previous.current = { index, slotWidth };
+    const nextLeft = center - INDICATOR_SIZE / 2;
+    const nextRight = center + INDICATOR_SIZE / 2;
+
+    if (from.slotWidth !== slotWidth) {
+      left.set(nextLeft);
+      right.set(nextRight);
+      return;
+    }
+    if (from.index === index) return;
+
+    const lead = { duration: 240, dampingRatio: 0.9 };
+    const trail = { duration: 420, dampingRatio: 0.75 };
+    const movingRight = index > from.index;
+    left.set(withSpring(nextLeft, movingRight ? trail : lead));
+    right.set(withSpring(nextRight, movingRight ? lead : trail));
+  }, [center, index, left, right, slotWidth]);
+
+  const style = useAnimatedStyle(() => {
+    const width = Math.max(INDICATOR_SIZE * 0.7, right.get() - left.get());
+    // Same amount of liquid: the further it stretches, the thinner it gets.
+    const stretch = Math.max(0, width - INDICATOR_SIZE);
+    const height = INDICATOR_SIZE * (1 - Math.min(0.5, stretch / 220));
+    return { left: left.get(), width, height, top: INDICATOR_CENTER_Y - height / 2 };
+  });
+
+  return <Animated.View pointerEvents="none" style={[styles.indicator, style]} />;
+}
+
 /**
  * Floating glass tab bar — replaces React Navigation's stock bottom bar.
  * Screens scroll behind it (TAB_BAR_HEIGHT + bottom inset of clearance is
@@ -71,22 +116,32 @@ function TabButton({
  */
 export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const [barWidth, setBarWidth] = useState(0);
+
+  // Expo Router's `href: null` (hide-from-tab-bar) only takes effect
+  // through its own default tab bar; a fully custom one like this has
+  // to replicate the check. By the time it reaches here `href` itself
+  // is already stripped, so check the side effect it leaves instead.
+  const visibleRoutes = state.routes.filter((route) => {
+    const itemStyle = descriptors[route.key].options.tabBarItemStyle as { display?: string } | undefined;
+    return itemStyle?.display !== 'none';
+  });
+  const activeKey = state.routes[state.index].key;
+  const activeIndex = visibleRoutes.findIndex((route) => route.key === activeKey);
 
   return (
     <View style={[styles.wrap, { bottom: insets.bottom + Spacing.sm }]} pointerEvents="box-none">
-      <View style={[styles.bar, Shadows.floating]}>
+      <View
+        style={[styles.bar, Shadows.floating]}
+        onLayout={(event) => setBarWidth(event.nativeEvent.layout.width - BAR_BORDER * 2)}>
         <BlurView intensity={45} tint="dark" style={StyleSheet.absoluteFillObject} />
         <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.tint]} />
-        {state.routes.map((route, index) => {
+        {barWidth > 0 && activeIndex >= 0 && (
+          <LiquidIndicator slotWidth={barWidth / visibleRoutes.length} index={activeIndex} />
+        )}
+        {visibleRoutes.map((route) => {
           const { options } = descriptors[route.key];
-          // Expo Router's `href: null` (hide-from-tab-bar) only takes effect
-          // through its own default tab bar; a fully custom one like this has
-          // to replicate the check. By the time it reaches here `href` itself
-          // is already stripped, so check the side effect it leaves instead.
-          if (options.tabBarItemStyle && (options.tabBarItemStyle as { display?: string }).display === 'none') {
-            return null;
-          }
-          const focused = state.index === index;
+          const focused = route.key === activeKey;
           const label = (options.title ?? route.name) as string;
           const color = focused ? AuroraColors.primary : AuroraColors.textFaint;
           const icon = options.tabBarIcon?.({ focused, color, size: 24 });
@@ -112,6 +167,8 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
   );
 }
 
+const BAR_BORDER = 1;
+
 const styles = StyleSheet.create({
   wrap: {
     position: 'absolute',
@@ -123,7 +180,7 @@ const styles = StyleSheet.create({
     height: TAB_BAR_HEIGHT,
     borderRadius: 28,
     overflow: 'hidden',
-    borderWidth: 1,
+    borderWidth: BAR_BORDER,
     borderColor: AuroraColors.border,
     borderTopColor: AuroraColors.highlight,
   },
@@ -144,12 +201,9 @@ const styles = StyleSheet.create({
     top: -2,
     right: -10,
   },
-  activeGlow: {
+  indicator: {
     position: 'absolute',
-    top: -8,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    borderRadius: INDICATOR_SIZE / 2,
     backgroundColor: AuroraColors.primarySoft,
   },
   label: {

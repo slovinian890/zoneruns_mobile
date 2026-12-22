@@ -1,4 +1,5 @@
-import { StyleSheet, View, TouchableOpacity, Alert, ScrollView, Animated, Platform } from 'react-native';
+import { StyleSheet, View, TouchableOpacity, Alert, Animated, Platform, useWindowDimensions } from 'react-native';
+import Reanimated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,21 +11,25 @@ import { useAmbientVariant } from '@/components/ambient-background';
 import { Button } from '@/components/ui/button';
 import { GlassCard } from '@/components/ui/glass-card';
 import { Input } from '@/components/ui/input';
+import { IslandMelt, meltDistance, useDropPress } from '@/components/ui/island-melt';
+import { MeltItem, MeltScrollView, MeltSection } from '@/components/ui/melt-scroll';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { StatBlock } from '@/components/ui/stat-block';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
+import { useIslandTarget } from '@/hooks/use-island-target';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { getCurrentProfile, updateProfile, uploadAvatar, getCachedIsPremium } from '@/services/profileService';
 import { getCurrentUserStats } from '@/services/statsService';
-import { signOut, deleteAccount } from '@/services/authService';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { UserStats, MyHero, PremiumHexSkin } from '@/services/supabase';
 import { TRAIL_COLORS, getTrailColor, setTrailColor as shraniBarvoSledi, DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
 import { getMyTerritoryStats } from '@/services/territoryService';
 import { getMyHeroes } from '@/services/heroesService';
 import { HeroSprite } from '@/components/hero-sprite';
+import { ProfileHero, PROFILE_HERO_SIZE, type ProfileHeroHandle } from '@/components/heroes/profile-hero';
 import { connectSpotify, disconnectSpotify, isSpotifyConnected } from '@/services/spotifyService';
 import { getCurrentUser } from '@/services/authService';
 import PostRunModal from '@/components/post-run-modal';
@@ -67,6 +72,11 @@ function HexSkinPreview({ skin, trailColor }: { skin: PremiumHexSkin; trailColor
     </Svg>
   );
 }
+
+const AVATAR_SLOT = 120;
+const AVATAR_SIZE = 110;
+const HERO_WIDTH = PROFILE_HERO_SIZE;
+const HERO_HEIGHT = PROFILE_HERO_SIZE;
 
 const PROFILE_CACHE_KEY = 'profile_core';
 const STATS_CACHE_KEY = 'profile_stats';
@@ -112,6 +122,35 @@ export default function ProfileScreen() {
   const [reviewTotal, setReviewTotal] = useState(0);
   const [reviewHandled, setReviewHandled] = useState(0);
   const usmerjevalnik = useRouter();
+
+  // ── Melting into the Dynamic Island on scroll ──
+  // The photo and hero are drawn by <IslandMelt/> above the page (a ScrollView
+  // would clip them at its edge), so their spots in the page are worked out
+  // here from their sizes. Only the header and the hero's caption are measured,
+  // because those grow with the user's text size.
+  const { width: sirinaZaslona } = useWindowDimensions();
+  const zgornjiOdmik = useHeaderTopPadding();
+  const scrollY = useSharedValue(0);
+  const [visinaGlave, setVisinaGlave] = useState(zgornjiOdmik + 34 + Spacing.md);
+  const [visinaJunaka, setVisinaJunaka] = useState(HERO_HEIGHT + 21);
+  const pritiskSlike = useDropPress();
+  const pritiskJunaka = useDropPress();
+  const junakRef = useRef<ProfileHeroHandle>(null);
+  const vrhVsebine = visinaGlave + Spacing.md;
+  // Narrower phones close the gap between the two before anything runs off the side.
+  const razmik = Math.max(0, Math.min(Spacing.lg, sirinaZaslona - 2 * Spacing.md - AVATAR_SLOT - HERO_WIDTH));
+  const sirinaVrste = AVATAR_SLOT + (aktivniJunak ? razmik + HERO_WIDTH : 0);
+  const visinaVrste = aktivniJunak ? Math.max(AVATAR_SLOT, visinaJunaka) : AVATAR_SLOT;
+
+  const slikaY = vrhVsebine + visinaVrste / 2;
+  // Letting go halfway snaps them all the way in or back out; past that the page scrolls freely.
+  const tockeZaskoka = [0, meltDistance(slikaY, useIslandTarget())];
+
+  // The halo and the hero's name can't melt with them, so they get out of the way first.
+  const spremljevalecStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.get(), [0, 45], [1, 0], Extrapolation.CLAMP),
+    transform: [{ scale: interpolate(scrollY.get(), [0, 45], [1, 0.8], Extrapolation.CLAMP) }],
+  }));
 
   // Animacija dihanja za profilno sliko
   const dihalniPulz = useRef(new Animated.Value(1)).current;
@@ -196,8 +235,7 @@ export default function ProfileScreen() {
   // Tap when off: explains what's read, requests HealthKit access, and
   // runs the first sync. Tap when already on: just checks again now —
   // turning the feature OFF is a separate, quieter action (see
-  // izkljuciAppleHealth below), same spirit as Delete account being
-  // separated from Sign out.
+  // izkljuciAppleHealth below).
   const obdelajAppleHealth = () => {
     if (appleHealthBusy) return;
 
@@ -501,49 +539,6 @@ export default function ProfileScreen() {
     }
   };
 
-  const obdelajOdjavo = async () => {
-    Alert.alert(
-      'Sign out',
-      'Are you sure you want to sign out?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Sign out',
-          style: 'destructive',
-          onPress: async () => {
-            await signOut();
-            usmerjevalnik.replace('/signin');
-          },
-        },
-      ]
-    );
-  };
-
-  // Apple Guideline 5.1.1(v): account deletion must be reachable in-app, not
-  // just "contact support". delete_my_account() drops the auth.users row and
-  // every table FK'd to it cascades from there — this is permanent.
-  const obdelajIzbrisRacuna = () => {
-    Alert.alert(
-      'Delete account',
-      'This permanently deletes your account, runs, territory, posts, messages, coins and heroes. This cannot be undone.\n\nAn active Premium subscription is not cancelled automatically. Cancel it in Settings → Apple ID → Subscriptions.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete account',
-          style: 'destructive',
-          onPress: async () => {
-            const rezultat = await deleteAccount();
-            if (!rezultat.success) {
-              Alert.alert('Error', rezultat.error || 'Could not delete your account. Please try again.');
-              return;
-            }
-            usmerjevalnik.replace('/signin');
-          },
-        },
-      ]
-    );
-  };
-
   if (nalaganje) {
     return (
       <ThemedView style={styles.container}>
@@ -556,67 +551,71 @@ export default function ProfileScreen() {
 
   return (
     <ThemedView style={styles.container}>
-      <ScreenHeader title="Profile" />
-
-      <ScrollView
-        style={styles.content}
-        contentContainerStyle={{ paddingBottom: TAB_BAR_HEIGHT + insets.bottom + Spacing.lg }}
+      <MeltScrollView
+        scrollY={scrollY}
+        edge={insets.top}
+        snapToOffsets={tockeZaskoka}
+        snapToEnd={false}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: vrhVsebine, paddingBottom: TAB_BAR_HEIGHT + insets.bottom + Spacing.lg },
+        ]}
         showsVerticalScrollIndicator={false}>
-        <View style={styles.profileSection}>
-          <View style={styles.avatarRow}>
-            <TouchableOpacity onPress={prikaziIzbirnikSlik} style={styles.imageContainer} activeOpacity={0.7} disabled={shranjevanje}>
-              <Animated.View
-                style={[
-                  styles.breathingRing,
-                  {
-                    backgroundColor: AuroraColors.primarySoft,
-                    transform: [{ scale: dihalniPulz }],
-                  }
-                ]}
-              />
-              {slikaProfilaUrl ? (
-                <Image source={{ uri: slikaProfilaUrl }} style={styles.profileImage} />
-              ) : (
-                <View style={styles.profileImagePlaceholder}>
-                  <IconSymbol name="person.fill" size={48} color={AuroraColors.primary} />
-                </View>
-              )}
-              <View style={styles.editBadge}>
-                <IconSymbol name="camera.fill" size={16} color={AuroraColors.onPrimary} />
-              </View>
+        <MeltSection style={styles.profileSection}>
+          <View style={[styles.avatarRow, { gap: razmik }]}>
+            <TouchableOpacity
+              onPress={prikaziIzbirnikSlik}
+              onPressIn={pritiskSlike.onPressIn}
+              onPressOut={pritiskSlike.onPressOut}
+              style={styles.imageContainer}
+              disabled={shranjevanje}
+              accessibilityRole="button"
+              accessibilityLabel="Change profile photo">
+              <Reanimated.View style={[styles.breathingRing, spremljevalecStyle]}>
+                <Animated.View style={[styles.breathingHalo, { transform: [{ scale: dihalniPulz }] }]} />
+              </Reanimated.View>
             </TouchableOpacity>
 
             {aktivniJunak && (
               <TouchableOpacity
-                onPress={() => usmerjevalnik.push('/heroes')}
+                // The hero answers the touch itself: it crouches, then leaps off to the heroes screen.
+                activeOpacity={1}
+                onPress={() => {
+                  junakRef.current?.leave();
+                  usmerjevalnik.push('/heroes');
+                }}
+                onPressIn={() => junakRef.current?.setPressed(true)}
+                onPressOut={() => junakRef.current?.setPressed(false)}
+                onLayout={(event) => setVisinaJunaka(event.nativeEvent.layout.height)}
                 style={styles.heroContainer}
-                activeOpacity={0.7}>
-                <View style={styles.heroCircle}>
-                  <HeroSprite slug={aktivniJunak.slug} tier={aktivniJunak.tier ?? 1} size={76} />
-                </View>
-                <ThemedText type="caption" variant="muted" numberOfLines={1} style={styles.heroLabel}>
-                  {aktivniJunak.name}
-                </ThemedText>
+                accessibilityRole="button"
+                accessibilityLabel={`Hero: ${aktivniJunak.name}, level ${aktivniJunak.tier ?? 1}. Open your heroes`}>
+                <View style={styles.heroSlot} />
+                <Reanimated.View style={spremljevalecStyle}>
+                  <ThemedText type="caption" variant="secondary" numberOfLines={1} style={styles.heroLabel}>
+                    {aktivniJunak.name} · Lv {aktivniJunak.tier ?? 1}
+                  </ThemedText>
+                </Reanimated.View>
               </TouchableOpacity>
             )}
           </View>
 
-          <View style={styles.inputContainer}>
+          <MeltItem style={styles.inputContainer}>
             <ThemedText type="bodyBold" style={styles.label}>Username</ThemedText>
             <Input value={uporabniskoIme} onChangeText={setUporabniskoIme} placeholder="Enter username" editable={!shranjevanje} />
-          </View>
+          </MeltItem>
 
-          <View style={styles.inputContainer}>
+          <MeltItem style={styles.inputContainer}>
             <ThemedText type="bodyBold" style={styles.label}>Display name</ThemedText>
             <Input value={prikaznoIme} onChangeText={setPrikaznoIme} placeholder="Enter display name" editable={!shranjevanje} />
-          </View>
+          </MeltItem>
 
-          <View style={styles.inputContainer}>
+          <MeltItem style={styles.inputContainer}>
             <ThemedText type="bodyBold" style={styles.label}>Bio</ThemedText>
             <Input value={opis} onChangeText={setOpis} placeholder="Tell us about yourself" multiline editable={!shranjevanje} />
-          </View>
+          </MeltItem>
 
-          <View style={styles.inputContainer}>
+          <MeltItem style={styles.inputContainer}>
             <View style={styles.labelWithIcon}>
               <IconSymbol name="location.fill" size={16} color={AuroraColors.textMuted} />
               <ThemedText type="bodyBold" style={styles.label}>Location</ThemedText>
@@ -627,27 +626,30 @@ export default function ProfileScreen() {
               placeholder="Enter your location (e.g. Ljubljana, Slovenia)"
               editable={!shranjevanje}
             />
-          </View>
+          </MeltItem>
 
-          <Button
-            label={shranjevanje ? 'Saving...' : 'Save profile'}
-            onPress={shraniProfil}
-            disabled={shranjevanje}
-            loading={shranjevanje}
-            style={styles.saveButton}
-          />
-        </View>
+          <MeltItem style={styles.saveButton}>
+            <Button
+              label={shranjevanje ? 'Saving...' : 'Save profile'}
+              onPress={shraniProfil}
+              disabled={shranjevanje}
+              loading={shranjevanje}
+            />
+          </MeltItem>
+        </MeltSection>
 
         {/* ── Trail color picker ── */}
-        <View style={styles.trailColorSection}>
-          <View style={styles.trailColorHeader}>
-            <IconSymbol name="paintbrush.fill" size={18} color={AuroraColors.primary} />
-            <ThemedText type="h3" style={{ marginLeft: Spacing.xs }}>Trail color</ThemedText>
-          </View>
-          <ThemedText type="bodySmall" variant="muted" style={{ marginBottom: Spacing.md }}>
-            Choose the color of your running trail on the map
-          </ThemedText>
-          <View style={styles.colorGrid}>
+        <MeltSection style={styles.trailColorSection}>
+          <MeltItem>
+            <View style={styles.trailColorHeader}>
+              <IconSymbol name="paintbrush.fill" size={18} color={AuroraColors.primary} />
+              <ThemedText type="h3" style={{ marginLeft: Spacing.xs }}>Trail color</ThemedText>
+            </View>
+            <ThemedText type="bodySmall" variant="muted" style={{ marginBottom: Spacing.md }}>
+              Choose the color of your running trail on the map
+            </ThemedText>
+          </MeltItem>
+          <MeltItem style={styles.colorGrid}>
             {TRAIL_COLORS.map((bs) => (
               <TouchableOpacity
                 key={bs.hex}
@@ -668,31 +670,35 @@ export default function ProfileScreen() {
                 )}
               </TouchableOpacity>
             ))}
-          </View>
+          </MeltItem>
           {/* Trail preview */}
-          <View style={styles.trailPreview}>
-            <View style={[styles.trailPreviewDot, { backgroundColor: AuroraColors.success }]} />
-            <View style={[styles.trailPreviewLine, { backgroundColor: izbranaBarvaSled }]} />
-            <View style={[styles.trailPreviewDot, { backgroundColor: AuroraColors.danger }]} />
-          </View>
-          <ThemedText type="caption" variant="muted" style={{ textAlign: 'center' }}>
-            {TRAIL_COLORS.find((bs) => bs.hex === izbranaBarvaSled)?.name ?? 'Custom'}
-          </ThemedText>
-        </View>
+          <MeltItem>
+            <View style={styles.trailPreview}>
+              <View style={[styles.trailPreviewDot, { backgroundColor: AuroraColors.success }]} />
+              <View style={[styles.trailPreviewLine, { backgroundColor: izbranaBarvaSled }]} />
+              <View style={[styles.trailPreviewDot, { backgroundColor: AuroraColors.danger }]} />
+            </View>
+            <ThemedText type="caption" variant="muted" style={{ textAlign: 'center' }}>
+              {TRAIL_COLORS.find((bs) => bs.hex === izbranaBarvaSled)?.name ?? 'Custom'}
+            </ThemedText>
+          </MeltItem>
+        </MeltSection>
 
         {/* ── Premium hex skin picker ── */}
-        <View style={styles.trailColorSection}>
-          <View style={styles.trailColorHeader}>
-            <IconSymbol name="hexagon.fill" size={18} color={AuroraColors.primary} />
-            <ThemedText type="h3" style={{ marginLeft: Spacing.xs }}>Hex skin</ThemedText>
-            {!jePremium && <IconSymbol name="lock.fill" size={14} color={AuroraColors.textMuted} style={{ marginLeft: Spacing.xs }} />}
-          </View>
-          <ThemedText type="bodySmall" variant="muted" style={{ marginBottom: Spacing.md }}>
-            {jePremium
-              ? 'Give the hexes you hold on the battle map some flair'
-              : 'Premium flair for the hexes you hold on the battle map'}
-          </ThemedText>
-          <View style={styles.colorGrid}>
+        <MeltSection style={styles.trailColorSection}>
+          <MeltItem>
+            <View style={styles.trailColorHeader}>
+              <IconSymbol name="hexagon.fill" size={18} color={AuroraColors.primary} />
+              <ThemedText type="h3" style={{ marginLeft: Spacing.xs }}>Hex skin</ThemedText>
+              {!jePremium && <IconSymbol name="lock.fill" size={14} color={AuroraColors.textMuted} style={{ marginLeft: Spacing.xs }} />}
+            </View>
+            <ThemedText type="bodySmall" variant="muted" style={{ marginBottom: Spacing.md }}>
+              {jePremium
+                ? 'Give the hexes you hold on the battle map some flair'
+                : 'Premium flair for the hexes you hold on the battle map'}
+            </ThemedText>
+          </MeltItem>
+          <MeltItem style={styles.colorGrid}>
             {HEX_SKINS.map((skin) => (
               <TouchableOpacity
                 key={skin.key}
@@ -720,189 +726,243 @@ export default function ProfileScreen() {
                 <ThemedText type="caption" variant="muted">{skin.label}</ThemedText>
               </TouchableOpacity>
             ))}
-          </View>
-        </View>
+          </MeltItem>
+        </MeltSection>
 
-        <View style={styles.statsSection}>
-          <ThemedText type="h3" style={styles.sectionTitle}>Your stats</ThemedText>
-          <GlassCard style={styles.statsCard}>
-            <StatBlock
-              stats={[
-                { value: String(statistika?.total_runs ?? 0), label: 'Total runs' },
-                { value: statistika?.total_distance_km?.toFixed(1) ?? '0.0', label: 'Distance (km)' },
-              ]}
-            />
-            <View style={styles.statsRowGap} />
-            <StatBlock
-              stats={[
-                { value: String(statistika?.current_streak ?? 0), label: 'Current streak' },
-                { value: statistika?.best_pace ?? '--', label: 'Best pace' },
-              ]}
-            />
-          </GlassCard>
+        <MeltSection style={styles.statsSection}>
+          <MeltItem>
+            <ThemedText type="h3" style={styles.sectionTitle}>Your stats</ThemedText>
+          </MeltItem>
+          <MeltItem>
+            <GlassCard style={styles.statsCard}>
+              <StatBlock
+                stats={[
+                  { value: String(statistika?.total_runs ?? 0), label: 'Total runs' },
+                  { value: statistika?.total_distance_km?.toFixed(1) ?? '0.0', label: 'Distance (km)' },
+                ]}
+              />
+              <View style={styles.statsRowGap} />
+              <StatBlock
+                stats={[
+                  { value: String(statistika?.current_streak ?? 0), label: 'Current streak' },
+                  { value: statistika?.best_pace ?? '--', label: 'Best pace' },
+                ]}
+              />
+            </GlassCard>
+          </MeltItem>
 
-          <GlassCard style={styles.territoryCardWrap}>
-            <View style={styles.territoryCard}>
-              <IconSymbol name="hexagon.fill" size={22} color={AuroraColors.primary} />
-              <View style={{ flex: 1 }}>
-                <ThemedText type="h3" variant="primary">{steviloPolj.toLocaleString()}</ThemedText>
-                <ThemedText type="bodySmall" variant="muted">Tiles captured</ThemedText>
+          <MeltItem>
+            <GlassCard style={styles.territoryCardWrap}>
+              <View style={styles.territoryCard}>
+                <IconSymbol name="hexagon.fill" size={22} color={AuroraColors.primary} />
+                <View style={{ flex: 1 }}>
+                  <ThemedText type="h3" variant="primary">{steviloPolj.toLocaleString()}</ThemedText>
+                  <ThemedText type="bodySmall" variant="muted">Tiles captured</ThemedText>
+                </View>
               </View>
-            </View>
-          </GlassCard>
+            </GlassCard>
+          </MeltItem>
 
           {/* Store leads the list (not buried below it) — it's the app's one
               monetization entry point, so it gets first billing here. */}
-          <GlassCard onPress={() => usmerjevalnik.push('/store')} style={styles.territoryCardWrap}>
-            <View style={styles.territoryCard}>
-              <View style={styles.storeIconWrap}>
-                <IconSymbol name="bag.fill" size={20} color={AuroraColors.accentAmber} />
+          <MeltItem>
+            <GlassCard onPress={() => usmerjevalnik.push('/store')} style={styles.territoryCardWrap}>
+              <View style={styles.territoryCard}>
+                <View style={styles.storeIconWrap}>
+                  <IconSymbol name="bag.fill" size={20} color={AuroraColors.accentAmber} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <ThemedText type="h3" variant="primary">Store</ThemedText>
+                  <ThemedText type="bodySmall" variant="muted">
+                    {statistika?.coins ?? 0} coins · heroes & Premium
+                  </ThemedText>
+                </View>
+                <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
               </View>
-              <View style={{ flex: 1 }}>
-                <ThemedText type="h3" variant="primary">Store</ThemedText>
-                <ThemedText type="bodySmall" variant="muted">
-                  {statistika?.coins ?? 0} coins · heroes & Premium
-                </ThemedText>
-              </View>
-              <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
-            </View>
-          </GlassCard>
+            </GlassCard>
+          </MeltItem>
 
-          <GlassCard onPress={() => usmerjevalnik.push('/badges')} style={styles.territoryCardWrap}>
-            <View style={styles.territoryCard}>
-              <IconSymbol name="trophy.fill" size={22} color={AuroraColors.primary} />
-              <View style={{ flex: 1 }}>
-                <ThemedText type="h3" variant="primary">Achievements</ThemedText>
-                <ThemedText type="bodySmall" variant="muted">{statistika?.coins ?? 0} coins · unlock badges</ThemedText>
+          <MeltItem>
+            <GlassCard onPress={() => usmerjevalnik.push('/badges')} style={styles.territoryCardWrap}>
+              <View style={styles.territoryCard}>
+                <IconSymbol name="trophy.fill" size={22} color={AuroraColors.primary} />
+                <View style={{ flex: 1 }}>
+                  <ThemedText type="h3" variant="primary">Achievements</ThemedText>
+                  <ThemedText type="bodySmall" variant="muted">{statistika?.coins ?? 0} coins · unlock badges</ThemedText>
+                </View>
+                <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
               </View>
-              <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
-            </View>
-          </GlassCard>
+            </GlassCard>
+          </MeltItem>
 
-          <GlassCard onPress={() => usmerjevalnik.push('/heroes')} style={styles.territoryCardWrap}>
-            <View style={styles.territoryCard}>
-              <View style={styles.heroCardPreview}>
-                {aktivniJunak ? (
-                  <HeroSprite slug={aktivniJunak.slug} tier={aktivniJunak.tier ?? 1} size={28} animated={false} />
+          <MeltItem>
+            <GlassCard onPress={() => usmerjevalnik.push('/heroes')} style={styles.territoryCardWrap}>
+              <View style={styles.territoryCard}>
+                <View style={styles.heroCardPreview}>
+                  {aktivniJunak ? (
+                    <HeroSprite slug={aktivniJunak.slug} tier={aktivniJunak.tier ?? 1} size={34} />
+                  ) : (
+                    <IconSymbol name="star.fill" size={22} color={AuroraColors.primary} />
+                  )}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <ThemedText type="h3" variant="primary">Heroes</ThemedText>
+                  <ThemedText type="bodySmall" variant="muted">Unlock and upgrade your heroes</ThemedText>
+                </View>
+                <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
+              </View>
+            </GlassCard>
+          </MeltItem>
+
+          <MeltItem>
+            <GlassCard onPress={() => usmerjevalnik.push('/leaderboard')} style={styles.territoryCardWrap}>
+              <View style={styles.territoryCard}>
+                <IconSymbol name="chart.line.uptrend.xyaxis" size={22} color={AuroraColors.primary} />
+                <View style={{ flex: 1 }}>
+                  <ThemedText type="h3" variant="primary">Leaderboard</ThemedText>
+                  <ThemedText type="bodySmall" variant="muted">Compare yourself with other runners</ThemedText>
+                </View>
+                <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
+              </View>
+            </GlassCard>
+          </MeltItem>
+
+          <MeltItem>
+            <GlassCard onPress={() => usmerjevalnik.push('/groups')} style={styles.territoryCardWrap}>
+              <View style={styles.territoryCard}>
+                <IconSymbol name="person.2.fill" size={22} color={AuroraColors.primary} />
+                <View style={{ flex: 1 }}>
+                  <ThemedText type="h3" variant="primary">Groups</ThemedText>
+                  <ThemedText type="bodySmall" variant="muted">Compete as a team with friends</ThemedText>
+                </View>
+                <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
+              </View>
+            </GlassCard>
+          </MeltItem>
+
+          <MeltItem>
+            <GlassCard onPress={obdelajSpotify} style={styles.territoryCardWrap}>
+              <View style={styles.territoryCard}>
+                <IconSymbol name="music.note" size={22} color={AuroraColors.primary} />
+                <View style={{ flex: 1 }}>
+                  <ThemedText type="h3" variant="primary">Spotify</ThemedText>
+                  <ThemedText type="bodySmall" variant="muted">
+                    {spotifyNalaganje
+                      ? 'Working…'
+                      : spotifyPovezan
+                        ? 'Connected — friends see what you’re playing while you run'
+                        : 'Share what you’re listening to while you run'}
+                  </ThemedText>
+                </View>
+                {spotifyPovezan ? (
+                  <IconSymbol name="checkmark.circle.fill" size={20} color={AuroraColors.primary} />
                 ) : (
-                  <IconSymbol name="star.fill" size={22} color={AuroraColors.primary} />
+                  <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
                 )}
               </View>
-              <View style={{ flex: 1 }}>
-                <ThemedText type="h3" variant="primary">Heroes</ThemedText>
-                <ThemedText type="bodySmall" variant="muted">Unlock and upgrade your heroes</ThemedText>
-              </View>
-              <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
-            </View>
-          </GlassCard>
-
-          <GlassCard onPress={() => usmerjevalnik.push('/leaderboard')} style={styles.territoryCardWrap}>
-            <View style={styles.territoryCard}>
-              <IconSymbol name="chart.line.uptrend.xyaxis" size={22} color={AuroraColors.primary} />
-              <View style={{ flex: 1 }}>
-                <ThemedText type="h3" variant="primary">Leaderboard</ThemedText>
-                <ThemedText type="bodySmall" variant="muted">Compare yourself with other runners</ThemedText>
-              </View>
-              <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
-            </View>
-          </GlassCard>
-
-          <GlassCard onPress={() => usmerjevalnik.push('/groups')} style={styles.territoryCardWrap}>
-            <View style={styles.territoryCard}>
-              <IconSymbol name="person.2.fill" size={22} color={AuroraColors.primary} />
-              <View style={{ flex: 1 }}>
-                <ThemedText type="h3" variant="primary">Groups</ThemedText>
-                <ThemedText type="bodySmall" variant="muted">Compete as a team with friends</ThemedText>
-              </View>
-              <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
-            </View>
-          </GlassCard>
-
-          <GlassCard onPress={obdelajSpotify} style={styles.territoryCardWrap}>
-            <View style={styles.territoryCard}>
-              <IconSymbol name="music.note" size={22} color={AuroraColors.primary} />
-              <View style={{ flex: 1 }}>
-                <ThemedText type="h3" variant="primary">Spotify</ThemedText>
-                <ThemedText type="bodySmall" variant="muted">
-                  {spotifyNalaganje
-                    ? 'Working…'
-                    : spotifyPovezan
-                      ? 'Connected — friends see what you’re playing while you run'
-                      : 'Share what you’re listening to while you run'}
-                </ThemedText>
-              </View>
-              {spotifyPovezan ? (
-                <IconSymbol name="checkmark.circle.fill" size={20} color={AuroraColors.primary} />
-              ) : (
-                <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
-              )}
-            </View>
-          </GlassCard>
+            </GlassCard>
+          </MeltItem>
 
           {/* ── Apple Watch runs (Apple Health) — iOS only ── */}
           {Platform.OS === 'ios' && (
             <>
-              <GlassCard onPress={obdelajAppleHealth} style={styles.territoryCardWrap}>
-                <View style={styles.territoryCard}>
-                  <ThemedText style={styles.appleHealthEmoji}>⌚️</ThemedText>
-                  <View style={{ flex: 1 }}>
-                    <ThemedText type="h3" variant="primary">Apple Watch runs</ThemedText>
-                    <ThemedText type="bodySmall" variant="muted">
-                      {appleHealthBusy
-                        ? 'Checking…'
-                        : !appleHealthEnabled
-                          ? 'Import outdoor runs recorded on your Apple Watch'
-                          : appleHealthLastChecked
-                            ? `Connected — last checked ${new Date(appleHealthLastChecked).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                            : 'Connected — tap to check now'}
-                    </ThemedText>
-                  </View>
-                  {appleHealthEnabled ? (
-                    <IconSymbol name="checkmark.circle.fill" size={20} color={AuroraColors.primary} />
-                  ) : (
-                    <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
-                  )}
-                </View>
-              </GlassCard>
-
-              {appleHealthEnabled && watchQueue.length > 0 && (
-                <GlassCard onPress={odpriPregledTekov} style={styles.territoryCardWrap}>
+              <MeltItem>
+                <GlassCard onPress={obdelajAppleHealth} style={styles.territoryCardWrap}>
                   <View style={styles.territoryCard}>
-                    <IconSymbol name="exclamationmark.triangle.fill" size={20} color={AuroraColors.accentAmber} />
+                    <ThemedText style={styles.appleHealthEmoji}>⌚️</ThemedText>
                     <View style={{ flex: 1 }}>
-                      <ThemedText type="h3" variant="primary">
-                        {watchQueue.length} watch {watchQueue.length === 1 ? 'run' : 'runs'} to review
+                      <ThemedText type="h3" variant="primary">Apple Watch runs</ThemedText>
+                      <ThemedText type="bodySmall" variant="muted">
+                        {appleHealthBusy
+                          ? 'Checking…'
+                          : !appleHealthEnabled
+                            ? 'Import outdoor runs recorded on your Apple Watch'
+                            : appleHealthLastChecked
+                              ? `Connected — last checked ${new Date(appleHealthLastChecked).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                              : 'Connected — tap to check now'}
                       </ThemedText>
-                      <ThemedText type="bodySmall" variant="muted">Choose a caption and whether each one counts for territory</ThemedText>
                     </View>
-                    <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
+                    {appleHealthEnabled ? (
+                      <IconSymbol name="checkmark.circle.fill" size={20} color={AuroraColors.primary} />
+                    ) : (
+                      <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
+                    )}
                   </View>
                 </GlassCard>
+              </MeltItem>
+
+              {appleHealthEnabled && watchQueue.length > 0 && (
+                <MeltItem>
+                  <GlassCard onPress={odpriPregledTekov} style={styles.territoryCardWrap}>
+                    <View style={styles.territoryCard}>
+                      <IconSymbol name="exclamationmark.triangle.fill" size={20} color={AuroraColors.accentAmber} />
+                      <View style={{ flex: 1 }}>
+                        <ThemedText type="h3" variant="primary">
+                          {watchQueue.length} watch {watchQueue.length === 1 ? 'run' : 'runs'} to review
+                        </ThemedText>
+                        <ThemedText type="bodySmall" variant="muted">Choose a caption and whether each one counts for territory</ThemedText>
+                      </View>
+                      <IconSymbol name="chevron.right" size={18} color={AuroraColors.textFaint} />
+                    </View>
+                  </GlassCard>
+                </MeltItem>
               )}
 
               {appleHealthEnabled && (
-                <TouchableOpacity style={styles.deleteAccountLink} onPress={izkljuciAppleHealth} activeOpacity={0.7}>
+                <TouchableOpacity style={styles.turnOffLink} onPress={izkljuciAppleHealth} activeOpacity={0.7}>
                   <ThemedText type="bodySmall" variant="muted">Turn off Apple Watch runs</ThemedText>
                 </TouchableOpacity>
               )}
             </>
           )}
+        </MeltSection>
+      </MeltScrollView>
 
-          <TouchableOpacity style={styles.logoutButton} onPress={obdelajOdjavo} activeOpacity={0.7}>
-            <IconSymbol name="arrow.right.square.fill" size={20} color={AuroraColors.danger} />
-            <ThemedText type="bodyBold" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger}>
-              Sign out
-            </ThemedText>
-          </TouchableOpacity>
+      <View
+        style={styles.header}
+        pointerEvents="box-none"
+        onLayout={(event) => setVisinaGlave(event.nativeEvent.layout.height)}>
+        <ScreenHeader
+          title="Profile"
+          meltWith={scrollY}
+          actions={[{ icon: 'gearshape.fill', onPress: () => usmerjevalnik.push('/settings'), accessibilityLabel: 'Settings' }]}
+        />
+      </View>
 
-          <TouchableOpacity style={styles.deleteAccountButton} onPress={obdelajIzbrisRacuna} activeOpacity={0.7}>
-            <IconSymbol name="trash.fill" size={16} color={AuroraColors.textFaint} />
-            <ThemedText type="bodySmall" lightColor={AuroraColors.textFaint} darkColor={AuroraColors.textFaint}>
-              Delete account
-            </ThemedText>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
+      <IslandMelt
+        scrollY={scrollY}
+        first={{
+          x: sirinaZaslona / 2 - sirinaVrste / 2 + AVATAR_SLOT / 2,
+          y: slikaY,
+          width: AVATAR_SIZE,
+          height: AVATAR_SIZE,
+          round: true,
+          pressed: pritiskSlike.pressed,
+          content: slikaProfilaUrl ? (
+            <Image source={{ uri: slikaProfilaUrl }} style={styles.profileImage} />
+          ) : (
+            <View style={styles.profileImagePlaceholder}>
+              <IconSymbol name="person.fill" size={48} color={AuroraColors.primary} />
+            </View>
+          ),
+          badge: (
+            <View style={styles.editBadge}>
+              <IconSymbol name="camera.fill" size={16} color={AuroraColors.onPrimary} />
+            </View>
+          ),
+        }}
+        second={
+          aktivniJunak && {
+            x: sirinaZaslona / 2 + sirinaVrste / 2 - HERO_WIDTH / 2,
+            y: vrhVsebine + visinaVrste / 2 - visinaJunaka / 2 + HERO_HEIGHT / 2,
+            width: HERO_WIDTH,
+            height: HERO_HEIGHT,
+            round: false,
+            pressed: pritiskJunaka.pressed,
+            content: (visible) => <ProfileHero ref={junakRef} hero={aktivniJunak} active={visible} />,
+          }
+        }
+      />
 
       {Platform.OS === 'ios' && (
         <PostRunModal
@@ -930,8 +990,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   content: {
-    flex: 1,
-    padding: Spacing.md,
+    paddingHorizontal: Spacing.md,
+  },
+  header: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
   },
   profileSection: {
     alignItems: 'center',
@@ -946,33 +1011,26 @@ const styles = StyleSheet.create({
   },
   imageContainer: {
     position: 'relative',
-    width: 120,
-    height: 120,
+    width: AVATAR_SLOT,
+    height: AVATAR_SLOT,
     alignItems: 'center',
     justifyContent: 'center',
   },
   heroContainer: {
     alignItems: 'center',
     gap: 4,
-    width: 96,
+    width: HERO_WIDTH,
   },
-  heroCircle: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: AuroraColors.surfaceSolid,
-    borderWidth: 2,
-    borderColor: AuroraColors.primary,
-    overflow: 'hidden',
+  heroSlot: {
+    width: HERO_WIDTH,
+    height: HERO_HEIGHT,
   },
   heroLabel: {
-    maxWidth: 96,
+    maxWidth: HERO_WIDTH,
   },
   heroCardPreview: {
-    width: 22,
-    height: 22,
+    width: 34,
+    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -980,19 +1038,23 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: 130,
     height: 130,
+  },
+  breathingHalo: {
+    flex: 1,
     borderRadius: 65,
+    backgroundColor: AuroraColors.primarySoft,
   },
   profileImage: {
-    width: 110,
-    height: 110,
-    borderRadius: 55,
+    width: AVATAR_SIZE,
+    height: AVATAR_SIZE,
+    borderRadius: AVATAR_SIZE / 2,
     borderWidth: 2,
     borderColor: AuroraColors.primary,
   },
   profileImagePlaceholder: {
-    width: 110,
-    height: 110,
-    borderRadius: 55,
+    width: AVATAR_SIZE,
+    height: AVATAR_SIZE,
+    borderRadius: AVATAR_SIZE / 2,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 2,
@@ -1001,8 +1063,8 @@ const styles = StyleSheet.create({
   },
   editBadge: {
     position: 'absolute',
-    bottom: 0,
-    right: 0,
+    bottom: -5,
+    right: -5,
     width: 36,
     height: 36,
     borderRadius: 18,
@@ -1062,27 +1124,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: AuroraColors.accentAmber + '26',
   },
-  logoutButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.md,
-    borderRadius: 14,
-    marginTop: Spacing.md,
-    borderWidth: 1,
-    borderColor: AuroraColors.danger,
-  },
-  deleteAccountButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.xs,
-    paddingVertical: Spacing.md,
-    marginTop: Spacing.xs,
-  },
-  deleteAccountLink: {
+  turnOffLink: {
     alignItems: 'center',
     paddingVertical: Spacing.md,
   },

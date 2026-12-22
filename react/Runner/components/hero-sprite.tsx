@@ -1,99 +1,53 @@
-import { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import { getHeroSprite } from '@/constants/hero-sprites';
-import { AuroraColors } from '@/constants/theme';
+import { getHeroTraits } from '@/constants/hero-traits';
 
 interface HeroSpriteProps {
   slug: string;
   tier: number;
   size?: number;
-  /** Gentle idle bob — off for static contexts like a locked gallery tile. */
+  /** Breathes softly, feet planted. Leave off for locked or preview tiles. */
   animated?: boolean;
+  /** Shows only its shape, in a dim shade of its own colour. */
+  locked?: boolean;
 }
 
-// Source art (160x160) frames the character with a lot of dead space, and
-// tier-ups add a power aura that bleeds flush to the left/right canvas edges
-// (not top/bottom) — zoom in a bit to tighten that margin, anchored to the
-// bottom so feet never clip, then fade the outer edges into the surrounding
-// surface so the aura reads as a soft glow instead of a hard-edged box.
-const ZOOM = 1.15;
-const EDGE_FADE_RATIO = 0.16;
+const breathe = {
+  from: { transform: [{ scaleX: 1 }, { scaleY: 1 }] },
+  to: { transform: [{ scaleX: 0.985 }, { scaleY: 1.045 }] },
+};
 
 /**
- * One hero's sprite at a given tier. When animated, bobs up and down a few
- * pixels with a slight scale breathe — deliberately subtle (no walk-cycle
- * frames exist in the source art, this is just "alive", not "moving").
+ * A hero as a small picture, for lists and cards. The big living version,
+ * which can be touched, is HeroStage.
  */
-export function HeroSprite({ slug, tier, size = 64, animated = true }: HeroSpriteProps) {
-  const bob = useSharedValue(0);
-
-  useEffect(() => {
-    if (!animated) {
-      bob.value = 0;
-      return;
-    }
-    bob.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0, { duration: 1100, easing: Easing.inOut(Easing.sin) }),
-      ),
-      -1,
-      false,
-    );
-  }, [animated, bob]);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: bob.value * -3 }, { scale: 1 + bob.value * 0.03 }],
-  }));
-
+export function HeroSprite({ slug, tier, size = 64, animated = false, locked = false }: HeroSpriteProps) {
+  const reducedMotion = useReducedMotion();
   const source = getHeroSprite(slug, tier);
   if (!source) return null;
 
-  const zoomedSize = size * ZOOM;
-  const horizontalInset = (zoomedSize - size) / 2;
-  const fadeWidth = size * EDGE_FADE_RATIO;
-
   return (
-    <Animated.View style={[{ width: size, height: size }, animated && animatedStyle]}>
-      <View style={{ width: size, height: size, overflow: 'hidden' }}>
-        <Image
-          source={source}
-          style={{
-            position: 'absolute',
-            width: zoomedSize,
-            height: zoomedSize,
-            left: -horizontalInset,
-            top: -(zoomedSize - size),
-          }}
-          contentFit="contain"
-        />
-        <LinearGradient
-          colors={[AuroraColors.surfaceSolid, 'transparent']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={[styles.edgeFade, { left: 0, width: fadeWidth }]}
-          pointerEvents="none"
-        />
-        <LinearGradient
-          colors={['transparent', AuroraColors.surfaceSolid]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={[styles.edgeFade, { right: 0, width: fadeWidth }]}
-          pointerEvents="none"
-        />
-      </View>
+    <Animated.View
+      style={[
+        { width: size, height: size, transformOrigin: 'bottom' },
+        animated && !reducedMotion && {
+          animationName: breathe,
+          // A different pace per hero, so a row of them never moves in step.
+          animationDuration: `${1300 + (slug.length % 5) * 130}ms`,
+          animationTimingFunction: 'ease-in-out',
+          animationIterationCount: 'infinite',
+          animationDirection: 'alternate',
+        },
+      ]}>
+      <Image
+        source={source}
+        style={{ width: size, height: size, opacity: locked ? 0.42 : 1 }}
+        contentFit="contain"
+        contentPosition="bottom"
+        tintColor={locked ? getHeroTraits(slug).accent : undefined}
+      />
     </Animated.View>
   );
 }
-
-const styles = StyleSheet.create({
-  edgeFade: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-  },
-});

@@ -108,15 +108,16 @@ export function toUploadPayload(p: ToUploadPayloadParams): HealthRunUploadBody {
  * The review popup's default for "Count for territory" — Yes if the loop
  * looks closed and the run is recent, otherwise No-and-disabled with a
  * reason. Mirrors the phone flow's isLoopReady (services/territoryService.ts)
- * at the gap-distance check; the age/already-claimed checks are specific
- * to imported runs (see migrations/028_external_runs.sql's 7-day rule and
- * one-claim-per-run_date rule).
+ * at the gap-distance check; the age check is specific to imported runs (see
+ * migrations/028_external_runs.sql's 7-day rule), and the daily limit is the
+ * same one phone runs have (migrations/035_competitive_runs.sql).
  */
 export interface ClaimDefaultParams {
   gapMeters: number | null;
   startedAtUtc: string;
   nowUtc: string;
-  alreadyClaimedToday: boolean;
+  /** No competitive runs left on the run's own day. */
+  dailyLimitReached: boolean;
   loopCloseThresholdM?: number;
   maxAgeDays?: number;
 }
@@ -134,8 +135,8 @@ export function decideDefaultClaimChoice(params: ClaimDefaultParams): ClaimDefau
   const loopThreshold = params.loopCloseThresholdM ?? DEFAULT_LOOP_CLOSE_THRESHOLD_M;
   const maxAgeDays = params.maxAgeDays ?? DEFAULT_MAX_AGE_DAYS;
 
-  if (params.alreadyClaimedToday) {
-    return { defaultChoice: false, disabledReason: 'Already claimed territory today' };
+  if (params.dailyLimitReached) {
+    return { defaultChoice: false, disabledReason: 'No competitive runs left that day' };
   }
 
   const ageMs = new Date(params.nowUtc).getTime() - new Date(params.startedAtUtc).getTime();

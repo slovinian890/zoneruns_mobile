@@ -14,6 +14,7 @@
 import {
   supabase,
   ClaimTerritoryResult,
+  TileLevelDrop,
   TerritoryFeature,
   HexCell,
   HexHeatCell,
@@ -26,8 +27,8 @@ export const LOOP_CLOSE_THRESHOLD_M = 40;
 export const MIN_LOOP_AREA_M2 = 300;
 
 /**
- * Call right after a run is saved. Turns the run's route into a claimed
- * polygon if (and only if) the path closes a loop near its own start.
+ * Captures a saved run's territory. Screens go through makeRunCompetitive
+ * (services/competitiveRunService.ts), which also alerts the victims.
  * `placeLabel` (best-effort reverse-geocoded, e.g. "Tivoli Park") rides
  * along into any attack_notifications rows this claim generates, so a
  * victim's push alert can say "near X" instead of just a bare area.
@@ -46,6 +47,38 @@ export async function claimTerritoryFromRun(runId: string, placeLabel?: string |
   } catch (e) {
     console.warn('claimTerritoryFromRun exception:', e);
     return { success: false };
+  }
+}
+
+/** Groups the levels of just-weakened tiles into "level 5 → 4: 3 tiles" steps, strongest first. */
+export function groupLevelDrops(levelsNow: number[]): TileLevelDrop[] {
+  const tilesByLevel = new Map<number, number>();
+  for (const level of levelsNow) tilesByLevel.set(level, (tilesByLevel.get(level) ?? 0) + 1);
+  return [...tilesByLevel]
+    .sort(([a], [b]) => b - a)
+    .map(([level, tiles]) => ({ from: level + 1, to: level, tiles }));
+}
+
+/**
+ * Which levels a run's weakened tiles dropped from. Only right straight after
+ * the claim: a weakened tile keeps its owner but is stamped with this run's id,
+ * and one hit is always one level, until another run touches it.
+ */
+export async function getWeakenedLevels(runId: string, runnerId: string): Promise<TileLevelDrop[] | undefined> {
+  try {
+    const { data, error } = await supabase
+      .from('hex_claims')
+      .select('level')
+      .eq('run_id', runId)
+      .neq('user_id', runnerId);
+    if (error) {
+      console.warn('getWeakenedLevels error:', error.message);
+      return undefined;
+    }
+    return groupLevelDrops((data ?? []).map((tile) => tile.level));
+  } catch (e) {
+    console.warn('getWeakenedLevels exception:', e);
+    return undefined;
   }
 }
 
@@ -106,12 +139,19 @@ export function territoryResultMessage(
   if (result.success) {
     const ukradeno = result.stolen ?? [];
     const skupajUkradeno = ukradeno.reduce((v, s) => v + s.area_m2, 0);
-    let sporocilo = `Claimed ${formatArea(result.claimed_area_m2 ?? 0)} of territory!`;
+    const steviloPolj = result.claimed_hex_count ?? 0;
+    const steviloOslabljenih = result.weakened_count ?? 0;
+    let sporocilo = `Claimed ${formatArea(result.claimed_area_m2 ?? 0)} of territory${
+      steviloPolj > 0 ? ` (${steviloPolj} ${zoneWord(steviloPolj)})` : ''
+    }!`;
     if (ukradeno.length > 0) {
       const skupajObmocij = ukradeno.reduce((v, s) => v + (s.zones_lost ?? 0), 0);
       sporocilo += `\nOf that, ${formatArea(skupajUkradeno)} (${skupajObmocij} ${zoneWord(skupajObmocij)}) cleared from ${
         ukradeno.length === 1 ? 'an opponent' : `${ukradeno.length} opponents`
       } — now unclaimed.`;
+    }
+    if (steviloOslabljenih > 0) {
+      sporocilo += `\n⚔️ Weakened ${steviloOslabljenih} enemy ${zoneWord(steviloOslabljenih)}!`;
     }
     if (result.bounty_earned) {
       sporocilo += `\n+${result.bounty_earned} bounty coins for hexes cleared! 🎯`;
@@ -127,8 +167,8 @@ export function territoryResultMessage(
 
   if (result.reason === 'daily_limit_reached') {
     return {
-      title: 'You already claimed territory today',
-      message: 'Territory can only be claimed once a day. Try again tomorrow.',
+      title: 'No competitive runs left',
+      message: "You've used all your competitive runs for that day. The limit resets at 00:00, and Premium has no limit.",
     };
   }
 
@@ -147,21 +187,6 @@ export function territoryResultMessage(
   // if one ever does, falling through to "nothing to show" is the safe
   // choice over inventing new copy no one has reviewed.
   return null;
-}
-
-/** Whether the signed-in user has already claimed territory on the given local calendar date — lets the review popup show "Already claimed today" instead of guessing from stale local state. */
-export async function hasClaimedToday(localDateYmd: string): Promise<boolean> {
-  try {
-    const { data, error } = await supabase.rpc('has_claimed_on', { p_date: localDateYmd });
-    if (error) {
-      console.warn('hasClaimedToday error:', error.message);
-      return false;
-    }
-    return !!data;
-  } catch (e) {
-    console.warn('hasClaimedToday exception:', e);
-    return false;
-  }
 }
 
 /**

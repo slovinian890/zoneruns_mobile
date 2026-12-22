@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '@/services/haptics';
 
 import { ThemedText } from '@/components/themed-text';
 import { AuroraColors, Spacing } from '@/constants/theme';

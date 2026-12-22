@@ -1,4 +1,4 @@
-import { StyleSheet, View, TouchableOpacity, FlatList, Alert, RefreshControl, Modal, Platform } from 'react-native';
+import { StyleSheet, View, TouchableOpacity, Alert, RefreshControl, Modal, Platform } from 'react-native';
 import { useState, useEffect, useCallback } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -6,11 +6,13 @@ import { WebView } from 'react-native-webview';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useAmbientVariant } from '@/components/ambient-background';
+import { GettingStartedCard } from '@/components/getting-started-card';
 import { useNotificationBadges } from '@/components/notification-badges-provider';
 import { Avatar } from '@/components/ui/avatar';
 import { EmptyState } from '@/components/ui/empty-state';
 import { GlassCard } from '@/components/ui/glass-card';
 import { Input } from '@/components/ui/input';
+import { MeltList } from '@/components/ui/melt-scroll';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { StatBlock } from '@/components/ui/stat-block';
 import { Button } from '@/components/ui/button';
@@ -20,6 +22,8 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { getFeedPosts, toggleLike, getPostComments, addComment, createPost } from '@/services/socialService';
 import { getCurrentUser } from '@/services/authService';
+import { formatTimeAgo as oblikujCasPred } from '@/services/formatTimeAgo';
+import { dismissGettingStarted, getGettingStarted, type GettingStartedSteps } from '@/services/gettingStartedService';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { PostWithAuthor, PostCommentWithAuthor, RouteData } from '@/services/supabase';
 import { intervalToSeconds } from '@/services/runsService';
@@ -145,6 +149,8 @@ export default function FeedScreen() {
   useAmbientVariant(nalaganje ? 'loading' : 'default');
   const [osvezevanje, setOsvezevanje] = useState(false);
   const [napakaFeeda, setNapakaFeeda] = useState<string | null>(null);
+  // New-user checklist above the posts — null when there's nothing to show.
+  const [prviKoraki, setPrviKoraki] = useState<GettingStartedSteps | null>(null);
   const [trenutniUporabnikId, setTrenutniUporabnikId] = useState<string | null>(null);
   const [razsirjenaObjavaId, setRazsirjenaObjavaId] = useState<string | null>(null);
   const [komentarji, setKomentarji] = useState<{ [key: string]: PostCommentWithAuthor[] }>({});
@@ -187,6 +193,7 @@ export default function FeedScreen() {
   useFocusEffect(
     useCallback(() => {
       naloziObjave();
+      getGettingStarted().then(setPrviKoraki);
     }, [])
   );
 
@@ -221,6 +228,12 @@ export default function FeedScreen() {
   const osveziPodatke = () => {
     setOsvezevanje(true);
     naloziObjave();
+    getGettingStarted().then(setPrviKoraki);
+  };
+
+  const skrijPrveKorake = () => {
+    setPrviKoraki(null);
+    if (trenutniUporabnikId) dismissGettingStarted(trenutniUporabnikId);
   };
 
   // Post a new text post to the feed
@@ -313,21 +326,6 @@ export default function FeedScreen() {
     const sek = sekunde % 60;
     if (ure > 0) return `${ure}:${minute.toString().padStart(2, '0')}:${sek.toString().padStart(2, '0')}`;
     return `${minute}:${sek.toString().padStart(2, '0')}`;
-  };
-
-  const oblikujCasPred = (casovniZig: string): string => {
-    if (!casovniZig) return '';
-    const cas = new Date(casovniZig).getTime();
-    if (isNaN(cas)) return '';
-    const sekunde = Math.floor((Date.now() - cas) / 1000);
-    if (sekunde < 0) return 'just now';
-    if (sekunde < 60) return `${sekunde}s ago`;
-    const minute = Math.floor(sekunde / 60);
-    if (minute < 60) return `${minute}min ago`;
-    const ure = Math.floor(minute / 60);
-    if (ure < 24) return `${ure}h ago`;
-    const dnevi = Math.floor(ure / 24);
-    return `${dnevi}d ago`;
   };
 
   const oblikujCasTeka = (casTeka: string | null | undefined): string => {
@@ -671,13 +669,31 @@ export default function FeedScreen() {
           ctaLabel="Try again"
           onPressCta={osveziPodatke}
         />
-      ) : objave.length === 0 ? (
-        <EmptyState icon="newspaper.fill" title="No posts yet" subtitle="Finish a run and post it to see it here!" />
       ) : (
-        <FlatList
+        <MeltList
           data={objave}
           renderItem={izrisiObjavo}
           keyExtractor={(element) => element.id}
+          ListHeaderComponent={
+            prviKoraki ? (
+              <GettingStartedCard
+                steps={prviKoraki}
+                onStartRun={() => usmerjevalnik.push('/(tabs)')}
+                onFindRunners={() => usmerjevalnik.push('/(tabs)/friends')}
+                onJoinGroup={() => usmerjevalnik.push('/groups')}
+                onDismiss={skrijPrveKorake}
+              />
+            ) : null
+          }
+          ListEmptyComponent={
+            <EmptyState
+              icon="newspaper.fill"
+              title="No posts yet"
+              subtitle="Finish a run and post it to see it here!"
+              ctaLabel="Find runners"
+              onPressCta={() => usmerjevalnik.push('/(tabs)/friends')}
+            />
+          }
           contentContainerStyle={[styles.postsList, { paddingBottom: TAB_BAR_HEIGHT + insets.bottom + Spacing.lg }]}
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={osvezevanje} onRefresh={osveziPodatke} tintColor={AuroraColors.primary} />}

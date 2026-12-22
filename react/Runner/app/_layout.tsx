@@ -1,7 +1,8 @@
 import { DarkTheme, ThemeProvider, type Theme } from '@react-navigation/native';
-import { Stack } from 'expo-router';
+import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { Platform, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import 'react-native-reanimated';
 
@@ -36,6 +37,47 @@ const AppNavigationTheme: Theme = {
   },
 };
 
+/**
+ * On iOS the Premium popup blurs whatever is behind it by itself. Android's
+ * BlurView can't see past its own screen, so there the screens underneath are
+ * blurred directly while the popup is open (Android 12+, ignored below that).
+ */
+function AppStack() {
+  const blurBehindPaywall = usePathname() === '/premium-paywall' && Platform.OS === 'android';
+
+  return (
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        contentStyle: [styles.screen, blurBehindPaywall && styles.screenBehindPaywall],
+      }}>
+      <Stack.Screen name="signin" options={{ presentation: 'fullScreenModal' }} />
+      <Stack.Screen name="verify" options={{ presentation: 'fullScreenModal' }} />
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
+      <Stack.Screen name="user-profile" options={{ headerShown: false }} />
+      <Stack.Screen name="messages" options={{ headerShown: false }} />
+      <Stack.Screen name="chat" options={{ headerShown: false }} />
+      <Stack.Screen name="groups" options={{ headerShown: false }} />
+      <Stack.Screen name="create-group" options={{ headerShown: false }} />
+      <Stack.Screen name="group-detail" options={{ headerShown: false }} />
+      <Stack.Screen name="group-chat" options={{ headerShown: false }} />
+      <Stack.Screen name="analytics" options={{ headerShown: false }} />
+      <Stack.Screen name="badges" options={{ headerShown: false }} />
+      <Stack.Screen name="leaderboard" options={{ headerShown: false }} />
+      <Stack.Screen name="heroes" options={{ headerShown: false }} />
+      <Stack.Screen name="replay" options={{ headerShown: false }} />
+      <Stack.Screen name="store" options={{ headerShown: false }} />
+      <Stack.Screen name="settings" options={{ headerShown: false }} />
+      <Stack.Screen name="blocked-users" options={{ headerShown: false }} />
+      <Stack.Screen
+        name="premium-paywall"
+        options={{ presentation: 'transparentModal', animation: 'none', contentStyle: styles.screen }}
+      />
+    </Stack>
+  );
+}
+
 export default function RootLayout() {
   useEffect(() => {
     // Initialize offline queue on app start (lazy load to prevent blocking)
@@ -67,26 +109,7 @@ export default function RootLayout() {
               <StoreProvider>
                 <AttackAlertProvider>
                   <NotificationBadgesProvider>
-                    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' } }}>
-                      <Stack.Screen name="signin" options={{ presentation: 'fullScreenModal' }} />
-                      <Stack.Screen name="verify" options={{ presentation: 'fullScreenModal' }} />
-                      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                      <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
-                      <Stack.Screen name="user-profile" options={{ headerShown: false }} />
-                      <Stack.Screen name="messages" options={{ headerShown: false }} />
-                      <Stack.Screen name="chat" options={{ headerShown: false }} />
-                      <Stack.Screen name="groups" options={{ headerShown: false }} />
-                      <Stack.Screen name="create-group" options={{ headerShown: false }} />
-                      <Stack.Screen name="group-detail" options={{ headerShown: false }} />
-                      <Stack.Screen name="group-chat" options={{ headerShown: false }} />
-                      <Stack.Screen name="analytics" options={{ headerShown: false }} />
-                      <Stack.Screen name="badges" options={{ headerShown: false }} />
-                      <Stack.Screen name="leaderboard" options={{ headerShown: false }} />
-                      <Stack.Screen name="heroes" options={{ headerShown: false }} />
-                      <Stack.Screen name="replay" options={{ headerShown: false }} />
-                      <Stack.Screen name="store" options={{ headerShown: false }} />
-                      <Stack.Screen name="premium-paywall" options={{ headerShown: false, presentation: 'modal' }} />
-                    </Stack>
+                    <AppStack />
                     <StatusBar style="light" />
                   </NotificationBadgesProvider>
                 </AttackAlertProvider>
@@ -98,3 +121,8 @@ export default function RootLayout() {
     </SafeAreaProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: { backgroundColor: 'transparent' }, // let <AmbientBackgroundProvider/> show through
+  screenBehindPaywall: { filter: [{ blur: 20 }, { brightness: 0.7 }] },
+});

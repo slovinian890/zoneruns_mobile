@@ -6,7 +6,7 @@
  * comments and messages between the two users are hidden in both directions.
  * Reports land in the `content_reports` table for the developer to review.
  */
-import { supabase } from './supabase';
+import { supabase, type Profile } from './supabase';
 import { getCurrentUser } from './authService';
 
 export type ReportedContentType = 'user' | 'post' | 'comment' | 'message' | 'group_message';
@@ -68,6 +68,32 @@ export const unblockUser = async (userId: string): Promise<ActionResult> => {
     .eq('blocker_id', user.id)
     .eq('blocked_id', userId);
   return error ? { success: false, error: error.message } : { success: true };
+};
+
+export type BlockedUser = Pick<Profile, 'id' | 'username' | 'display_name' | 'avatar_url'>;
+
+/** Everyone the signed-in user has blocked, most recent first. */
+export const getBlockedUsers = async (): Promise<{ success: boolean; users: BlockedUser[]; error?: string }> => {
+  const user = await getCurrentUser();
+  if (!user) return { success: false, users: [], error: 'Not signed in' };
+
+  const { data: blocks, error } = await supabase
+    .from('blocked_users')
+    .select('blocked_id')
+    .eq('blocker_id', user.id)
+    .order('created_at', { ascending: false });
+  if (error) return { success: false, users: [], error: error.message };
+  if (blocks.length === 0) return { success: true, users: [] };
+
+  const ids: string[] = blocks.map((block) => block.blocked_id);
+  const { data: profiles, error: profilesError } = await supabase
+    .from('profiles')
+    .select('id, username, display_name, avatar_url')
+    .in('id', ids);
+  if (profilesError) return { success: false, users: [], error: profilesError.message };
+
+  const byId = new Map((profiles as BlockedUser[]).map((profile) => [profile.id, profile]));
+  return { success: true, users: ids.flatMap((id) => byId.get(id) ?? []) };
 };
 
 /** Whether the signed-in user has blocked `userId`. */

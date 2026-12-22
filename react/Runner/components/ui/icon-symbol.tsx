@@ -100,6 +100,15 @@ const ICON_MAPPING: Record<string, IconConfig> = {
   'chevron.left.forwardslash.chevron.right': { library: 'fa', name: 'code' },
   'info.circle.fill': { library: 'fa', name: 'info-circle' },
   'questionmark.circle.fill': { library: 'fa', name: 'question-circle' },
+
+  // Settings
+  'bell.fill': { library: 'fa', name: 'bell' },
+  'sun.max.fill': { library: 'fa', name: 'sun-o' },
+  'hand.raised.fill': { library: 'fa', name: 'ban' },
+  'dot.radiowaves.left.and.right': { library: 'fa5', name: 'broadcast-tower' },
+  'iphone.radiowaves.left.and.right': { library: 'material', name: 'vibration' },
+  'sparkles': { library: 'ion', name: 'sparkles' },
+  'doc.text.fill': { library: 'fa', name: 'file-text' },
 };
 
 // Default fallback icon

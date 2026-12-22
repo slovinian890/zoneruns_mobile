@@ -1,4 +1,4 @@
-import { territoryResultMessage } from '../territoryService';
+import { groupLevelDrops, territoryResultMessage } from '../territoryService';
 import type { ClaimTerritoryResult } from '../supabase';
 
 function result(overrides: Partial<ClaimTerritoryResult> = {}): ClaimTerritoryResult {
@@ -63,6 +63,11 @@ describe('territoryResultMessage', () => {
     expect(r?.message).toBe('Claimed 450 m² of territory!');
   });
 
+  it('counts the zones captured and weakened by a loop claim', () => {
+    const r = territoryResultMessage(result({ claimed_area_m2: 450, claimed_hex_count: 3, weakened_count: 2 }), false);
+    expect(r?.message).toBe('Claimed 450 m² of territory (3 zones)!\n⚔️ Weakened 2 enemy zones!');
+  });
+
   it('describes territory stolen from a single opponent', () => {
     const r = territoryResultMessage(
       result({ claimed_area_m2: 900, stolen: [{ user_id: 'victim-1', area_m2: 300, zones_lost: 2 }] }),
@@ -117,7 +122,7 @@ describe('territoryResultMessage', () => {
 
   it('reports the daily-limit-reached reason', () => {
     const r = territoryResultMessage(result({ success: false, reason: 'daily_limit_reached' }), false);
-    expect(r?.title).toBe('You already claimed territory today');
+    expect(r?.title).toBe('No competitive runs left');
   });
 
   it('reports the too-few-points reason', () => {
@@ -134,5 +139,18 @@ describe('territoryResultMessage', () => {
 
   it('returns null for the newer imported-run-only reasons (handled by the review popup itself before Post)', () => {
     expect(territoryResultMessage(result({ success: false, reason: 'too_old' }), false)).toBeNull();
+  });
+});
+
+describe('groupLevelDrops', () => {
+  it('turns the level each tile is at now into the drop the run caused, strongest first', () => {
+    expect(groupLevelDrops([1, 4, 1, 4, 4])).toEqual([
+      { from: 5, to: 4, tiles: 3 },
+      { from: 2, to: 1, tiles: 2 },
+    ]);
+  });
+
+  it('is empty when nothing was weakened', () => {
+    expect(groupLevelDrops([])).toEqual([]);
   });
 });
