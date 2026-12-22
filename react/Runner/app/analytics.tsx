@@ -7,6 +7,7 @@ import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { AmbientGlow } from '@/components/ambient-glow';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
 import { AuroraColors, Colors, Spacing, BorderRadius } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useExportResolution } from '@/hooks/use-export-resolution';
@@ -66,6 +67,7 @@ const kljucDatuma = (d: Date): string => {
 const steviloTekovBesedilo = (n: number): string => (n === 1 ? 'run' : 'runs');
 
 export default function AnalyticsScreen() {
+  const headerTopPadding = useHeaderTopPadding();
   const barvnaShema = useColorScheme();
   const barve = Colors[barvnaShema ?? 'light'];
   const jeTema = barvnaShema === 'dark';
@@ -286,7 +288,7 @@ export default function AnalyticsScreen() {
       <View
         style={[
           styles.header,
-          { backgroundColor: jeTema ? barve.card : barve.backgroundSecondary, borderBottomWidth: 1, borderBottomColor: barve.border },
+          { paddingTop: headerTopPadding, backgroundColor: jeTema ? barve.card : barve.backgroundSecondary, borderBottomWidth: 1, borderBottomColor: barve.border },
         ]}>
         <TouchableOpacity
           onPress={() => usmerjevalnik.back()}
@@ -499,7 +501,6 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   header: {
-    paddingTop: 60,
     paddingBottom: Spacing.md,
     paddingHorizontal: Spacing.md,
     flexDirection: 'row',

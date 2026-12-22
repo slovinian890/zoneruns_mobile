@@ -3,12 +3,12 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
 import { NotificationBadge } from '@/components/ui/notification-badge';
 import { AuroraColors, Spacing } from '@/constants/theme';
+import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
 
 export interface ScreenHeaderAction {
   icon: IconSymbolName;
@@ -63,10 +63,10 @@ function HeaderIconButton({ icon, onPress, badge, accessibilityLabel }: ScreenHe
  * out instead of a hard divider line.
  */
 export function ScreenHeader({ title, subtitle, onBack, actions, children }: ScreenHeaderProps) {
-  const insets = useSafeAreaInsets();
+  const headerTopPadding = useHeaderTopPadding();
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top + Spacing.sm }]}>
+    <View style={[styles.container, { paddingTop: headerTopPadding }]}>
       <BlurView intensity={28} tint="dark" style={StyleSheet.absoluteFillObject} />
       <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.barTint]} />
       <View style={styles.row}>
@@ -124,6 +124,9 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 28,
+    // Without this the title inherits ThemedText's body lineHeight (22.4) — a
+    // box shorter than the font itself, which cuts the tops off the letters.
+    lineHeight: 34,
     fontWeight: '600',
     letterSpacing: -0.4,
     color: AuroraColors.text,

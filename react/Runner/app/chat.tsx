@@ -13,6 +13,7 @@ import { Image } from 'expo-image';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
 import { AuroraColors, Colors, Spacing, BorderRadius } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -30,6 +31,7 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 import { showModerationMenu } from '@/components/moderation-actions';
 
 export default function ChatScreen() {
+  const headerTopPadding = useHeaderTopPadding();
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const isDark = colorScheme === 'dark';
@@ -164,7 +166,7 @@ export default function ChatScreen() {
       <View
         style={[
           styles.header,
-          { backgroundColor: isDark ? colors.card : colors.backgroundSecondary, borderBottomColor: colors.border },
+          { paddingTop: headerTopPadding, backgroundColor: isDark ? colors.card : colors.backgroundSecondary, borderBottomColor: colors.border },
         ]}>
         <TouchableOpacity
           onPress={() => router.back()}
@@ -267,7 +269,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 60,
     paddingBottom: Spacing.md,
     paddingHorizontal: Spacing.sm,
     borderBottomWidth: 1,

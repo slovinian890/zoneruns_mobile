@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
 import { Colors, Spacing, BorderRadius, AuroraColors } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -16,6 +17,7 @@ import { hasBlocked, unblockUser } from '@/services/moderationService';
 import { showBlockDialog, showReportDialog } from '@/components/moderation-actions';
 
 export default function UserProfileScreen() {
+  const headerTopPadding = useHeaderTopPadding();
   const barvnaShema = useColorScheme();
   const barve = Colors[barvnaShema ?? 'light'];
   const usmerjevalnik = useRouter();
@@ -146,7 +148,8 @@ export default function UserProfileScreen() {
 
   return (
     <ThemedView style={styles.container}>
-      <View style={[styles.header, { 
+      <View style={[styles.header, {
+        paddingTop: headerTopPadding,
         backgroundColor: barvnaShema === 'dark' ? barve.card : barve.backgroundSecondary,
         borderBottomWidth: 1,
         borderBottomColor: barve.border,
@@ -323,7 +326,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 60,
     paddingBottom: Spacing.md,
     paddingHorizontal: Spacing.md,
   },

@@ -13,6 +13,7 @@ import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
 import { BlurView } from 'expo-blur';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
@@ -150,6 +151,7 @@ type Nacin = 'idle' | 'running' | 'compete';
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
+  const headerTopPadding = useHeaderTopPadding();
   const usmerjevalnik = useRouter();
 
   // ── GPS & permissions ──
@@ -1036,7 +1038,7 @@ export default function HomeScreen() {
   if (nacin === 'compete') {
     return (
       <ThemedView style={styles.container}>
-        <View style={[styles.header, Shadows.card, styles.competeHeaderCompact, { paddingTop: insets.top + Spacing.sm }]}>
+        <View style={[styles.header, Shadows.card, styles.competeHeaderCompact, { paddingTop: headerTopPadding }]}>
           <BlurView intensity={24} tint="dark" style={StyleSheet.absoluteFillObject} />
           <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.headerTint]} />
           <View style={styles.headerContent}>
@@ -1181,7 +1183,7 @@ export default function HomeScreen() {
   // ══════════════════════════════════════════════════════════
   return (
     <ThemedView style={styles.container}>
-      <View style={[styles.header, Shadows.card, { paddingTop: insets.top + Spacing.sm }]}>
+      <View style={[styles.header, Shadows.card, { paddingTop: headerTopPadding }]}>
         <BlurView intensity={24} tint="dark" style={StyleSheet.absoluteFillObject} />
         <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.headerTint]} />
         <View style={styles.headerContent}>

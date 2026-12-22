@@ -12,6 +12,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
 import { AuroraColors, Colors, Spacing, BorderRadius } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -28,6 +29,7 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 import { showModerationMenu } from '@/components/moderation-actions';
 
 export default function GroupChatScreen() {
+  const headerTopPadding = useHeaderTopPadding();
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const isDark = colorScheme === 'dark';
@@ -161,7 +163,7 @@ export default function GroupChatScreen() {
 
   return (
     <ThemedView style={styles.container}>
-      <View style={[styles.header, { backgroundColor: isDark ? colors.card : colors.backgroundSecondary, borderBottomColor: colors.border }]}>
+      <View style={[styles.header, { paddingTop: headerTopPadding, backgroundColor: isDark ? colors.card : colors.backgroundSecondary, borderBottomColor: colors.border }]}>
         <TouchableOpacity
           onPress={() => router.back()}
           style={styles.headerBtn}
@@ -228,7 +230,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 60,
     paddingBottom: Spacing.md,
     paddingHorizontal: Spacing.sm,
     borderBottomWidth: 1,

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
 import { Colors, Spacing, BorderRadius, AuroraColors } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useRouter } from 'expo-router';
@@ -10,6 +11,7 @@ import { createGroup } from '@/services/groupsService';
 import { TRAIL_COLORS } from '@/services/trailColorService';
 
 export default function CreateGroupScreen() {
+  const headerTopPadding = useHeaderTopPadding();
   const barvnaShema = useColorScheme();
   const barve = Colors[barvnaShema ?? 'light'];
   const usmerjevalnik = useRouter();
@@ -39,7 +41,7 @@ export default function CreateGroupScreen() {
 
   return (
     <ThemedView style={styles.container}>
-      <View style={[styles.header, { backgroundColor: barvnaShema === 'dark' ? barve.card : barve.backgroundSecondary, borderBottomWidth: 1, borderBottomColor: barve.border }]}>
+      <View style={[styles.header, { paddingTop: headerTopPadding, backgroundColor: barvnaShema === 'dark' ? barve.card : barve.backgroundSecondary, borderBottomWidth: 1, borderBottomColor: barve.border }]}>
         <TouchableOpacity
           onPress={() => usmerjevalnik.back()}
           style={styles.backButtonIcon}
@@ -150,7 +152,6 @@ export default function CreateGroupScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: {
-    paddingTop: 60,
     paddingBottom: Spacing.md,
     paddingHorizontal: Spacing.md,
     flexDirection: 'row',

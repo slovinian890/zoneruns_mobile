@@ -4,11 +4,13 @@ import { router } from 'expo-router';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
 import { Colors, Spacing, BorderRadius, AuroraColors } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { sendPasswordReset } from '@/services/authService';
 
 export default function ForgotPasswordScreen() {
+  const headerTopPadding = useHeaderTopPadding();
   const barvnaShema = useColorScheme();
   const barve = Colors[barvnaShema ?? 'light'];
   const [eposta, setEposta] = useState('');
@@ -67,7 +69,7 @@ export default function ForgotPasswordScreen() {
       <ThemedView style={styles.container}>
         <View style={styles.content}>
           <TouchableOpacity
-            style={styles.backButton}
+            style={[styles.backButton, { top: headerTopPadding }]}
             onPress={() => router.back()}
             activeOpacity={0.7}
             hitSlop={10}
@@ -138,7 +140,7 @@ export default function ForgotPasswordScreen() {
         style={styles.keyboardView}>
         <View style={styles.content}>
           <TouchableOpacity
-            style={styles.backButton}
+            style={[styles.backButton, { top: headerTopPadding }]}
             onPress={() => router.back()}
             activeOpacity={0.7}
             hitSlop={10}
@@ -246,7 +248,6 @@ const styles = StyleSheet.create({
   },
   backButton: {
     position: 'absolute',
-    top: 60,
     left: Spacing.md,
     zIndex: 1,
   },
