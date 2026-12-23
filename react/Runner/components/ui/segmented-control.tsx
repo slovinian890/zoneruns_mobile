@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, Easing } from 'react-native-reanimated';
-import { BlurView } from 'expo-blur';
 import * as Haptics from '@/services/haptics';
 
 import { ThemedText } from '@/components/themed-text';
@@ -53,7 +52,6 @@ export function SegmentedControl({ segments, value, onChange }: SegmentedControl
 
   return (
     <View style={styles.wrap}>
-      <BlurView intensity={20} tint="dark" style={StyleSheet.absoluteFillObject} />
       <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.tint]} />
       {layouts[value] && <Animated.View style={[styles.pill, pillStyle]} />}
       {segments.map((seg) => {

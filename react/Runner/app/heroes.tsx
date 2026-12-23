@@ -10,6 +10,8 @@ import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useAmbientVariant } from '@/components/ambient-background';
 import { HeroForms } from '@/components/heroes/hero-forms';
+import type { HeroMoment } from '@/components/heroes/hero-post-card';
+import { HeroPostSheet } from '@/components/heroes/hero-post-sheet';
 import { HeroRoster } from '@/components/heroes/hero-roster';
 import { HeroStage, type HeroStageHandle } from '@/components/heroes/hero-stage';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -46,6 +48,8 @@ const TWO_ROW_HEIGHT = 800;
 
 /** Runs for at least this long, so a fast server doesn't skip the wind-up. */
 const POWER_UP_MS = 750;
+/** Lets the new form leap and land on stage before the popup covers it. */
+const POST_POPUP_DELAY_MS = 1300;
 const pocakaj = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Who stands on stage first: the active hero, else any the runner owns. */
@@ -68,6 +72,9 @@ export default function HeroesScreen() {
   const [predogled, setPredogled] = useState<number | null>(null);
   const [oder, setOder] = useState({ width: 0, height: 0 });
   const [namigViden, setNamigViden] = useState(true);
+  // A hero just unlocked or maxed out, offered for posting to the feed.
+  const [trenutek, setTrenutek] = useState<HeroMoment | null>(null);
+  const casovnikTrenutka = useRef<ReturnType<typeof setTimeout>>(undefined);
   const oderRef = useRef<HeroStageHandle>(null);
 
   const naloziPodatke = useCallback(async () => {
@@ -107,6 +114,13 @@ export default function HeroesScreen() {
     getCachedJSON<boolean>(HINT_SEEN_KEY).then((viden) => setNamigViden(viden === true));
   }, []);
 
+  useEffect(() => () => clearTimeout(casovnikTrenutka.current), []);
+
+  const ponudiObjavo = (nov: HeroMoment) => {
+    clearTimeout(casovnikTrenutka.current);
+    casovnikTrenutka.current = setTimeout(() => setTrenutek(nov), POST_POPUP_DELAY_MS);
+  };
+
   const skrijNamig = () => {
     if (namigViden) return;
     setNamigViden(true);
@@ -141,6 +155,7 @@ export default function HeroesScreen() {
       setPredogled(null);
       setJunaki((prej) => prej.map((j) => (j.hero_id === junak.hero_id ? { ...j, owned: true, tier: 1 } : j)));
       setKovanci((prej) => prej - junak.unlock_cost);
+      ponudiObjavo({ kind: 'unlocked', hero: junak });
     } else {
       oderRef.current?.calm();
       Alert.alert(`${junak.name} wasn’t unlocked`, sporociloZaRazlog(rez.reason, rez.cost, rez.coins));
@@ -167,6 +182,7 @@ export default function HeroesScreen() {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setJunaki((prej) => prej.map((j) => (j.hero_id === junak.hero_id ? { ...j, tier: novNivo } : j)));
       setKovanci((prej) => prej - strosek);
+      if (novNivo >= HERO_TIER_COUNT) ponudiObjavo({ kind: 'maxed', hero: junak });
     } else {
       oderRef.current?.calm();
       Alert.alert(`${junak.name} didn’t level up`, sporociloZaRazlog(rez.reason, rez.cost, rez.coins));
@@ -352,6 +368,8 @@ export default function HeroesScreen() {
         )}
         {vsebina()}
       </ThemedView>
+      {/* It would open on top of any screen, so it waits until this one is in front again. */}
+      <HeroPostSheet moment={vFokusu ? trenutek : null} onClose={() => setTrenutek(null)} />
     </GestureHandlerRootView>
   );
 }

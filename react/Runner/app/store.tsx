@@ -30,6 +30,8 @@ import { ScreenHeader } from '@/components/ui/screen-header';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { BuyTile } from '@/components/ui/buy-tile';
 import { HeroSprite } from '@/components/hero-sprite';
+import type { HeroMoment } from '@/components/heroes/hero-post-card';
+import { HeroPostSheet } from '@/components/heroes/hero-post-sheet';
 import { useStore } from '@/components/store-provider';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import {
@@ -58,6 +60,8 @@ export default function StoreScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [unlockingId, setUnlockingId] = useState<string | null>(null);
+  // A hero just unlocked here, offered for posting to the feed.
+  const [heroMoment, setHeroMoment] = useState<HeroMoment | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -100,8 +104,12 @@ export default function StoreScreen() {
           setUnlockingId(hero.hero_id);
           const res = await unlockHero(hero.hero_id);
           setUnlockingId(null);
-          if (res.success) load();
-          else Alert.alert('Error', res.reason === 'not_enough_coins' ? 'Not enough coins.' : 'Something went wrong.');
+          if (res.success) {
+            setHeroMoment({ kind: 'unlocked', hero });
+            load();
+          } else {
+            Alert.alert('Error', res.reason === 'not_enough_coins' ? 'Not enough coins.' : 'Something went wrong.');
+          }
         },
       },
     ]);
@@ -280,6 +288,7 @@ export default function StoreScreen() {
           </Pressable>
         </ScrollView>
       )}
+      <HeroPostSheet moment={heroMoment} onClose={() => setHeroMoment(null)} />
     </ThemedView>
   );
 }

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Svg, { Circle, Polygon, Polyline } from 'react-native-svg';
+import Svg, { Circle, Path, Polygon, Polyline } from 'react-native-svg';
 
 import { AuroraColors } from '@/constants/theme';
 import { RouteData } from '@/services/supabase';
@@ -40,13 +40,16 @@ function hashString(s: string): number {
 
 const HEX_R = 17; // circumradius, px
 
-function hexPoints(cx: number, cy: number, r: number): string {
+/** The texture's shades. All hexes of one shade are drawn as a single shape: a separate one per hex made every run card ~130 views. */
+const HEX_OPACITIES = [0.13, 0.15, 0.17, 0.19];
+
+function hexPath(cx: number, cy: number, r: number): string {
   const pts: string[] = [];
   for (let i = 0; i < 6; i++) {
     const angle = (Math.PI / 180) * (-90 + 60 * i);
-    pts.push(`${cx + r * Math.cos(angle)},${cy + r * Math.sin(angle)}`);
+    pts.push(`${(cx + r * Math.cos(angle)).toFixed(1)} ${(cy + r * Math.sin(angle)).toFixed(1)}`);
   }
-  return pts.join(' ');
+  return `M${pts.join('L')}Z`;
 }
 
 export function HexTerritoryPreview({ route, trailColor, height = 160, seed, claimed }: HexTerritoryPreviewProps) {
@@ -71,14 +74,14 @@ export function HexTerritoryPreview({ route, trailColor, height = 160, seed, cla
     // neutral fill with a slight opacity jitter for texture only. It no
     // longer stands in for "claimed territory": that's drawn below as the
     // real captured polygon, not a randomly placed cluster.
-    const hexes: { key: string; points: string; opacity: number }[] = [];
+    const hexPaths = HEX_OPACITIES.map(() => '');
     for (let row = -1; row < rows; row++) {
       for (let col = -1; col < cols; col++) {
         const cx = col * hexW + (row % 2 !== 0 ? hexW / 2 : 0);
         const cy = row * rowH;
         if (cx < -hexW || cx > W + hexW || cy < -HEX_R || cy > H + HEX_R) continue;
 
-        hexes.push({ key: `${row}-${col}`, points: hexPoints(cx, cy, HEX_R - 1.5), opacity: 0.12 + rng() * 0.08 });
+        hexPaths[Math.floor(rng() * hexPaths.length)] += hexPath(cx, cy, HEX_R - 1.5);
       }
     }
 
@@ -97,15 +100,15 @@ export function HexTerritoryPreview({ route, trailColor, height = 160, seed, cla
       endPoint = projected[projected.length - 1];
     }
 
-    return { W, H, hexes, polyline, polygon, endPoint };
+    return { W, H, hexPaths, polyline, polygon, endPoint };
   }, [coords, height, rngSeed]);
 
   return (
     <View style={[styles.container, { height }]}>
       <Svg width="100%" height="100%" viewBox={`0 0 ${content.W} ${content.H}`} preserveAspectRatio="xMidYMid slice">
         <Polygon points={`0,0 ${content.W},0 ${content.W},${content.H} 0,${content.H}`} fill={AuroraColors.mapBase} />
-        {content.hexes.map((h) => (
-          <Polygon key={h.key} points={h.points} fill={AuroraColors.surface} opacity={h.opacity} stroke={AuroraColors.background} strokeWidth={1.5} />
+        {content.hexPaths.map((d, i) => (
+          <Path key={i} d={d} fill={AuroraColors.surface} opacity={HEX_OPACITIES[i]} stroke={AuroraColors.background} strokeWidth={1.5} />
         ))}
         {isClaimed && content.polygon && (
           <Polygon points={content.polygon} fill={lineColor} fillOpacity={0.32} stroke={lineColor} strokeWidth={2} strokeOpacity={0.7} />

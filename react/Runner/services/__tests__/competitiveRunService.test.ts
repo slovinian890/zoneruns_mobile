@@ -69,6 +69,11 @@ describe('competitiveHint', () => {
     expect(competitiveHint(free(1), false)).toContain('1 of 2 left for that day');
   });
 
+  it('names the group the run also counts for', () => {
+    expect(competitiveHint(free(0), true, 'Night Owls')).toContain('Captures the zones you ran for you and Night Owls.');
+    expect(competitiveHint(free(0), true, null)).toContain('Captures the zones you ran.');
+  });
+
   it('shows no count for Premium or before the count has loaded', () => {
     expect(competitiveHint(premium, true)).toContain('Unlimited with Premium');
     expect(competitiveHint(null, true)).not.toMatch(/left/);

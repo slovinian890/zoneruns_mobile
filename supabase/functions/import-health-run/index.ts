@@ -11,7 +11,11 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { parseHealthRunUpload } from "../_shared/validateHealthRunUpload.ts";
+import { sendAttackPushes } from "../_shared/attackPush.ts";
 import { importExternalRun, type ImportExternalRunInput } from "../_shared/importRun.ts";
+
+/** Supabase's own global: keeps the function alive for work after the response. */
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -95,6 +99,12 @@ Deno.serve(async (req: Request) => {
     };
 
     const result = await importExternalRun(serviceClient, input);
+    if (result.stolen?.length) {
+      // After the response: the runner shouldn't wait for other people's phones.
+      EdgeRuntime.waitUntil(
+        sendAttackPushes(serviceClient, result.runId, user.id).catch((e) => console.error("attack push failed:", e)),
+      );
+    }
     return json(result, 200);
   } catch (e) {
     console.error("import-health-run error:", e);

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { PixelRatio, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Canvas, Fill, Shader, Skia } from '@shopify/react-native-skia';
 import Animated, {
@@ -13,6 +13,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { useFocusEffect } from 'expo-router';
 
 import { useIslandTarget, type IslandTarget } from '@/hooks/use-island-target';
 import * as Haptics from '@/services/haptics';
@@ -172,6 +173,27 @@ function shapeOf({ x, y, width, height, round }: MeltDrop): DropShape {
   return { x, y, width, height, round };
 }
 
+/** Longer than the tab transition (200ms). */
+const CANVAS_DELAY = 350;
+
+/**
+ * True once the screen has settled. Building the canvases takes long enough to
+ * stall a tab switch, and Android rebuilds them every time the tab reappears.
+ */
+function useSettledOnScreen(): boolean {
+  const [settled, setSettled] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      const timer = setTimeout(() => setSettled(true), CANVAS_DELAY);
+      return () => {
+        clearTimeout(timer);
+        setSettled(false);
+      };
+    }, []),
+  );
+  return settled;
+}
+
 function gulpHaptic() {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 }
@@ -191,6 +213,8 @@ export function IslandMelt({ scrollY, first, second }: IslandMeltProps) {
   const island = useIslandTarget();
   const reducedMotion = useReducedMotion();
   const gulp = useSharedValue(0);
+  const settled = useSettledOnScreen();
+  const showLiquid = settled && !reducedMotion;
 
   const distance = meltDistance(first.y, island);
   const firstEnd = second ? distance * (1 - STAGGER) : distance;
@@ -242,7 +266,7 @@ export function IslandMelt({ scrollY, first, second }: IslandMeltProps) {
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants">
-      {liquidBehind && !reducedMotion && (
+      {liquidBehind && showLiquid && (
         <Canvas style={canvasStyle}>
           <Fill>
             <Shader source={liquidBehind} uniforms={uniforms} />
@@ -251,7 +275,7 @@ export function IslandMelt({ scrollY, first, second }: IslandMeltProps) {
       )}
       <DropView drop={first} state={dropA} scrollY={scrollY} reducedMotion={reducedMotion} />
       {second && <DropView drop={second} state={dropB} scrollY={scrollY} reducedMotion={reducedMotion} />}
-      {inkInFront && !reducedMotion && (
+      {inkInFront && showLiquid && (
         <Canvas style={canvasStyle}>
           <Fill>
             <Shader source={inkInFront} uniforms={uniforms} />

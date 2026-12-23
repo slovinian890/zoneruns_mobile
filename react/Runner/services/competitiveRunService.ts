@@ -65,9 +65,16 @@ export async function makeRunCompetitive(run: Run): Promise<ClaimTerritoryResult
   return result;
 }
 
-/** The line under the toggle. `isToday` is false for a run from yesterday that is still inside the 24 hours. */
-export function competitiveHint(allowance: CompetitiveAllowance | null, isToday: boolean): string {
-  const effect = "Captures the zones you ran. Can't be undone.";
+/**
+ * The line under the toggle. `isToday` is false for a run from yesterday that is still inside the 24 hours.
+ * `groupName` is the group the runner is running for, null when solo.
+ */
+export function competitiveHint(
+  allowance: CompetitiveAllowance | null,
+  isToday: boolean,
+  groupName: string | null = null,
+): string {
+  const effect = `Captures the zones you ran${groupName ? ` for you and ${groupName}` : ''}. Can't be undone.`;
   if (!allowance) return effect;
   if (allowance.unlimited) return `${effect} Unlimited with Premium.`;
 

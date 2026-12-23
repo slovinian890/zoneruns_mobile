@@ -6,13 +6,14 @@
  * of truth: a row is written transactionally inside claim_territory_from_run
  * the moment a run steals territory, independent of anything in this file.
  *
- * Two delivery paths read that same row:
+ * Three delivery paths read that same row:
  *  - Realtime (subscribeToAttackNotifications) — instant, but only while
- *    the victim's app is open and connected. Needs no setup.
- *  - Push (registerForAttackPushNotifications + the send-attack-push Edge
- *    Function) — reaches a closed/backgrounded app, but needs FCM
- *    (Android) / APNs (iOS) credentials configured in EAS before Expo can
- *    actually deliver anything.
+ *    the victim's app is open and connected.
+ *  - Push (registerForAttackPushNotifications here, sent by
+ *    supabase/functions/_shared/attackPush.ts) — reaches a closed app, but
+ *    needs APNs (iOS) / FCM (Android) credentials in EAS.
+ *  - Unread rows (getUnreadAttackNotifications), read whenever the app comes
+ *    to the front — so an attack still shows up if both others missed it.
  */
 import * as Notifications from 'expo-notifications';
 import * as Location from 'expo-location';
@@ -20,11 +21,12 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, AttackNotification } from './supabase';
-import { getCurrentUser } from './authService';
 import { formatArea } from './territoryService';
 import { getAppSettings, loadAppSettings } from './appSettings';
 
 const ATTACK_CHANNEL_ID = 'attacks';
+/** Attacks older than this are old news when the app is opened again. */
+const MISSED_ATTACK_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Attack notifications are muted visually while foregrounded (the app
@@ -77,12 +79,12 @@ async function getPushToken(): Promise<string> {
 }
 
 /**
- * Request permission, grab an Expo push token, and upsert it. Safe to call
- * on every app start — cheap no-op if already registered, and silently
- * gives up (returns null) if permission is denied or the device/emulator
- * can't produce a token, rather than throwing.
+ * Request permission, grab an Expo push token, and save it for the signed-in
+ * runner. Safe to call repeatedly, and gives up (returns null) if permission
+ * is denied or the device/emulator can't produce a token, rather than
+ * throwing. Pass `ask: false` to never show the permission dialog.
  */
-export async function registerForAttackPushNotifications(userId: string): Promise<string | null> {
+export async function registerForAttackPushNotifications({ ask = true } = {}): Promise<string | null> {
   if (Platform.OS === 'web') return null;
 
   try {
@@ -93,7 +95,7 @@ export async function registerForAttackPushNotifications(userId: string): Promis
 
     const { status: existingStatus } = await Notifications.getPermissionsAsync();
     let status = existingStatus;
-    if (status !== 'granted') {
+    if (status !== 'granted' && ask) {
       const requested = await Notifications.requestPermissionsAsync();
       status = requested.status;
     }
@@ -103,10 +105,12 @@ export async function registerForAttackPushNotifications(userId: string): Promis
     // Alerts may have been switched off while the token was being fetched.
     if (!getAppSettings().attackAlerts) return null;
 
-    await supabase
-      .from('push_tokens')
-      .upsert({ user_id: userId, token, platform: Platform.OS, updated_at: new Date().toISOString() }, { onConflict: 'token' });
-
+    // Not a plain upsert: the phone may still be registered to the account that used it before.
+    const { error } = await supabase.rpc('register_push_token', { p_token: token, p_platform: Platform.OS });
+    if (error) {
+      console.warn('Could not save push token:', error.message);
+      return null;
+    }
     return token;
   } catch (e) {
     console.warn('registerForAttackPushNotifications exception:', e);
@@ -115,8 +119,8 @@ export async function registerForAttackPushNotifications(userId: string): Promis
 }
 
 /**
- * Stop pushes to this phone (attack alerts switched off in Settings). Other
- * phones signed in to the same account keep theirs. Safe to call repeatedly:
+ * Stop pushes to this phone (signing out, or attack alerts switched off in
+ * Settings). Other phones signed in to the same account keep theirs. Safe to call repeatedly:
  * it runs on every app start while alerts are off, which also covers having
  * been offline when the switch was flipped.
  */
@@ -164,36 +168,35 @@ export function unsubscribeFromAttackNotifications(channel: RealtimeChannel): vo
   supabase.removeChannel(channel);
 }
 
-/** Recent attacks against the current user (e.g. to replay any missed while offline). */
-export async function getRecentAttackNotifications(limit: number = 20): Promise<AttackNotification[]> {
+/** Attacks this runner hasn't been shown yet, newest first. */
+export async function getUnreadAttackNotifications(userId: string): Promise<AttackNotification[]> {
   try {
-    const user = await getCurrentUser();
-    if (!user) return [];
-
     const { data, error } = await supabase
       .from('attack_notifications')
       .select('*')
-      .eq('victim_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(limit);
+      .eq('victim_id', userId)
+      .is('read_at', null)
+      .gte('created_at', new Date(Date.now() - MISSED_ATTACK_WINDOW_MS).toISOString())
+      .order('created_at', { ascending: false });
 
-    if (error) return [];
+    if (error) {
+      console.warn('getUnreadAttackNotifications error:', error.message);
+      return [];
+    }
     return data ?? [];
-  } catch {
+  } catch (e) {
+    console.warn('getUnreadAttackNotifications exception:', e);
     return [];
   }
 }
 
-export async function markAttackNotificationsRead(): Promise<void> {
+export async function markAttackNotificationsRead(ids: string[]): Promise<void> {
   try {
-    const user = await getCurrentUser();
-    if (!user) return;
-
-    await supabase
+    const { error } = await supabase
       .from('attack_notifications')
       .update({ read_at: new Date().toISOString() })
-      .eq('victim_id', user.id)
-      .is('read_at', null);
+      .in('id', ids);
+    if (error) console.warn('markAttackNotificationsRead error:', error.message);
   } catch (e) {
     console.warn('markAttackNotificationsRead exception:', e);
   }
@@ -233,15 +236,27 @@ export async function getPlaceLabel(coord?: { latitude: number; longitude: numbe
 /**
  * Pluralized "zone"/"zones" — used by the post-run claim summary
  * (app/(tabs)/index.tsx), not by formatAttackMessage below (that one speaks
- * in exact m², matches supabase/functions/send-attack-push).
+ * in exact m²).
  */
 export function zoneWord(n: number): string {
   return n === 1 ? 'zone' : 'zones';
 }
 
+function attackerName(row: AttackNotification): string {
+  return row.attacker_display_name || row.attacker_username || 'Someone';
+}
+
+/** Same wording as the push (supabase/functions/_shared/attackPush.ts). */
 export function formatAttackMessage(row: AttackNotification): string {
-  const name = row.attacker_display_name || row.attacker_username || 'Someone';
+  const name = attackerName(row);
   const area = formatArea(row.area_m2);
   const placeClause = row.place_label ? ` near ${row.place_label}` : '';
   return `${name} just took ${area}${placeClause} from you — and they're not stopping!`;
+}
+
+/** One line for everything that happened while the app was closed. `rows` is newest first, never empty. */
+export function formatMissedAttacks(rows: AttackNotification[]): string {
+  if (rows.length === 1) return formatAttackMessage(rows[0]);
+  const area = formatArea(rows.reduce((total, row) => total + row.area_m2, 0));
+  return `You lost ${area} in ${rows.length} attacks while you were away. The latest was by ${attackerName(rows[0])}.`;
 }

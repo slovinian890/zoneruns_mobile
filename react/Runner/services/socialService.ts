@@ -11,8 +11,10 @@ import {
   PaginationParams,
   PaginatedResponse,
   Profile,
+  ReactionKind,
 } from './supabase';
 import { getCurrentUser } from './authService';
+import { getRunCards } from './runCardsService';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { File } from 'expo-file-system';
 
@@ -60,10 +62,26 @@ export const uploadPostImage = async (
   }
 };
 
-/**
- * Get feed posts with author info, paginated.
- * 3 queries total — works on all PostgREST/Supabase versions.
- */
+interface PostLikeRow {
+  post_id: string;
+  user_id: string;
+  reaction: ReactionKind;
+}
+
+/** Likes with their reaction. Before migrations/040_run_cards.sql there is no reaction, and every like is a 'fire'. */
+async function getPostLikes(postIds: string[]): Promise<{ rows: PostLikeRow[]; hasReactions: boolean }> {
+  const { data, error } = await supabase.from('post_likes').select('post_id, user_id, reaction').in('post_id', postIds);
+  if (!error) return { rows: (data ?? []) as PostLikeRow[], hasReactions: true };
+
+  const { data: plain, error: plainError } = await supabase
+    .from('post_likes')
+    .select('post_id, user_id')
+    .in('post_id', postIds);
+  if (plainError) console.error('[Feed] Likes query error:', plainError.message);
+  return { rows: (plain ?? []).map((like) => ({ ...like, reaction: 'fire' })), hasReactions: false };
+}
+
+/** Get feed posts with author, run card, reactions and latest comment, paginated. */
 export const getFeedPosts = async (
   pagination: PaginationParams = {}
 ): Promise<PaginatedResponse<PostWithAuthor> & { error?: string }> => {
@@ -81,7 +99,7 @@ export const getFeedPosts = async (
         `
         *,
         profiles:user_id (username, display_name, avatar_url),
-        runs:run_id (distance_km, duration, pace, route_data, run_date, run_time)
+        runs:run_id (distance_km, duration, pace, run_date, run_time, trail_color:route_data->>trailColor)
       `,
         { count: 'exact' }
       )
@@ -112,46 +130,57 @@ export const getFeedPosts = async (
 
     const postIds = posts.map((p) => p.id);
 
-    // 2. All likes for these posts
-    const { data: allLikes, error: likesError } = await supabase
-      .from('post_likes')
-      .select('post_id, user_id')
-      .in('post_id', postIds);
+    const runCardsRequest = getRunCards(posts.flatMap((p) => (p.run_id ? [p.run_id] : [])));
 
-    if (likesError) {
-      console.error('[Feed] Likes query error:', likesError.message);
-    }
+    // 2. All likes for these posts
+    const { rows: allLikes, hasReactions } = await getPostLikes(postIds);
 
     // 3. All comment rows for these posts
     const { data: allComments, error: commentsError } = await supabase
       .from('post_comments')
-      .select('post_id')
-      .in('post_id', postIds);
+      .select('post_id, user_id, content, profiles:user_id (username, display_name)')
+      .in('post_id', postIds)
+      .order('created_at', { ascending: true });
 
     if (commentsError) {
       console.error('[Feed] Comments query error:', commentsError.message);
     }
 
     const likesCount: Record<string, number> = {};
-    const likedByCurrentUser = new Set<string>();
-    for (const like of allLikes ?? []) {
+    const reactionCounts: Record<string, Partial<Record<ReactionKind, number>>> = {};
+    const myReactions: Record<string, ReactionKind> = {};
+    for (const like of allLikes) {
       likesCount[like.post_id] = (likesCount[like.post_id] ?? 0) + 1;
+      const counts = (reactionCounts[like.post_id] ??= {});
+      counts[like.reaction] = (counts[like.reaction] ?? 0) + 1;
       if (user && like.user_id === user.id) {
-        likedByCurrentUser.add(like.post_id);
+        myReactions[like.post_id] = like.reaction;
       }
     }
 
     const commentsCount: Record<string, number> = {};
+    const latestComments: Record<string, PostWithAuthor['latest_comment']> = {};
     for (const comment of allComments ?? []) {
       commentsCount[comment.post_id] = (commentsCount[comment.post_id] ?? 0) + 1;
+      const author = comment.profiles as unknown as { username: string; display_name: string | null } | null;
+      latestComments[comment.post_id] = {
+        author: author?.display_name || author?.username || 'Unknown',
+        content: comment.content,
+        user_id: comment.user_id,
+      };
     }
 
+    const runCards = await runCardsRequest;
     const postsWithCounts = posts.map((post) => ({
       ...post,
       profiles: post.profiles ?? { username: 'Unknown', display_name: null, avatar_url: null },
       likes_count: likesCount[post.id] ?? 0,
       comments_count: commentsCount[post.id] ?? 0,
-      is_liked: likedByCurrentUser.has(post.id),
+      is_liked: post.id in myReactions,
+      reactions: hasReactions ? (reactionCounts[post.id] ?? {}) : null,
+      my_reaction: myReactions[post.id] ?? null,
+      latest_comment: latestComments[post.id] ?? null,
+      run_card: post.run_id ? (runCards[post.run_id] ?? null) : null,
     } as PostWithAuthor));
 
     const totalCount = count ?? 0;
@@ -390,6 +419,26 @@ export const unlikePost = async (postId: string): Promise<{ success: boolean; er
     return { success: true };
   } catch (error) {
     console.error('Unlike post error:', error);
+    return { success: false, error: 'An unexpected error occurred' };
+  }
+};
+
+/** Sets the current user's one reaction on a post, or takes it back with null. */
+export const setReaction = async (
+  postId: string,
+  reaction: ReactionKind | null
+): Promise<{ success: boolean; error?: string }> => {
+  if (!reaction) return unlikePost(postId);
+  try {
+    const user = await getCurrentUser();
+    if (!user) return { success: false, error: 'User not authenticated' };
+
+    const { error } = await supabase
+      .from('post_likes')
+      .upsert({ post_id: postId, user_id: user.id, reaction }, { onConflict: 'post_id,user_id' });
+    return error ? { success: false, error: error.message } : { success: true };
+  } catch (error) {
+    console.error('Set reaction error:', error);
     return { success: false, error: 'An unexpected error occurred' };
   }
 };

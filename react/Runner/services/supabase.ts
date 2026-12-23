@@ -166,10 +166,33 @@ export interface Post {
   updated_at: string;
 }
 
+export type ReactionKind = 'fire' | 'crown' | 'swords' | 'skull';
+
+/** What a feed post shows about its run. The first and last 200 m of the route are already cut. */
+export interface RunCard {
+  /** [lng, lat] points. Null when the run is too short to show without giving away where it was. */
+  route: [number, number][] | null;
+  /** [lng, lat] rounded to about 1 km. */
+  center: [number, number] | null;
+  /** [col, row] hexes the run left in the runner's hands. */
+  tiles: [number, number][];
+  captured: number;
+  weakened: number;
+  cleared: number;
+  /** Highest Runner Rank badge (100, 200, ...). */
+  rankRuns: number | null;
+  groupName: string | null;
+}
+
 // Post with joined profile data for feed display
 export interface PostWithAuthor extends Post {
   profiles: Pick<Profile, 'username' | 'display_name' | 'avatar_url'>;
-  runs?: Pick<Run, 'distance_km' | 'duration' | 'pace' | 'route_data' | 'run_date' | 'run_time'> | null;
+  runs?: (Pick<Run, 'distance_km' | 'duration' | 'pace' | 'run_date' | 'run_time'> & { trail_color?: string | null }) | null;
+  run_card?: RunCard | null;
+  /** Null while the server only knows plain likes. */
+  reactions?: Partial<Record<ReactionKind, number>> | null;
+  my_reaction?: ReactionKind | null;
+  latest_comment?: { author: string; content: string; user_id: string } | null;
   likes_count?: number;
   comments_count?: number;
   is_liked?: boolean;

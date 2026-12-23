@@ -1,0 +1,273 @@
+import type { ReactNode } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+
+import { RunMap } from '@/components/feed/run-map';
+import { ThemedText } from '@/components/themed-text';
+import { Avatar } from '@/components/ui/avatar';
+import { IconSymbol } from '@/components/ui/icon-symbol';
+import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
+import { formatTimeAgo } from '@/services/formatTimeAgo';
+import type { PostWithAuthor, ReactionKind } from '@/services/supabase';
+import { DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
+
+const MAP_HEIGHT = 300;
+const HEADER_COVER = 56;
+const STATS_COVER = 84;
+
+const REACTIONS: { kind: ReactionKind; emoji: string; label: string }[] = [
+  { kind: 'fire', emoji: '🔥', label: 'Fire' },
+  { kind: 'crown', emoji: '👑', label: 'Crown' },
+  { kind: 'swords', emoji: '⚔️', label: 'Swords' },
+  { kind: 'skull', emoji: '💀', label: 'Skull' },
+];
+
+interface RunPostCardProps {
+  post: PostWithAuthor;
+  duration: string;
+  /** Your own posts show the uncut route, which nobody else gets. */
+  isOwn: boolean;
+  commentsOpen: boolean;
+  onOpenRun: () => void;
+  onOpenAuthor: () => void;
+  onReact: (kind: ReactionKind) => void;
+  onToggleComments: () => void;
+  /** Report/block menu. Left out on your own posts. */
+  onOpenMenu?: () => void;
+  /** The open comment thread. */
+  children?: ReactNode;
+}
+
+const tileWord = (count: number) => (count === 1 ? 'tile' : 'tiles');
+
+export function RunPostCard({
+  post,
+  duration,
+  isOwn,
+  commentsOpen,
+  onOpenRun,
+  onOpenAuthor,
+  onReact,
+  onToggleComments,
+  onOpenMenu,
+  children,
+}: RunPostCardProps) {
+  const { runs: run, run_card: card, profiles: author, latest_comment: comment } = post;
+  if (!run) return null;
+
+  const trailColor = run.trail_color || DEFAULT_TRAIL_COLOR;
+  const hasMap = !!(card?.route || card?.center);
+  const commentCount = post.comments_count ?? 0;
+  const chips = [
+    card?.weakened ? `${card.weakened} weakened` : null,
+    card?.cleared ? `${card.cleared} cleared` : null,
+  ].filter((label) => label !== null);
+  // Until the server knows reactions there's only one kind of like to give.
+  const reactions = post.reactions ? REACTIONS : REACTIONS.slice(0, 1);
+
+  return (
+    <View style={styles.card}>
+      <View style={hasMap ? styles.hero : styles.heroWithoutMap}>
+        {hasMap && card && (
+          <View style={StyleSheet.absoluteFill}>
+            <RunMap card={card} trailColor={trailColor} coveredTop={HEADER_COVER} coveredBottom={STATS_COVER} />
+          </View>
+        )}
+        <LinearGradient colors={['rgba(12,12,14,0.85)', 'rgba(12,12,14,0)']} style={styles.topFade} pointerEvents="none" />
+        <LinearGradient
+          colors={['rgba(26,26,29,0)', 'rgba(26,26,29,0.85)', AuroraColors.bgElevated]}
+          locations={[0, 0.6, 1]}
+          style={styles.bottomFade}
+          pointerEvents="none"
+        />
+
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onOpenRun}
+          accessibilityRole="button"
+          accessibilityLabel="Open run details"
+        />
+
+        <View style={styles.header} pointerEvents="box-none">
+          <Pressable style={styles.author} onPress={onOpenAuthor} accessibilityRole="button">
+            <View style={[styles.avatarRing, { borderColor: trailColor }]}>
+              <Avatar uri={author?.avatar_url} size={36} />
+            </View>
+            <View style={styles.authorText}>
+              <View style={styles.nameRow}>
+                <ThemedText type="bodyBold" numberOfLines={1} style={styles.name}>
+                  {author?.display_name || author?.username || 'Unknown'}
+                </ThemedText>
+                {card?.groupName && (
+                  <ThemedText type="bodySmall" variant="secondary" numberOfLines={1} style={styles.group}>
+                    [{card.groupName}]
+                  </ThemedText>
+                )}
+              </View>
+              <ThemedText type="caption" variant="secondary">
+                {card?.rankRuns ? `🏅 ${card.rankRuns} runs · ` : ''}
+                {formatTimeAgo(post.created_at)}
+              </ThemedText>
+            </View>
+          </Pressable>
+          {onOpenMenu && (
+            <Pressable
+              onPress={onOpenMenu}
+              hitSlop={10}
+              style={styles.menu}
+              accessibilityRole="button"
+              accessibilityLabel="Report or block">
+              <IconSymbol name="ellipsis" size={18} color={AuroraColors.text} />
+            </Pressable>
+          )}
+        </View>
+
+        <View style={styles.stats} pointerEvents="none">
+          <View>
+            <ThemedText style={styles.distance}>{Number(run.distance_km || 0).toFixed(2)} km</ThemedText>
+            <ThemedText type="bodySmall" variant="secondary" style={styles.tabular}>
+              {duration} · {run.pace ?? '0:00'} /km
+            </ThemedText>
+          </View>
+          {hasMap && (
+            <ThemedText style={styles.mapNote}>
+              {!card?.route ? 'Exact place hidden\n' : isOwn ? 'Only you see the full route\n' : ''}© OpenStreetMap
+            </ThemedText>
+          )}
+        </View>
+      </View>
+
+      <View style={styles.body}>
+        {(!!card?.captured || chips.length > 0) && (
+          <View style={styles.chips}>
+            {!!card?.captured && (
+              <View style={[styles.chip, styles.capturedChip]}>
+                <ThemedText type="bodySmall" style={styles.capturedText}>
+                  +{card.captured} {tileWord(card.captured)}
+                </ThemedText>
+              </View>
+            )}
+            {chips.map((label) => (
+              <View key={label} style={styles.chip}>
+                <ThemedText type="bodySmall" style={styles.chipText}>
+                  {label}
+                </ThemedText>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {!!post.content && <ThemedText type="body">{post.content}</ThemedText>}
+
+        <View style={styles.reactions}>
+          {reactions.map(({ kind, emoji, label }) => {
+            const count = post.reactions ? (post.reactions[kind] ?? 0) : (post.likes_count ?? 0);
+            const mine = post.my_reaction === kind;
+            return (
+              <Pressable
+                key={kind}
+                onPress={() => onReact(kind)}
+                hitSlop={{ top: 6, bottom: 6 }}
+                style={({ pressed }) => [styles.reaction, mine && styles.reactionMine, pressed && styles.reactionPressed]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: mine }}
+                accessibilityLabel={`${label}, ${count}`}>
+                <ThemedText style={[styles.emoji, count === 0 && styles.emojiUnused]}>{emoji}</ThemedText>
+                {count > 0 && (
+                  <ThemedText type="bodySmall" style={styles.tabular}>
+                    {count}
+                  </ThemedText>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Pressable
+          onPress={onToggleComments}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: commentsOpen }}>
+          {comment && !commentsOpen && (
+            <ThemedText type="bodySmall" variant="secondary" numberOfLines={2}>
+              <ThemedText type="bodySmall" style={styles.commentAuthor}>
+                {comment.author}
+              </ThemedText>{' '}
+              {comment.content}
+            </ThemedText>
+          )}
+          {(commentsOpen || commentCount !== 1) && (
+            <ThemedText type="caption" variant="secondary">
+              {commentsOpen ? 'Hide comments' : commentCount === 0 ? 'Add a comment' : `View all ${commentCount} comments`}
+            </ThemedText>
+          )}
+        </Pressable>
+
+        {children}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    marginBottom: Spacing.md,
+    borderRadius: BorderRadius.large + 4,
+    overflow: 'hidden',
+    backgroundColor: AuroraColors.bgElevated,
+  },
+  hero: { height: MAP_HEIGHT, justifyContent: 'space-between' },
+  heroWithoutMap: { gap: Spacing.md },
+  topFade: { position: 'absolute', top: 0, left: 0, right: 0, height: 90 },
+  bottomFade: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 150 },
+  header: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: Spacing.sm },
+  author: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  avatarRing: { borderWidth: 2, borderRadius: BorderRadius.full, padding: 1 },
+  authorText: { flex: 1 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  name: { flexShrink: 1 },
+  group: { flexShrink: 2 },
+  menu: { padding: Spacing.xs },
+  stats: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', paddingHorizontal: 18 },
+  distance: {
+    fontSize: 38,
+    lineHeight: 44,
+    fontWeight: '700',
+    letterSpacing: -1,
+    color: AuroraColors.text,
+    fontVariant: ['tabular-nums'],
+  },
+  tabular: { fontVariant: ['tabular-nums'] },
+  mapNote: { fontSize: 10, lineHeight: 14, textAlign: 'right', color: AuroraColors.textMuted },
+  body: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 18, gap: 14 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: BorderRadius.full,
+    backgroundColor: AuroraColors.primarySoft,
+  },
+  capturedChip: { backgroundColor: AuroraColors.accentAmber },
+  chipText: { fontWeight: '600' },
+  capturedText: { fontWeight: '700', color: AuroraColors.onPrimary },
+  reactions: {
+    flexDirection: 'row',
+    gap: 6,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: AuroraColors.border,
+  },
+  reaction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.full,
+  },
+  reactionMine: { backgroundColor: AuroraColors.primarySoft },
+  reactionPressed: { transform: [{ scale: 0.94 }] },
+  emoji: { fontSize: 18, lineHeight: 24 },
+  emojiUnused: { opacity: 0.5 },
+  commentAuthor: { fontWeight: '700' },
+});

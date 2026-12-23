@@ -73,7 +73,7 @@ describe('territoryResultMessage', () => {
       result({ claimed_area_m2: 900, stolen: [{ user_id: 'victim-1', area_m2: 300, zones_lost: 2 }] }),
       false,
     );
-    expect(r?.message).toContain('Of that, 300 m² (2 zones) cleared from an opponent — now unclaimed.');
+    expect(r?.message).toBe('Claimed 900 m² of territory!\n💥 Cleared 300 m² (2 zones) from an opponent — now unclaimed.');
   });
 
   it('describes territory stolen from multiple opponents', () => {
@@ -87,7 +87,7 @@ describe('territoryResultMessage', () => {
       }),
       false,
     );
-    expect(r?.message).toContain('cleared from 2 opponents — now unclaimed.');
+    expect(r?.message).toContain('💥 Cleared 450 m² (3 zones) from 2 opponents — now unclaimed.');
   });
 
   it('appends the bounty-earned line when present', () => {

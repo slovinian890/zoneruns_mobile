@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { BlurView } from 'expo-blur';
 import * as Haptics from '@/services/haptics';
 
 import { ThemedText } from '@/components/themed-text';
@@ -54,14 +53,8 @@ export function Button({ label, onPress, variant = 'primary', icon, disabled, lo
           style={[
             styles.base,
             isPrimary && { backgroundColor: AuroraColors.primary },
-            isSecondary && styles.secondaryBorder,
+            isSecondary && styles.secondary,
           ]}>
-          {isSecondary && (
-            <>
-              <BlurView intensity={20} tint="dark" style={StyleSheet.absoluteFillObject} />
-              <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { backgroundColor: AuroraColors.surface }]} />
-            </>
-          )}
           <View style={styles.content}>
             {loading ? (
               <ActivityIndicator size="small" color={textColor} />
@@ -89,7 +82,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     paddingHorizontal: Spacing.lg,
   },
-  secondaryBorder: {
+  secondary: {
+    backgroundColor: AuroraColors.surface,
     borderWidth: 1,
     borderColor: AuroraColors.border,
     borderTopColor: AuroraColors.highlight,

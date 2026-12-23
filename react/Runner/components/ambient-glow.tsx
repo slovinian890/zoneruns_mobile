@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
-import Svg, { Defs, LinearGradient, Polygon, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { AuroraColors } from '@/constants/theme';
 
@@ -23,18 +23,19 @@ function mulberry32(seed: number) {
   };
 }
 
-function hexPoints(cx: number, cy: number, r: number): string {
+function hexPath(cx: number, cy: number, r: number): string {
   const pts: string[] = [];
   for (let i = 0; i < 6; i++) {
     const angle = (Math.PI / 180) * (-90 + 60 * i);
-    pts.push(`${cx + r * Math.cos(angle)},${cy + r * Math.sin(angle)}`);
+    pts.push(`${(cx + r * Math.cos(angle)).toFixed(1)} ${(cy + r * Math.sin(angle)).toFixed(1)}`);
   }
-  return pts.join(' ');
+  return `M${pts.join('L')}Z`;
 }
 
-interface Hex {
+/** All hexes of one colour and opacity, drawn as a single shape: one view per hex made the screen slow to open. */
+interface HexGroup {
   key: string;
-  points: string;
+  path: string;
   fill: string;
   opacity: number;
 }
@@ -50,17 +51,13 @@ interface Hex {
 export function AmbientGlow() {
   const { width, height } = useWindowDimensions();
 
-  const hexes = useMemo<Hex[]>(() => {
+  const hexGroups = useMemo<HexGroup[]>(() => {
     const rng = mulberry32(GRID_SEED);
     const hexW = Math.sqrt(3) * HEX_R;
     const rowH = 1.5 * HEX_R;
     const cols = Math.ceil(width / hexW) + 2;
     const rows = Math.ceil(height / rowH) + 2;
 
-    const hexList =[];
-    const hexSet = new Set<string>();
-    const rowsQ = new Set<string>();
-    
     // Two soft "claimed territory" focal points, placed deterministically —
     // hexes near them pick up a faint brand tint, everything else stays a
     // near-invisible outline.
@@ -68,7 +65,7 @@ export function AmbientGlow() {
     const focalB = { x: width * 0.82, y: height * 0.58 };
     const reach = Math.max(width, height) * 0.42;
 
-    const list: Hex[] = [];
+    const groups = new Map<string, HexGroup>();
     for (let row = -1; row < rows; row++) {
       for (let col = -1; col < cols; col++) {
         const cx = col * hexW + (row % 2 !== 0 ? hexW / 2 : 0);
@@ -80,15 +77,15 @@ export function AmbientGlow() {
         const near = Math.max(0, 1 - Math.min(dA, dB) / reach);
         const jitter = rng();
 
-        list.push({
-          key: `${row}-${col}`,
-          points: hexPoints(cx, cy, HEX_R - 2),
-          fill: jitter > 0.5 ? AuroraColors.leafGreen : AuroraColors.accent,
-          opacity: 0.02 + near * 0.05 + jitter * 0.01,
-        });
+        const fill = jitter > 0.5 ? AuroraColors.leafGreen : AuroraColors.accent;
+        const opacity = Math.round((0.02 + near * 0.05 + jitter * 0.01) * 100) / 100;
+        const key = `${fill}-${opacity}`;
+        const group = groups.get(key) ?? { key, path: '', fill, opacity };
+        group.path += hexPath(cx, cy, HEX_R - 2);
+        groups.set(key, group);
       }
     }
-    return list;
+    return [...groups.values()];
   }, [width, height]);
 
   return (
@@ -109,12 +106,12 @@ export function AmbientGlow() {
 
         <Rect x={0} y={0} width={width} height={height} fill="url(#hexWash)" />
 
-        {hexes.map((h) => (
-          <Polygon
-            key={h.key}
-            points={h.points}
-            fill={h.fill}
-            opacity={h.opacity}
+        {hexGroups.map((group) => (
+          <Path
+            key={group.key}
+            d={group.path}
+            fill={group.fill}
+            opacity={group.opacity}
             stroke={AuroraColors.border}
             strokeOpacity={0.3}
             strokeWidth={1}

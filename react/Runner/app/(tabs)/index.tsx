@@ -716,8 +716,10 @@ export default function HomeScreen() {
   // to pan the map again.
   const naloziOzemljaVOkviru = useCallback(
     async (minLat: number, maxLat: number, minLng: number, maxLng: number) => {
-      zadnjiOkvirRef.current = { minLat, maxLat, minLng, maxLng };
+      const okvir = { minLat, maxLat, minLng, maxLng };
+      zadnjiOkvirRef.current = okvir;
       const podatki = await getHexesInBounds(minLat, minLng, maxLat, maxLng);
+      if (zadnjiOkvirRef.current !== okvir) return; // the map moved on while this was loading
       setHexCelice(podatki);
       setCachedJSON(HEX_CELLS_CACHE_KEY, podatki);
       if (pokaziVroceObmocje) {
@@ -751,6 +753,7 @@ export default function HomeScreen() {
     const okvir = zadnjiOkvirRef.current;
     if (!okvir) return;
     const podatki = await getHexesInBounds(okvir.minLat, okvir.minLng, okvir.maxLat, okvir.maxLng);
+    if (zadnjiOkvirRef.current !== okvir) return;
     setHexCelice(podatki);
   }, []);
 
@@ -788,8 +791,10 @@ export default function HomeScreen() {
     setNacinIzbire(false);
     setIzbranaPoljaNagrade([]);
 
-    // Paint whatever we last saw instantly; naloziOzemljaVOkviru below
-    // still runs and corrects it as soon as the real fetch lands.
+    // Paint whatever we last saw instantly. The map reports its bounds as soon
+    // as it opens, which loads the real hexes (see onBoundsChanged). Don't
+    // fetch a wider area here: the API returns at most 1000 rows, so it would
+    // come back cut off and hide every hex on the right.
     getCachedJSON<HexCell[]>(HEX_CELLS_CACHE_KEY).then((cached) => {
       if (cached) setHexCelice(cached);
     });
@@ -797,13 +802,7 @@ export default function HomeScreen() {
     const { hexCount } = await getMyTerritoryStats();
     setMojihPolj(hexCount);
     void osveziMojeKovance();
-
-    if (lokacija) {
-      const { latitude: la, longitude: lo } = lokacija.coords;
-      const zamik = 0.01; // ~1km bounds on entry, until the map reports its exact view
-      await naloziOzemljaVOkviru(la - zamik, la + zamik, lo - zamik, lo + zamik);
-    }
-  }, [lokacija, osveziMojeKovance, naloziOzemljaVOkviru]);
+  }, [osveziMojeKovance]);
 
   // ── Hex tap on the battle map ──
   // Neutral hexes aren't a valid fortify or bounty target — tapping one is

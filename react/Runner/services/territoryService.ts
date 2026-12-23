@@ -146,7 +146,8 @@ export function territoryResultMessage(
     }!`;
     if (ukradeno.length > 0) {
       const skupajObmocij = ukradeno.reduce((v, s) => v + (s.zones_lost ?? 0), 0);
-      sporocilo += `\nOf that, ${formatArea(skupajUkradeno)} (${skupajObmocij} ${zoneWord(skupajObmocij)}) cleared from ${
+      // Cleared zones go neutral, so they're never part of the claimed area above.
+      sporocilo += `\n💥 Cleared ${formatArea(skupajUkradeno)} (${skupajObmocij} ${zoneWord(skupajObmocij)}) from ${
         ukradeno.length === 1 ? 'an opponent' : `${ukradeno.length} opponents`
       } — now unclaimed.`;
     }
@@ -372,9 +373,9 @@ export function hexCellKey(cell: HexCellId): string {
 }
 
 /**
- * Mirrors the server's is_hex_ally() (migrations/017_clan_hex_warfare.sql)
- * exactly — "is this hex mine to heal/fortify" from the viewer's current
- * side (their active clan if they have one, else themselves). Used
+ * Mirrors the server's is_hex_ally() (migrations/038_own_tiles_stay_friendly.sql)
+ * exactly — "is this hex mine to heal/fortify": any hex you hold yourself,
+ * whichever clan it was captured for, plus your active clan's. Used
  * client-side only for display (map highlight, action-modal framing); the
  * server re-checks this for real on every claim/fortify/bounty call.
  */
@@ -385,18 +386,23 @@ export function isHexAlly(
   myGroupId: string | null,
 ): boolean {
   if (!ownerUserId || !myUserId) return false;
-  if (myGroupId && ownerGroupId) return ownerGroupId === myGroupId;
-  if (!myGroupId && !ownerGroupId) return ownerUserId === myUserId;
-  if (myGroupId && !ownerGroupId) return ownerUserId === myUserId;
-  return false;
+  return ownerUserId === myUserId || (!!myGroupId && ownerGroupId === myGroupId);
 }
 
 // ── Hex grid / fortify / bounty RPCs ────────────────────────
+
+/** The API never returns more rows than this for one request. */
+const HEX_PAGE_SIZE = 1000;
+/** get_hexes_in_bounds itself stops at 4000 hexes. */
+const MAX_HEX_PAGES = 4;
 
 /**
  * Every hex (claimed or neutral) in the given map bounds, with owner,
  * defense level, and bounty totals — the data behind the tappable "battle
  * map" view (see components/hex-battle-map.tsx).
+ *
+ * Owned hexes come first, and zoomed far out they come without the empty grid
+ * (migrations/039_keep_premium_skin_and_owned_tiles_first.sql).
  */
 export async function getHexesInBounds(
   minLat: number,
@@ -405,19 +411,27 @@ export async function getHexesInBounds(
   maxLng: number,
 ): Promise<HexCell[]> {
   try {
-    const { data, error } = await supabase.rpc('get_hexes_in_bounds', {
-      min_lat: minLat,
-      min_lng: minLng,
-      max_lat: maxLat,
-      max_lng: maxLng,
-    });
+    const rows: any[] = [];
+    for (let page = 0; page < MAX_HEX_PAGES; page++) {
+      const from = page * HEX_PAGE_SIZE;
+      const { data, error } = await supabase
+        .rpc('get_hexes_in_bounds', {
+          min_lat: minLat,
+          min_lng: minLng,
+          max_lat: maxLat,
+          max_lng: maxLng,
+        })
+        .range(from, from + HEX_PAGE_SIZE - 1);
 
-    if (error) {
-      console.warn('getHexesInBounds error:', error.message);
-      return [];
+      if (error) {
+        console.warn('getHexesInBounds error:', error.message);
+        break; // keep the pages that did arrive: the owned hexes are in the first
+      }
+      rows.push(...(data ?? []));
+      if ((data ?? []).length < HEX_PAGE_SIZE) break;
     }
 
-    return (data ?? [])
+    return rows
       .filter((row: any) => !!row.geojson)
       .map((row: any) => ({
         hexCol: row.hex_col,

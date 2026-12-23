@@ -58,9 +58,10 @@ export default function HexActionModal({
   const maxLevel = cell.maxLevel ?? 2;
   const nextCost = isMine ? fortifyNextCost(maxLevel) : null;
 
-  const title = cell.ownerGroupId
-    ? (isMine ? `Your clan: ${cell.groupName ?? '?'}` : `Clan ${cell.groupName ?? '?'}`)
-    : (isMine ? 'Your hex' : `Hex @${cell.username ?? '?'}`);
+  // A hex you captured for a clan you've since left is still yours, but that clan isn't.
+  const isMyClans = !!cell.ownerGroupId && cell.ownerGroupId === myGroupId;
+  const otherTitle = cell.ownerGroupId ? `Clan ${cell.groupName ?? '?'}` : `Hex @${cell.username ?? '?'}`;
+  const title = isMyClans ? `Your clan: ${cell.groupName ?? '?'}` : isMine ? 'Your hex' : otherTitle;
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>

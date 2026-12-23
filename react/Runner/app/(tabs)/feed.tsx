@@ -2,7 +2,8 @@ import { StyleSheet, View, TouchableOpacity, Alert, RefreshControl, Modal, Platf
 import { useState, useEffect, useCallback } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
-import { WebView } from 'react-native-webview';
+import { RunMap } from '@/components/feed/run-map';
+import { RunPostCard } from '@/components/feed/run-post-card';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useAmbientVariant } from '@/components/ambient-background';
@@ -20,128 +21,31 @@ import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { getFeedPosts, toggleLike, getPostComments, addComment, createPost } from '@/services/socialService';
+import { getFeedPosts, likePost, setReaction, getPostComments, addComment, createPost } from '@/services/socialService';
 import { getCurrentUser } from '@/services/authService';
 import { formatTimeAgo as oblikujCasPred } from '@/services/formatTimeAgo';
 import { dismissGettingStarted, getGettingStarted, type GettingStartedSteps } from '@/services/gettingStartedService';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
-import { PostWithAuthor, PostCommentWithAuthor, RouteData } from '@/services/supabase';
+import { PostWithAuthor, PostCommentWithAuthor, ReactionKind } from '@/services/supabase';
 import { intervalToSeconds } from '@/services/runsService';
-import { DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
+import * as Haptics from '@/services/haptics';
+import { applyReaction, type PostReactions } from '@/services/runCardsService';
 import { showModerationMenu } from '@/components/moderation-actions';
-
-// Generates a mini Leaflet map for feed posts
-const generirajFeedPotHTML = (podatkiPoti: RouteData, jeTema: boolean): string => {
-  const koordinate = podatkiPoti.coordinates || [];
-  if (koordinate.length === 0) return '';
-
-  const barvaLinije = podatkiPoti.trailColor || DEFAULT_TRAIL_COLOR;
-
-  // Free, keyless OSM raster tiles. CARTO's free basemaps now require an API key,
-  // so dark mode is faked with a CSS filter on the tile pane instead of a separate tile set.
-  const urlPlosice = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-
-  const koordinateJSON = JSON.stringify(koordinate.map(k => [k.latitude, k.longitude]));
-
-  return `
-<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <style>
-    * { margin: 0; padding: 0; }
-    html, body { width: 100%; height: 100%; overflow: hidden; }
-    #map { width: 100%; height: 100%; background: ${AuroraColors.mapBase}; }
-    .leaflet-control-attribution { display: none !important; }
-    .leaflet-control-zoom { display: none !important; }
-    ${jeTema ? '.leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9) saturate(0.85); }' : ''}
-    .start-dot { width: 10px; height: 10px; border-radius: 50%; background: ${AuroraColors.success}; border: 2px solid ${AuroraColors.text}; }
-    .end-dot { width: 10px; height: 10px; border-radius: 50%; background: ${AuroraColors.danger}; border: 2px solid ${AuroraColors.text}; }
-  </style>
-</head>
-<body>
-  <div id="map"></div>
-  <script>
-    var coords = ${koordinateJSON};
-    var map = L.map('map', {
-      zoomControl: false, attributionControl: false,
-      dragging: false, scrollWheelZoom: false, doubleClickZoom: false,
-      touchZoom: false, boxZoom: false, keyboard: false
-    });
-    L.tileLayer('${urlPlosice}', { maxZoom: 19, subdomains: 'abc' }).addTo(map);
-    if (coords.length > 0) {
-      L.polyline(coords, { color: '${barvaLinije}', weight: 7, opacity: 0.2 }).addTo(map);
-      var line = L.polyline(coords, { color: '${barvaLinije}', weight: 3, opacity: 0.9 }).addTo(map);
-      var startIcon = L.divIcon({ className: 'start-dot', iconSize: [10,10], iconAnchor: [5,5] });
-      var endIcon = L.divIcon({ className: 'end-dot', iconSize: [10,10], iconAnchor: [5,5] });
-      L.marker(coords[0], { icon: startIcon }).addTo(map);
-      L.marker(coords[coords.length-1], { icon: endIcon }).addTo(map);
-      map.fitBounds(line.getBounds(), { padding: [20, 20] });
-    }
-  </script>
-</body>
-</html>`;
-};
-
-// Generates a full-screen Leaflet map for the details modal
-const generirajPodrobnostiZemljevidHTML = (podatkiPoti: RouteData, jeTema: boolean): string => {
-  const koordinate = podatkiPoti.coordinates || [];
-  if (koordinate.length === 0) return '';
-
-  const barvaLinije = podatkiPoti.trailColor || DEFAULT_TRAIL_COLOR;
-
-  // Free, keyless OSM raster tiles. CARTO's free basemaps now require an API key,
-  // so dark mode is faked with a CSS filter on the tile pane instead of a separate tile set.
-  const urlPlosice = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-
-  const koordinateJSON = JSON.stringify(koordinate.map(k => [k.latitude, k.longitude]));
-
-  return `
-<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <style>
-    * { margin: 0; padding: 0; }
-    html, body { width: 100%; height: 100%; overflow: hidden; }
-    #map { width: 100%; height: 100%; background: ${AuroraColors.mapBase}; }
-    .leaflet-control-attribution { font-size: 9px !important; }
-    ${jeTema ? '.leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9) saturate(0.85); }' : ''}
-    .start-dot { width: 14px; height: 14px; border-radius: 50%; background: ${AuroraColors.success}; border: 3px solid ${AuroraColors.text}; box-shadow: 0 2px 6px rgba(0,0,0,0.3); }
-    .end-dot { width: 14px; height: 14px; border-radius: 50%; background: ${AuroraColors.danger}; border: 3px solid ${AuroraColors.text}; box-shadow: 0 2px 6px rgba(0,0,0,0.3); }
-  </style>
-</head>
-<body>
-  <div id="map"></div>
-  <script>
-    var coords = ${koordinateJSON};
-    var map = L.map('map', { zoomControl: true, attributionControl: true });
-    L.tileLayer('${urlPlosice}', { maxZoom: 19, subdomains: 'abc' }).addTo(map);
-    if (coords.length > 0) {
-      L.polyline(coords, { color: '${barvaLinije}', weight: 10, opacity: 0.2, lineCap: 'round', lineJoin: 'round' }).addTo(map);
-      var line = L.polyline(coords, { color: '${barvaLinije}', weight: 4, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }).addTo(map);
-      var startIcon = L.divIcon({ className: 'start-dot', iconSize: [14,14], iconAnchor: [7,7] });
-      var endIcon = L.divIcon({ className: 'end-dot', iconSize: [14,14], iconAnchor: [7,7] });
-      L.marker(coords[0], { icon: startIcon }).addTo(map).bindPopup('Start');
-      L.marker(coords[coords.length-1], { icon: endIcon }).addTo(map).bindPopup('End');
-      map.fitBounds(line.getBounds(), { padding: [30, 30] });
-    }
-  </script>
-</body>
-</html>`;
-};
 
 const FEED_CACHE_KEY = 'feed';
 
+const zadnjiKomentar = (komentarji: PostCommentWithAuthor[]): PostWithAuthor['latest_comment'] => {
+  const zadnji = komentarji[komentarji.length - 1];
+  if (!zadnji) return null;
+  return {
+    author: zadnji.profiles?.display_name || zadnji.profiles?.username || 'Unknown',
+    content: zadnji.content,
+    user_id: zadnji.user_id,
+  };
+};
+
 export default function FeedScreen() {
   const insets = useSafeAreaInsets();
-  const jeTema = true;
   const usmerjevalnik = useRouter();
   const { markFeedSeen: oznaciFeedVideno } = useNotificationBadges();
   const [objave, setObjave] = useState<PostWithAuthor[]>([]);
@@ -157,7 +61,11 @@ export default function FeedScreen() {
 
   // After a block, drop that runner's posts and comments from what is already on screen.
   const skrijBlokiranega = (uporabnikId: string) => {
-    setObjave((prej) => prej.filter((o) => o.user_id !== uporabnikId));
+    setObjave((prej) =>
+      prej
+        .filter((o) => o.user_id !== uporabnikId)
+        .map((o) => (o.latest_comment?.user_id === uporabnikId ? { ...o, latest_comment: null } : o))
+    );
     setKomentarji((prej) =>
       Object.fromEntries(
         Object.entries(prej).map(([objavaId, seznam]) => [objavaId, seznam.filter((k) => k.user_id !== uporabnikId)])
@@ -258,28 +166,33 @@ export default function FeedScreen() {
     }
   };
 
-  // Toggle like – sends request to the server and updates the count locally
-  const obdelajVsecek = async (objava: PostWithAuthor) => {
+  // Shows the reaction right away and puts the old one back if the server refuses it.
+  const obdelajReakcijo = async (objava: PostWithAuthor, vrsta: ReactionKind) => {
     if (!trenutniUporabnikId) {
-      Alert.alert('Error', 'Please sign in to like posts');
+      Alert.alert('Error', 'Please sign in to react to posts');
       return;
     }
-    const rezultat = await toggleLike(objava.id);
-    if (rezultat.success) {
+    const nastavi = ({ counts, mine, total }: PostReactions) =>
       setObjave(prej =>
         prej.map(o =>
           o.id === objava.id
-            ? {
-                ...o,
-                is_liked: rezultat.liked,
-                likes_count: rezultat.liked
-                  ? (o.likes_count ?? 0) + 1
-                  : Math.max(0, (o.likes_count ?? 0) - 1),
-              }
+            ? { ...o, reactions: counts, my_reaction: mine, is_liked: mine !== null, likes_count: total }
             : o
         )
       );
-    }
+    const prej: PostReactions = {
+      counts: objava.reactions ?? null,
+      mine: objava.my_reaction ?? null,
+      total: objava.likes_count ?? 0,
+    };
+    const potem = applyReaction(prej, vrsta);
+
+    Haptics.selectionAsync();
+    nastavi(potem);
+    // Without reactions on the server yet, a plain like is all it accepts.
+    const rezultat =
+      potem.mine && !prej.counts ? await likePost(objava.id) : await setReaction(objava.id, potem.mine);
+    if (!rezultat.success) nastavi(prej);
   };
 
   const preklopiKomentarje = async (objavaId: string) => {
@@ -310,7 +223,9 @@ export default function FeedScreen() {
       setKomentarji(prej => ({ ...prej, [objavaId]: rezultatKomentarjev.data }));
       setObjave(prej =>
         prej.map(o =>
-          o.id === objavaId ? { ...o, comments_count: (o.comments_count ?? 0) + 1 } : o
+          o.id === objavaId
+            ? { ...o, comments_count: (o.comments_count ?? 0) + 1, latest_comment: zadnjiKomentar(rezultatKomentarjev.data) ?? o.latest_comment }
+            : o
         )
       );
     } else {
@@ -349,49 +264,12 @@ export default function FeedScreen() {
     }
   };
 
-  const imaPodatkePoti = (objava: PostWithAuthor): boolean => {
-    try {
-      const podatkiPoti = objava.runs?.route_data as RouteData | undefined;
-      return !!(podatkiPoti?.coordinates && podatkiPoti.coordinates.length >= 2);
-    } catch {
-      return false;
-    }
-  };
-
-  const izrisiMiniZemljevid = (podatkiPoti: RouteData) => {
-    try {
-      const html = generirajFeedPotHTML(podatkiPoti, jeTema);
-      if (!html) return null;
-      return (
-        <View style={styles.miniMapContainer}>
-          <WebView
-            source={{ html }}
-            style={styles.miniMapWebView}
-            scrollEnabled={false}
-            originWhitelist={['*']}
-            javaScriptEnabled
-            domStorageEnabled
-            showsHorizontalScrollIndicator={false}
-            showsVerticalScrollIndicator={false}
-            cacheEnabled
-          />
-        </View>
-      );
-    } catch {
-      return null;
-    }
-  };
-
   // ── Details modal ──
   const izrisiModalPodrobnosti = () => {
     if (!podrobnostiObjave) return null;
     const tek = podrobnostiObjave.runs;
     const profilPodrobnosti = podrobnostiObjave.profiles;
-    const podatkiPoti = tek?.route_data as RouteData | undefined;
-    let imaPot = false;
-    try {
-      imaPot = !!(podatkiPoti?.coordinates && podatkiPoti.coordinates.length >= 2);
-    } catch { /* ignore */ }
+    const kartica = podrobnostiObjave.run_card;
 
     return (
       <Modal visible={!!podrobnostiObjave} transparent animationType="slide" onRequestClose={() => setPodrobnostiObjave(null)}>
@@ -422,17 +300,9 @@ export default function FeedScreen() {
             </View>
 
             {/* Route map */}
-            {imaPot && podatkiPoti && (
+            {kartica && (kartica.route || kartica.center) && (
               <View style={styles.detailMapContainer}>
-                <WebView
-                  source={{ html: generirajPodrobnostiZemljevidHTML(podatkiPoti, jeTema) }}
-                  style={styles.detailMapWebView}
-                  scrollEnabled={false}
-                  originWhitelist={['*']}
-                  javaScriptEnabled
-                  domStorageEnabled
-                  cacheEnabled
-                />
+                <RunMap card={kartica} trailColor={tek?.trail_color} interactive />
               </View>
             )}
 
@@ -460,7 +330,7 @@ export default function FeedScreen() {
             <View style={styles.detailFooter}>
               <View style={styles.detailFooterItem}>
                 <IconSymbol name="heart.fill" size={16} color={AuroraColors.primary} />
-                <ThemedText type="bodySmall" variant="muted">{podrobnostiObjave.likes_count ?? 0} likes</ThemedText>
+                <ThemedText type="bodySmall" variant="muted">{podrobnostiObjave.likes_count ?? 0} reactions</ThemedText>
               </View>
               <View style={styles.detailFooterItem}>
                 <IconSymbol name="bubble.left" size={16} color={AuroraColors.textMuted} />
@@ -473,11 +343,94 @@ export default function FeedScreen() {
     );
   };
 
+  const izrisiKomentarje = (item: PostWithAuthor) => (
+      <View style={styles.commentsSection}>
+        {komentarji[item.id] && komentarji[item.id].length > 0 && (
+          <View style={styles.commentsList}>
+            {komentarji[item.id].map((komentar) => (
+              <View key={komentar.id} style={styles.commentItem}>
+                <TouchableOpacity
+                  style={styles.commentHeader}
+                  onPress={() => obdelajPritiskUporabnika(komentar.user_id)}
+                  onLongPress={
+                    komentar.user_id === trenutniUporabnikId
+                      ? undefined
+                      : () =>
+                          showModerationMenu(
+                            { contentType: 'comment', reportedUserId: komentar.user_id, contentId: komentar.id },
+                            komentar.profiles?.display_name || komentar.profiles?.username || 'this runner',
+                            () => skrijBlokiranega(komentar.user_id)
+                          )
+                  }
+                  activeOpacity={0.7}>
+                  <Avatar uri={komentar.profiles?.avatar_url} size={28} />
+                  <View style={styles.commentContent}>
+                    <ThemedText type="bodySmall" variant="primary">
+                      {komentar.profiles?.display_name || komentar.profiles?.username || 'Unknown'}
+                    </ThemedText>
+                    <ThemedText type="bodySmall" style={styles.commentText}>
+                      {komentar.content}
+                    </ThemedText>
+                    <ThemedText type="caption" variant="muted">
+                      {oblikujCasPred(komentar.created_at)}
+                    </ThemedText>
+                  </View>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {/* Comment input */}
+        <View style={styles.commentInputRow}>
+          <View style={styles.commentInputWrap}>
+            <Input
+              value={besediloKomentarja[item.id] || ''}
+              onChangeText={(besedilo) => setBesediloKomentarja((prej) => ({ ...prej, [item.id]: besedilo }))}
+              placeholder="Add a comment..."
+              multiline
+              editable={!posiljamKomentar}
+              style={styles.commentInput}
+            />
+          </View>
+          <TouchableOpacity
+            onPress={() => dodajKomentar(item.id)}
+            disabled={!besediloKomentarja[item.id]?.trim() || posiljamKomentar}
+            style={[styles.sendButton, (!besediloKomentarja[item.id]?.trim() || posiljamKomentar) && { opacity: 0.5 }]}
+            activeOpacity={0.7}>
+            <IconSymbol name="arrow.up.circle.fill" size={32} color={AuroraColors.primary} />
+          </TouchableOpacity>
+        </View>
+      </View>
+  );
+
   // ── Post card ──
   const izrisiObjavo = ({ item }: { item: PostWithAuthor }) => {
     if (!item) return null;
     const profil = item.profiles;
-    const prikaziZemljevid = imaPodatkePoti(item);
+    const odpriMeni = () =>
+      showModerationMenu(
+        { contentType: 'post', reportedUserId: item.user_id, contentId: item.id },
+        profil?.display_name || profil?.username || 'this runner',
+        () => skrijBlokiranega(item.user_id)
+      );
+
+    if (item.runs) {
+      return (
+        <RunPostCard
+          post={item}
+          duration={oblikujTrajanje(item.runs.duration ?? null)}
+          isOwn={item.user_id === trenutniUporabnikId}
+          commentsOpen={razsirjenaObjavaId === item.id}
+          onOpenRun={() => setPodrobnostiObjave(item)}
+          onOpenAuthor={() => obdelajPritiskUporabnika(item.user_id)}
+          onReact={(vrsta) => obdelajReakcijo(item, vrsta)}
+          onToggleComments={() => preklopiKomentarje(item.id)}
+          onOpenMenu={item.user_id === trenutniUporabnikId ? undefined : odpriMeni}>
+          {razsirjenaObjavaId === item.id && izrisiKomentarje(item)}
+        </RunPostCard>
+      );
+    }
 
     return (
       <GlassCard style={styles.postCard}>
@@ -496,13 +449,7 @@ export default function FeedScreen() {
           </TouchableOpacity>
           {item.user_id !== trenutniUporabnikId && (
             <TouchableOpacity
-              onPress={() =>
-                showModerationMenu(
-                  { contentType: 'post', reportedUserId: item.user_id, contentId: item.id },
-                  profil?.display_name || profil?.username || 'this runner',
-                  () => skrijBlokiranega(item.user_id)
-                )
-              }
+              onPress={odpriMeni}
               hitSlop={10}
               style={styles.postMenuButton}
               accessibilityRole="button"
@@ -526,35 +473,9 @@ export default function FeedScreen() {
           </View>
         )}
 
-        {/* Mini route map (tap to open details) */}
-        {prikaziZemljevid && item.runs?.route_data && (
-          <TouchableOpacity activeOpacity={0.9} onPress={() => setPodrobnostiObjave(item)}>
-            {izrisiMiniZemljevid(item.runs.route_data as RouteData)}
-            <View style={styles.mapOverlayLabel}>
-              <IconSymbol name="map.fill" size={12} color={AuroraColors.onPrimary} />
-              <ThemedText type="caption" lightColor={AuroraColors.onPrimary} darkColor={AuroraColors.onPrimary}>
-                Tap to view route
-              </ThemedText>
-            </View>
-          </TouchableOpacity>
-        )}
-
-        {/* Run stats summary */}
-        {item.runs && (
-          <TouchableOpacity activeOpacity={0.8} onPress={() => setPodrobnostiObjave(item)} style={styles.runStats}>
-            <StatBlock
-              stats={[
-                { value: Number(item.runs.distance_km || 0).toFixed(2), label: 'km' },
-                { value: oblikujTrajanje(item.runs.duration ?? null), label: 'time' },
-                { value: item.runs.pace ?? '0:00', label: 'pace/km' },
-              ]}
-            />
-          </TouchableOpacity>
-        )}
-
         {/* Like and comment buttons */}
         <View style={styles.postActions}>
-          <TouchableOpacity style={styles.actionButton} onPress={() => obdelajVsecek(item)} activeOpacity={0.7}>
+          <TouchableOpacity style={styles.actionButton} onPress={() => obdelajReakcijo(item, item.my_reaction ?? 'fire')} activeOpacity={0.7}>
             <IconSymbol
               name={item.is_liked ? 'heart.fill' : 'heart'}
               size={20}
@@ -574,75 +495,9 @@ export default function FeedScreen() {
               {item.comments_count ?? 0}
             </ThemedText>
           </TouchableOpacity>
-          {item.runs && (
-            <TouchableOpacity style={styles.actionButton} onPress={() => setPodrobnostiObjave(item)} activeOpacity={0.7}>
-              <IconSymbol name="arrow.up.right.square" size={20} color={AuroraColors.textMuted} />
-              <ThemedText type="bodySmall" variant="muted">Details</ThemedText>
-            </TouchableOpacity>
-          )}
         </View>
 
-        {/* Comments section */}
-        {razsirjenaObjavaId === item.id && (
-          <View style={styles.commentsSection}>
-            {komentarji[item.id] && komentarji[item.id].length > 0 && (
-              <View style={styles.commentsList}>
-                {komentarji[item.id].map((komentar) => (
-                  <View key={komentar.id} style={styles.commentItem}>
-                    <TouchableOpacity
-                      style={styles.commentHeader}
-                      onPress={() => obdelajPritiskUporabnika(komentar.user_id)}
-                      onLongPress={
-                        komentar.user_id === trenutniUporabnikId
-                          ? undefined
-                          : () =>
-                              showModerationMenu(
-                                { contentType: 'comment', reportedUserId: komentar.user_id, contentId: komentar.id },
-                                komentar.profiles?.display_name || komentar.profiles?.username || 'this runner',
-                                () => skrijBlokiranega(komentar.user_id)
-                              )
-                      }
-                      activeOpacity={0.7}>
-                      <Avatar uri={komentar.profiles?.avatar_url} size={28} />
-                      <View style={styles.commentContent}>
-                        <ThemedText type="bodySmall" variant="primary">
-                          {komentar.profiles?.display_name || komentar.profiles?.username || 'Unknown'}
-                        </ThemedText>
-                        <ThemedText type="bodySmall" style={styles.commentText}>
-                          {komentar.content}
-                        </ThemedText>
-                        <ThemedText type="caption" variant="muted">
-                          {oblikujCasPred(komentar.created_at)}
-                        </ThemedText>
-                      </View>
-                    </TouchableOpacity>
-                  </View>
-                ))}
-              </View>
-            )}
-
-            {/* Comment input */}
-            <View style={styles.commentInputRow}>
-              <View style={styles.commentInputWrap}>
-                <Input
-                  value={besediloKomentarja[item.id] || ''}
-                  onChangeText={(besedilo) => setBesediloKomentarja((prej) => ({ ...prej, [item.id]: besedilo }))}
-                  placeholder="Add a comment..."
-                  multiline
-                  editable={!posiljamKomentar}
-                  style={styles.commentInput}
-                />
-              </View>
-              <TouchableOpacity
-                onPress={() => dodajKomentar(item.id)}
-                disabled={!besediloKomentarja[item.id]?.trim() || posiljamKomentar}
-                style={[styles.sendButton, (!besediloKomentarja[item.id]?.trim() || posiljamKomentar) && { opacity: 0.5 }]}
-                activeOpacity={0.7}>
-                <IconSymbol name="arrow.up.circle.fill" size={32} color={AuroraColors.primary} />
-              </TouchableOpacity>
-            </View>
-          </View>
-        )}
+        {razsirjenaObjavaId === item.id && izrisiKomentarje(item)}
       </GlassCard>
     );
   };
@@ -673,6 +528,10 @@ export default function FeedScreen() {
         <MeltList
           data={objave}
           renderItem={izrisiObjavo}
+          // Every post with a route opens a web page for its map, so keep only the ones near the screen.
+          initialNumToRender={2}
+          maxToRenderPerBatch={2}
+          windowSize={3}
           keyExtractor={(element) => element.id}
           ListHeaderComponent={
             prviKoraki ? (
@@ -776,34 +635,6 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
   },
   postImage: { width: '100%', height: '100%' },
-  miniMapContainer: {
-    height: 160,
-    borderRadius: BorderRadius.small,
-    overflow: 'hidden',
-    marginBottom: Spacing.sm,
-    borderWidth: 1,
-    borderColor: AuroraColors.border,
-  },
-  miniMapWebView: { flex: 1, backgroundColor: 'transparent' },
-  mapOverlayLabel: {
-    position: 'absolute',
-    bottom: 8,
-    right: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    backgroundColor: AuroraColors.primary + 'CC',
-  },
-  runStats: {
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: Spacing.xs,
-    borderRadius: BorderRadius.small,
-    marginBottom: Spacing.sm,
-    backgroundColor: AuroraColors.surfaceSolid,
-  },
   postActions: {
     flexDirection: 'row',
     paddingTop: Spacing.xs,
@@ -883,7 +714,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: AuroraColors.border,
   },
-  detailMapWebView: { flex: 1, backgroundColor: 'transparent' },
   detailStats: {
     paddingVertical: Spacing.md,
     marginHorizontal: Spacing.md,

@@ -1,9 +1,8 @@
 import { useState, type PropsWithChildren } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { BlurView } from 'expo-blur';
 
-import { AuroraColors, BorderRadius, Shadows, Spacing } from '@/constants/theme';
+import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 
 interface GlassCardProps extends PropsWithChildren {
   style?: StyleProp<ViewStyle>;
@@ -18,15 +17,18 @@ interface GlassCardProps extends PropsWithChildren {
  * The app's one card surface: translucent glass over the ambient background,
  * a hairline border, and a brighter 1px top edge to catch a hint of light —
  * replaces every flat `backgroundColor: colors.card` panel.
+ *
+ * No blur or shadow on purpose: a screen shows many cards at once, and the
+ * phone would recalculate each one on every frame of a scroll. The ambient
+ * background is already soft, so there's nothing sharp to blur. A card that
+ * floats over other content needs a solid backgroundColor in `style` instead.
  */
 export function GlassCard({ children, style, padding = Spacing.md, onPress, disabled }: GlassCardProps) {
   const [pressed, setPressed] = useState(false);
 
   const panel = (
-    <View style={[styles.wrap, Shadows.card, { padding }, !onPress && style]}>
-      <BlurView intensity={26} tint="dark" style={StyleSheet.absoluteFillObject} />
-      <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.tint]} />
-      <View style={styles.content}>{children}</View>
+    <View style={[styles.wrap, { padding }, !onPress && style]}>
+      <View>{children}</View>
     </View>
   );
 
@@ -60,12 +62,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: AuroraColors.border,
     borderTopColor: AuroraColors.highlight,
-  },
-  tint: {
     backgroundColor: AuroraColors.surface,
-  },
-  content: {
-    // BlurView/tint are absolute siblings behind this; content just needs to
-    // sit above them in paint order, no extra positioning required.
   },
 });

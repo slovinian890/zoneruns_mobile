@@ -18,8 +18,8 @@
  * board reads as groups fighting over tiles, not individual noise.
  *
  * Two premium-only extras layer on top, both opt-in via props: an
- * individually-owned hex can carry an animated skin (rainbow/gold/sparkle —
- * premium_hex_skin), and `heatMode` overlays a translucent, non-interactive
+ * individually-owned hex can carry a premium skin (rainbow/gold/sparkle —
+ * premium_hex_skin) that replaces its trail color, and `heatMode` overlays a translucent, non-interactive
  * "hot zones" tint from get_hex_heat_in_bounds showing which claimed hexes
  * have been fought over most recently (green = calm through dark purple =
  * hottest).
@@ -28,6 +28,7 @@
 import { useRef, useEffect, useCallback, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { HEX_SKIN_STOPS } from '@/constants/hex-skins';
 import { AuroraColors, Colors } from '@/constants/theme';
 import { HexCell, HexHeatCell, PremiumHexSkin, TerritoryGeoJSON } from '@/services/supabase';
 import { HexCellId, hexCellKey } from '@/services/territoryService';
@@ -66,6 +67,16 @@ interface CellFeatureProps {
   bountyTotal: number;
 }
 
+/** One slowly turning gradient per premium skin. Tiles use it as their fill: `url(#hex-skin-gold)`. */
+const skinGradients = Object.entries(HEX_SKIN_STOPS)
+  .map(([skin, stops]) => {
+    const stopTags = stops
+      .map((color, i) => `<stop offset="${i / (stops.length - 1)}" stop-color="${color}"/>`)
+      .join('');
+    return `<linearGradient id="hex-skin-${skin}" x1="0" y1="0" x2="1" y2="1">${stopTags}<animateTransform attributeName="gradientTransform" type="rotate" from="0 0.5 0.5" to="360 0.5 0.5" dur="6s" repeatCount="indefinite"/></linearGradient>`;
+  })
+  .join('');
+
 const buildHTML = (lat: number, lng: number, isDark: boolean) => {
   // `dark` read as near-black and unreadable against the app's own near-black UI —
   // `liberty` is OpenFreeMap's standard colored style, far more legible as an inset.
@@ -89,30 +100,28 @@ html,body{width:100%;height:100%;overflow:hidden}
 #map{width:100%;height:100%;background:${AuroraColors.mapBase}}
 .leaflet-control-attribution{font-size:9px!important}
 .dot{width:18px;height:18px;border-radius:50%;background:${AuroraColors.primary};border:3px solid ${AuroraColors.text};animation:p 2s infinite}
+/* Zoomed out, a hex is no bigger than the dot, so it turns into a ring that shows the hex you stand on. */
+.zoomed-out .dot{background:transparent}
 @keyframes p{0%{box-shadow:0 0 0 0 rgba(201,213,74,.5)}70%{box-shadow:0 0 0 14px rgba(201,213,74,0)}100%{box-shadow:0 0 0 0 rgba(201,213,74,0)}}
 .bounty-label{background:rgba(232,194,60,.92);color:#12160A;font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;border:none;box-shadow:none;white-space:nowrap}
 .bounty-label:before{display:none}
 .level-label{background:transparent;color:#fff;font-size:13px;font-weight:800;text-shadow:0 0 3px #000,0 0 4px #000;border:none;box-shadow:none;padding:0}
 .level-label:before{display:none}
-/* Premium hex skins — only the SVG-rendered subset of hexes gets a path DOM
-   node to animate (the rest stay on the canvas renderer for performance
-   with thousands of cells); filter animations don't touch fill/stroke so
-   they layer cleanly on top of whatever styleForCell already set. */
-.hex-skin-rainbow{animation:hexRainbow 3s linear infinite}
-@keyframes hexRainbow{0%{filter:hue-rotate(0deg) saturate(1.6)}100%{filter:hue-rotate(360deg) saturate(1.6)}}
-.hex-skin-gold{animation:hexGold 1.8s ease-in-out infinite}
-@keyframes hexGold{0%,100%{filter:brightness(1) drop-shadow(0 0 2px #FFD700)}50%{filter:brightness(1.45) drop-shadow(0 0 7px #FFD700)}}
-.hex-skin-sparkle{animation:hexSparkle 1.6s ease-in-out infinite}
-@keyframes hexSparkle{0%,100%{filter:drop-shadow(0 0 2px #fff) drop-shadow(0 0 1px #bfe9ff)}50%{filter:drop-shadow(0 0 9px #fff) drop-shadow(0 0 5px #8fd8ff)}}
+/* Holds the skin gradients. Not display:none: gradients in a hidden svg don't paint in every browser. */
+#skin-defs{position:absolute;width:0;height:0}
 </style>
 </head>
 <body>
+<svg id="skin-defs" aria-hidden="true"><defs>${skinGradients}</defs></svg>
 <div id="map"></div>
 <script>
 var MINE_COLOR = '${AuroraColors.primary}';
 // Hexes only read their defense-level number once zoomed in enough for the
 // text to be legible inside one ~43m cell.
 var LEVEL_LABEL_ZOOM = 18;
+// Below this zoom a hex is under 10px wide and its border covers all of it,
+// so the border takes the hex's own color instead of marking it as mine.
+var OWN_COLOR_BORDER_ZOOM = 15;
 var map=L.map('map',{center:[${lat},${lng}],zoom:16,zoomControl:false,renderer:L.canvas({padding:0.5})});
 // The vector basemap needs WebGL and a live fetch of the style JSON from
 // tiles.openfreemap.org — either can fail (restricted WebView, weak signal,
@@ -132,9 +141,8 @@ var dotIcon=L.divIcon({className:'dot',iconSize:[18,18],iconAnchor:[9,9]});
 var dot=L.marker([${lat},${lng}],{icon:dotIcon}).addTo(map);
 
 // Most hexes stay on the map's own canvas renderer (fast at thousands of
-// cells). Only the few with an animated premium skin get their own small
-// SVG-rendered layer, since canvas shapes have no DOM node for CSS filter
-// keyframes to target — see the hex-skin-* classes above.
+// cells). Only the few with a premium skin get their own small SVG-rendered
+// layer, since a canvas shape can't be filled with an SVG gradient.
 var svgRenderer=L.svg({padding:0.5});
 var hexLayer=L.layerGroup().addTo(map);
 var skinLayer=L.layerGroup().addTo(map);
@@ -148,6 +156,7 @@ var propsByKey={};
 var currentZoom=map.getZoom();
 var heatOn=false;
 var lastHeatFc=null;
+var lastFc=null;
 
 // Premium "hot zones" gradient — most-contested to calmest. Interpolated,
 // not bucketed, so it reads as a smooth temperature rather than hard bands.
@@ -196,15 +205,12 @@ function isOwned(p){
   return viewMode==='group' ? !!p.groupId : !!p.userId;
 }
 
-// Mirrors territoryService.ts's isHexAlly() — "is this mine to heal" from
-// whichever side (active clan, or myself) I'm currently playing as.
+// Mirrors territoryService.ts's isHexAlly() — "is this mine to heal": any
+// hex I hold myself, plus my active clan's.
 function isAlly(p){
   if(viewMode==='group') return !!(myGroupId && p.groupId && p.groupId===myGroupId);
   if(!p.userId) return false;
-  if(myGroupId && p.groupId) return p.groupId === myGroupId;
-  if(!myGroupId && !p.groupId) return myIds.indexOf(p.userId)!==-1;
-  if(myGroupId && !p.groupId) return myIds.indexOf(p.userId)!==-1;
-  return false;
+  return myIds.indexOf(p.userId)!==-1 || !!(myGroupId && p.groupId===myGroupId);
 }
 
 function styleForCell(p){
@@ -220,11 +226,17 @@ function styleForCell(p){
   var lvl=p.level||1, maxLvl=p.maxLevel||2;
   var fillOp=0.18+0.70*((lvl-1)/9);
   var mine=isAlly(p);
+  var skin=hasSkin(p) ? 'url(#hex-skin-'+p.hexSkin+')' : null;
+  // A skin has to be recognizable on a level 1 hex too, so it starts denser.
+  if(skin) fillOp=0.60+0.35*((lvl-1)/9);
+  if(currentZoom<OWN_COLOR_BORDER_ZOOM){
+    return{color:skin||p.trailColor,weight:1.5,opacity:1,fillColor:skin||p.trailColor,fillOpacity:Math.max(fillOp,0.6),dashArray:null};
+  }
   return{
     color: mine ? MINE_COLOR : p.trailColor,
     weight: mine ? 2.5 : (1+(maxLvl-1)*0.3),
     opacity: mine ? 0.95 : 0.6,
-    fillColor: p.trailColor,
+    fillColor: skin || p.trailColor,
     fillOpacity: fillOp,
     dashArray: p.groupId ? '5,3' : null
   };
@@ -256,8 +268,10 @@ function updateTooltip(layer, p){
 
 // Only an individually-owned hex (no clan) carries its owner's personal
 // skin — a clan hex already reads via the clan's color/dashed outline.
+// Skins are off in heat mode: the heat tint lives on the canvas, underneath
+// the SVG layer, so a skinned hex would hide its own heat.
 function hasSkin(p){
-  return !!(p.hexSkin && p.hexSkin !== 'solid' && !p.groupId);
+  return !!(p.hexSkin && p.hexSkin !== 'solid' && !p.groupId && !heatOn);
 }
 
 function onEachCellFeature(feature, layer){
@@ -270,11 +284,6 @@ function onEachCellFeature(feature, layer){
     }
   });
   updateTooltip(layer, p);
-  // Only the SVG-rendered (skinned) layer has a real path DOM node —
-  // canvas-rendered hexes have nothing here to attach a class to.
-  if(layer._path && hasSkin(p)){
-    layer._path.classList.add('hex-skin-' + p.hexSkin);
-  }
 }
 
 function draw(fc){
@@ -288,13 +297,16 @@ function draw(fc){
   fc.features.forEach(function(f){
     (hasSkin(f.properties) ? skinned : plain).features.push(f);
   });
+  // smoothFactor 0: Leaflet otherwise drops corners of small hexes when zoomed out.
   L.geoJSON(plain, {
+    smoothFactor: 0,
     style: function(feature){ return styleForCell(feature.properties); },
     onEachFeature: onEachCellFeature
   }).addTo(hexLayer);
   if(skinned.features.length){
     L.geoJSON(skinned, {
       renderer: svgRenderer,
+      smoothFactor: 0,
       style: function(feature){ return styleForCell(feature.properties); },
       onEachFeature: onEachCellFeature
     }).addTo(skinLayer);
@@ -319,6 +331,8 @@ function refreshTooltips(){
 
 map.on('zoomend',function(){
   currentZoom = map.getZoom();
+  document.body.classList.toggle('zoomed-out', currentZoom <= 15);
+  redrawStyles();
   refreshTooltips();
 });
 
@@ -333,14 +347,19 @@ function msg(d){
   if(d.type==='loc'){dot.setLatLng([d.lat,d.lng])}
   if(d.type==='me'){myIds=d.ids||[]; myGroupId=d.groupId||null; redrawStyles();}
   if(d.type==='viewMode'){viewMode=d.mode||'individual'; redrawStyles(); refreshTooltips();}
-  if(d.type==='cells'){draw(d.fc)}
+  if(d.type==='cells'){lastFc=d.fc; draw(d.fc)}
   if(d.type==='selected'){
     selectedSet={};
     (d.keys||[]).forEach(function(k){selectedSet[k]=true;});
     redrawStyles();
   }
   if(d.type==='pan'){map.panTo([d.lat,d.lng],{animate:true})}
-  if(d.type==='heatMode'){heatOn=!!d.on; drawHeat(lastHeatFc);}
+  if(d.type==='heatMode'){
+    var heatChanged=heatOn!==!!d.on;
+    heatOn=!!d.on;
+    if(heatChanged) draw(lastFc); // moves skinned hexes between the SVG layer and the canvas
+    drawHeat(lastHeatFc);
+  }
   if(d.type==='heatCells'){lastHeatFc=d.fc; drawHeat(d.fc);}
 }
 document.addEventListener('message',function(e){try{msg(JSON.parse(e.data))}catch(x){}});

@@ -16,11 +16,13 @@ import { MeltItem, MeltScrollView, MeltSection } from '@/components/ui/melt-scro
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { StatBlock } from '@/components/ui/stat-block';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
+import { HEX_SKIN_STOPS } from '@/constants/hex-skins';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
 import { useIslandTarget } from '@/hooks/use-island-target';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { useIsFocused } from '@react-navigation/native';
 import { getCurrentProfile, updateProfile, uploadAvatar, getCachedIsPremium } from '@/services/profileService';
 import { getCurrentUserStats } from '@/services/statsService';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
@@ -46,19 +48,12 @@ const HEX_SKINS: { key: PremiumHexSkin; label: string }[] = [
   { key: 'sparkle', label: 'Sparkle' },
 ];
 
-/** Static approximation of the animated hex-battle-map.tsx skins — a real
- * CSS hue-rotate/shimmer doesn't exist outside that WebView, so this is just
- * a representative gradient swatch for picking one. */
+/** Still version of a hex-battle-map.tsx skin: same gradient, without the slow turn it has on the map. */
 function HexSkinPreview({ skin, trailColor }: { skin: PremiumHexSkin; trailColor: string }) {
   if (skin === 'solid') {
     return <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: trailColor }} />;
   }
-  const stopsBySkin: Record<Exclude<PremiumHexSkin, 'solid'>, string[]> = {
-    rainbow: ['#FF3B30', '#FF9500', '#FFE000', '#34C759', '#0A84FF', '#AF52DE'],
-    gold: ['#8a6a00', '#FFD700', '#FFF4C2', '#FFD700'],
-    sparkle: ['#5BA3C9', '#FFFFFF', '#BFE9FF', '#FFFFFF'],
-  };
-  const stops = stopsBySkin[skin];
+  const stops = HEX_SKIN_STOPS[skin];
   return (
     <Svg width={44} height={44} style={{ borderRadius: 22, overflow: 'hidden' }}>
       <Defs>
@@ -152,11 +147,19 @@ export default function ProfileScreen() {
     transform: [{ scale: interpolate(scrollY.get(), [0, 45], [1, 0.8], Extrapolation.CLAMP) }],
   }));
 
+  // The touch targets stay in the page, so once the pictures are on their way
+  // they move off screen. Otherwise an empty spot would still open the heroes.
+  const tarceStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: scrollY.get() > 60 ? -2000 : 0 }],
+  }));
+
   // Animacija dihanja za profilno sliko
   const dihalniPulz = useRef(new Animated.Value(1)).current;
+  const vFokusu = useIsFocused();
 
   useEffect(() => {
-    Animated.loop(
+    if (!vFokusu) return;
+    const dihanje = Animated.loop(
       Animated.sequence([
         Animated.timing(dihalniPulz, {
           toValue: 1.03,
@@ -169,8 +172,10 @@ export default function ProfileScreen() {
           useNativeDriver: true,
         }),
       ])
-    ).start();
-  }, []);
+    );
+    dihanje.start();
+    return () => dihanje.stop();
+  }, [vFokusu, dihalniPulz]);
 
   // Paint the last-known profile instantly, before the real fetches below
   // even start — avoids a blocking spinner on cold start / first visit.
@@ -427,13 +432,28 @@ export default function ProfileScreen() {
     }
   };
 
-  const izberiHexSkin = (skin: PremiumHexSkin) => {
-    if (!jePremium && skin !== 'solid') {
-      usmerjevalnik.push({ pathname: '/premium-paywall', params: { feature: 'Animated hex skins' } });
+  // The last skin stays saved when Premium runs out and comes back with it.
+  // Until then the hexes show the trail color, so the picker says "None".
+  const prikazanHexSkin: PremiumHexSkin = jePremium ? izbranHexSkin : 'solid';
+
+  const izberiHexSkin = async (skin: PremiumHexSkin) => {
+    if (!jePremium) {
+      if (skin !== 'solid') {
+        usmerjevalnik.push({ pathname: '/premium-paywall', params: { feature: 'Animated hex skins' } });
+      }
       return;
     }
+    const prejsnjiSkin = izbranHexSkin;
     setIzbranHexSkin(skin);
-    updateProfile({ premium_hex_skin: skin });
+    const rezultat = await updateProfile({ premium_hex_skin: skin });
+    if (!rezultat.success || !rezultat.profile) {
+      setIzbranHexSkin(prejsnjiSkin);
+      Alert.alert('Hex skin not saved', 'Check your connection and try again.');
+      return;
+    }
+    // The server refuses the change if Premium ran out in the meantime, so show what it kept.
+    setIzbranHexSkin(rezultat.profile.premium_hex_skin);
+    setJePremium(rezultat.profile.is_premium);
   };
 
   // Pick an image from the gallery, upload it to the server, and update the profile image URL
@@ -562,7 +582,7 @@ export default function ProfileScreen() {
         ]}
         showsVerticalScrollIndicator={false}>
         <MeltSection style={styles.profileSection}>
-          <View style={[styles.avatarRow, { gap: razmik }]}>
+          <Reanimated.View style={[styles.avatarRow, { gap: razmik }, tarceStyle]}>
             <TouchableOpacity
               onPress={prikaziIzbirnikSlik}
               onPressIn={pritiskSlike.onPressIn}
@@ -598,7 +618,7 @@ export default function ProfileScreen() {
                 </Reanimated.View>
               </TouchableOpacity>
             )}
-          </View>
+          </Reanimated.View>
 
           <MeltItem style={styles.inputContainer}>
             <ThemedText type="bodyBold" style={styles.label}>Username</ThemedText>
@@ -708,11 +728,11 @@ export default function ProfileScreen() {
                 <View
                   style={[
                     styles.hexSkinSwatch,
-                    izbranHexSkin === skin.key && styles.colorSwatchSelected,
+                    prikazanHexSkin === skin.key && styles.colorSwatchSelected,
                     !jePremium && skin.key !== 'solid' && styles.hexSkinSwatchLocked,
                   ]}>
                   <HexSkinPreview skin={skin.key} trailColor={izbranaBarvaSled} />
-                  {izbranHexSkin === skin.key && (
+                  {prikazanHexSkin === skin.key && (
                     <View style={styles.hexSkinCheckOverlay}>
                       <IconSymbol name="checkmark" size={16} color={AuroraColors.text} />
                     </View>

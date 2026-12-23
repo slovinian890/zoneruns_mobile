@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassCard } from '@/components/ui/glass-card';
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { AuroraColors, Spacing } from '@/constants/theme';
+import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { supabase } from '@/services/supabase';
 import { claimDailyLogin, besedaZaKovance } from '@/services/coinsService';
 
@@ -88,7 +88,7 @@ function DailyLoginBanner({ reward, onDismiss }: { reward: Reward; onDismiss: ()
 
   return (
     <Animated.View pointerEvents="box-none" style={[styles.wrap, { top: insets.top + Spacing.sm }, animatedStyle]}>
-      <GlassCard onPress={onDismiss} padding={Spacing.sm + 2}>
+      <GlassCard onPress={onDismiss} padding={Spacing.sm + 2} style={styles.backing}>
         <View style={styles.row}>
           <View style={styles.iconBadge}>
             <IconSymbol name="coins.fill" size={18} color={AuroraColors.accentAmber} />
@@ -114,6 +114,11 @@ const styles = StyleSheet.create({
     right: Spacing.md,
     zIndex: 999,
     elevation: 10,
+  },
+  // Solid: it lands on top of page titles, and Android has no real blur to hide them.
+  backing: {
+    backgroundColor: AuroraColors.surfaceSolid,
+    borderRadius: BorderRadius.large + 4, // GlassCard's own
   },
   row: {
     flexDirection: 'row',

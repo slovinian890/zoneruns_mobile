@@ -108,11 +108,6 @@ export default function RunsScreen() {
             <View style={{ flex: 1 }}>
               <ThemedText type="caption" variant="muted" style={styles.dateLine}>
                 {datumVrstica} · {uraVrstica}
-                {tekmovalni && (
-                  <ThemedText type="caption" lightColor={AuroraColors.zoneMine} darkColor={AuroraColors.zoneMine} style={styles.dateLine}>
-                    {' '}· COMPETITIVE
-                  </ThemedText>
-                )}
               </ThemedText>
               <ThemedText type="h3">{item.title || 'Run'}</ThemedText>
             </View>
@@ -142,9 +137,17 @@ export default function RunsScreen() {
               style={styles.mapPreviewWrap}
               activeOpacity={0.85}
               accessibilityRole="button"
-              accessibilityLabel="Open run"
+              accessibilityLabel={tekmovalni ? 'Open competitive run' : 'Open run'}
               onPress={odpriTek}>
               <HexTerritoryPreview route={item.route_data} trailColor={item.route_data.trailColor} seed={item.id} claimed={tekmovalni} />
+              {tekmovalni && (
+                <View style={styles.competitiveBadge}>
+                  <IconSymbol name="trophy.fill" size={11} color={AuroraColors.zoneMine} />
+                  <ThemedText type="caption" lightColor={AuroraColors.zoneMine} darkColor={AuroraColors.zoneMine}>
+                    Competitive
+                  </ThemedText>
+                </View>
+              )}
               <View style={styles.replayBadge}>
                 <IconSymbol name="play.fill" size={12} color={AuroraColors.text} />
               </View>
@@ -206,6 +209,9 @@ export default function RunsScreen() {
         <MeltList
           data={teki}
           renderItem={izrisiTek}
+          initialNumToRender={3}
+          maxToRenderPerBatch={3}
+          windowSize={5}
           keyExtractor={(element) => element.id}
           contentContainerStyle={[styles.runsList, { paddingBottom: TAB_BAR_HEIGHT + insets.bottom + Spacing.lg }]}
           showsVerticalScrollIndicator={false}
@@ -261,6 +267,18 @@ const styles = StyleSheet.create({
   mapPreviewWrap: {
     marginBottom: Spacing.md,
     position: 'relative',
+  },
+  competitiveBadge: {
+    position: 'absolute',
+    left: Spacing.sm,
+    bottom: Spacing.sm,
+    height: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: 14,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
   },
   replayBadge: {
     position: 'absolute',

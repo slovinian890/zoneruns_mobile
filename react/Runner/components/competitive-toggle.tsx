@@ -14,6 +14,7 @@ import {
   makeRunCompetitive,
   type CompetitiveAllowance,
 } from '@/services/competitiveRunService';
+import { getMyActiveGroup } from '@/services/groupsService';
 import { localDateYmd } from '@/services/runsService';
 import type { ClaimTerritoryResult, Run } from '@/services/supabase';
 import { territoryResultMessage } from '@/services/territoryService';
@@ -34,6 +35,7 @@ export function CompetitiveToggle({ run, onCounted, onOpenPaywall }: Competitive
   const [counted, setCounted] = useState(() => isCompetitiveRun(run));
   const [saving, setSaving] = useState(false);
   const [allowance, setAllowance] = useState<CompetitiveAllowance | null>(null);
+  const [groupName, setGroupName] = useState<string | null>(null);
 
   // On focus rather than on mount, so buying Premium from here unlocks the switch on the way back.
   useFocusEffect(
@@ -41,6 +43,9 @@ export function CompetitiveToggle({ run, onCounted, onOpenPaywall }: Competitive
       let cancelled = false;
       getCompetitiveAllowance(run.run_date).then((latest) => {
         if (!cancelled) setAllowance(latest);
+      });
+      getMyActiveGroup().then((group) => {
+        if (!cancelled) setGroupName(group?.name ?? null);
       });
       return () => {
         cancelled = true;
@@ -74,12 +79,12 @@ export function CompetitiveToggle({ run, onCounted, onOpenPaywall }: Competitive
     ? 'This run counts.'
     : saving
       ? 'Capturing your zones...'
-      : competitiveHint(allowance, run.run_date === localDateYmd(new Date()));
+      : competitiveHint(allowance, run.run_date === localDateYmd(new Date()), groupName);
 
   return (
     <View style={[styles.card, counted && styles.cardCounted]}>
       <View style={styles.row}>
-        <IconSymbol name="hexagon.fill" size={22} color={counted ? AuroraColors.zoneMine : AuroraColors.textMuted} />
+        <IconSymbol name="trophy.fill" size={22} color={counted ? AuroraColors.zoneMine : AuroraColors.textMuted} />
         <View style={styles.text}>
           <ThemedText type="bodyBold">Competitive</ThemedText>
           <ThemedText type="caption" variant="secondary">
@@ -125,6 +130,8 @@ const styles = StyleSheet.create({
     borderColor: AuroraColors.zoneMine + '66',
   },
   row: {
+    // Room for the two-line hint, so the box doesn't shrink under the finger when it becomes one line.
+    minHeight: 60,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm + 4,

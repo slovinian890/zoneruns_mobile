@@ -32,6 +32,8 @@ interface ScreenHeaderProps {
 
 /** How far the page scrolls before the title is gone. */
 const TITLE_MELT_DISTANCE = 100;
+/** Far enough to carry the action buttons past the top of the screen. */
+const ACTIONS_EXIT_DISTANCE = 160;
 
 function HeaderIconButton({ icon, onPress, badge, accessibilityLabel }: ScreenHeaderAction) {
   const [pressed, setPressed] = useState(false);
@@ -51,8 +53,6 @@ function HeaderIconButton({ icon, onPress, badge, accessibilityLabel }: ScreenHe
           transitionTimingFunction: 'ease-out',
         }}>
         <View style={styles.iconBtn}>
-          <BlurView intensity={32} tint="dark" style={StyleSheet.absoluteFillObject} />
-          <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.iconBtnTint]} />
           <IconSymbol name={icon} size={18} color={AuroraColors.text} />
         </View>
         {/* Outside the button: iconBtn clips to its circle, which would cut a
@@ -77,6 +77,12 @@ export function ScreenHeader({ title, subtitle, onBack, actions, children, meltW
 
   const barStyle = useAnimatedStyle(() => ({
     opacity: interpolate(scrollY.get(), [TITLE_MELT_DISTANCE * 0.3, TITLE_MELT_DISTANCE * 1.2], [1, 0], Extrapolation.CLAMP),
+  }));
+
+  // Leaves with the page, all the way off screen: over the content it would cover fields and catch their taps.
+  const actionsStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.get(), [0, TITLE_MELT_DISTANCE], [1, 0], Extrapolation.CLAMP),
+    transform: [{ translateY: -interpolate(scrollY.get(), [0, ACTIONS_EXIT_DISTANCE], [0, ACTIONS_EXIT_DISTANCE], Extrapolation.CLAMP) }],
   }));
 
   const titleStyle = useAnimatedStyle(() => {
@@ -128,7 +134,11 @@ export function ScreenHeader({ title, subtitle, onBack, actions, children, meltW
             </ThemedText>
           )}
         </View>
-        {actions?.map((action, i) => <HeaderIconButton key={i} {...action} />)}
+        {actions && (
+          <Animated.View style={[styles.actions, actionsStyle]} pointerEvents="box-none">
+            {actions.map((action, i) => <HeaderIconButton key={i} {...action} />)}
+          </Animated.View>
+        )}
       </View>
       {children}
     </View>
@@ -146,6 +156,11 @@ const styles = StyleSheet.create({
     backgroundColor: AuroraColors.surfaceStrong,
   },
   row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  actions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
@@ -184,8 +199,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: AuroraColors.border,
     borderTopColor: AuroraColors.highlight,
-  },
-  iconBtnTint: {
+    // No blur of its own: it already sits on the header's.
     backgroundColor: AuroraColors.surfaceStrong,
   },
   badge: {

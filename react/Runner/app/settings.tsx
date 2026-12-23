@@ -17,12 +17,16 @@ import { useAppSettings } from '@/hooks/use-app-settings';
 import { COUNTDOWN_OPTIONS, updateAppSettings, type AppSettings } from '@/services/appSettings';
 import { deleteAccount, getCurrentUser, signOut } from '@/services/authService';
 import * as Haptics from '@/services/haptics';
+import { unregisterAttackPushNotifications } from '@/services/notificationsService';
 import { getCachedIsPremium, getCurrentProfile } from '@/services/profileService';
 
 const COUNTDOWN_SEGMENTS = COUNTDOWN_OPTIONS.map((seconds) => ({
   key: String(seconds),
   label: seconds === 0 ? 'Off' : `${seconds}s`,
 }));
+
+/** Longest that signing out waits to stop this phone's attack alerts. */
+const UNREGISTER_TIMEOUT_MS = 3000;
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
@@ -63,6 +67,18 @@ export default function SettingsScreen() {
     if (router.canDismiss()) router.dismissAll();
   };
 
+  // While still signed in: afterwards the server no longer lets us remove this
+  // phone, and it would keep getting this account's alerts. Offline it can't
+  // be done, so it may not hold up signing out.
+  const stopAttackPushes = async () => {
+    const user = await getCurrentUser();
+    if (!user) return;
+    await Promise.race([
+      unregisterAttackPushNotifications(user.id),
+      new Promise((resolve) => setTimeout(resolve, UNREGISTER_TIMEOUT_MS)),
+    ]);
+  };
+
   const confirmSignOut = () => {
     Alert.alert('Sign out', 'Are you sure you want to sign out?', [
       { text: 'Cancel', style: 'cancel' },
@@ -71,6 +87,7 @@ export default function SettingsScreen() {
         style: 'destructive',
         onPress: async () => {
           closeSettings();
+          await stopAttackPushes();
           await signOut();
           router.replace('/signin');
         },

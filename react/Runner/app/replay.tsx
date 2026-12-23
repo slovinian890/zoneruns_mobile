@@ -115,6 +115,16 @@ export default function ReplayScreen() {
         <ScrollView
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.lg }]}
           showsVerticalScrollIndicator={false}>
+          {isWithinCompetitiveWindow(run) && (
+            <View style={styles.competitiveWrap}>
+              <CompetitiveToggle
+                run={run}
+                onCounted={() => setCompetitive(true)}
+                onOpenPaywall={() => router.push('/premium-paywall')}
+              />
+            </View>
+          )}
+
           <ViewShot ref={kartcaRef} options={captureOptions} onLayout={onLayoutKartice} style={styles.cardWrap}>
             <GlassCard style={styles.card}>
               <ThemedText type="caption" variant="muted" style={styles.title}>
@@ -149,16 +159,6 @@ export default function ReplayScreen() {
               </View>
             </GlassCard>
           </ViewShot>
-
-          {isWithinCompetitiveWindow(run) && (
-            <View style={styles.competitiveWrap}>
-              <CompetitiveToggle
-                run={run}
-                onCounted={() => setCompetitive(true)}
-                onOpenPaywall={() => router.push('/premium-paywall')}
-              />
-            </View>
-          )}
 
           <TouchableOpacity
             style={[styles.shareButton, deljenje && { opacity: 0.6 }]}

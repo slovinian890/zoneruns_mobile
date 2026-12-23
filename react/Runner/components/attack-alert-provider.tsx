@@ -1,13 +1,11 @@
 /**
  * Global "under attack" banner — mounted once at the app root (inside
- * AuthGuard, so a session already exists). Owns both delivery paths:
- * the realtime subscription that drives this in-app banner (instant,
- * no setup needed) and push-token registration so the same event can
- * also reach a backgrounded app once Expo push is actually wired up
- * (see services/notificationsService.ts's header comment).
+ * AuthGuard, so a session already exists). Shows attacks as they happen,
+ * catches up on the ones missed while the app was closed, and registers the
+ * phone for pushes (see services/notificationsService.ts's header comment).
  */
-import { useCallback, useEffect, useState, type PropsWithChildren } from 'react';
-import { StyleSheet, View, Pressable } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type PropsWithChildren } from 'react';
+import { AppState, StyleSheet, View, Pressable } from 'react-native';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -16,7 +14,7 @@ import * as Haptics from '@/services/haptics';
 import { GlassCard } from '@/components/ui/glass-card';
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { AuroraColors, Spacing } from '@/constants/theme';
+import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { useAppSettings } from '@/hooks/use-app-settings';
 import { supabase, AttackNotification } from '@/services/supabase';
 import {
@@ -26,20 +24,37 @@ import {
   subscribeToAttackNotifications,
   unsubscribeFromAttackNotifications,
   addAttackNotificationResponseListener,
-  formatAttackMessage,
+  formatMissedAttacks,
+  getUnreadAttackNotifications,
+  markAttackNotificationsRead,
 } from '@/services/notificationsService';
 
 const AUTO_DISMISS_MS = 6000;
 
+interface AttackAlert {
+  id: string;
+  message: string;
+}
+
 export function AttackAlertProvider({ children }: PropsWithChildren) {
-  const [queue, setQueue] = useState<AttackNotification[]>([]);
+  const [queue, setQueue] = useState<AttackAlert[]>([]);
+  // An attack can arrive both live and as an unread row.
+  const shownIds = useRef(new Set<string>());
   const [userId, setUserId] = useState<string | null>(null);
   const { attackAlerts } = useAppSettings();
   const router = useRouter();
 
-  const enqueue = useCallback((row: AttackNotification) => {
+  const showAttacks = useCallback((rows: AttackNotification[]) => {
+    // Not on screen: leave them unread, they show when the app is opened again.
+    if (AppState.currentState !== 'active') return;
+    const fresh = rows.filter((row) => !shownIds.current.has(row.id));
+    if (fresh.length === 0) return;
+
+    const ids = fresh.map((row) => row.id);
+    ids.forEach((id) => shownIds.current.add(id));
+    markAttackNotificationsRead(ids);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-    setQueue((q) => [...q, row]);
+    setQueue((q) => [...q, { id: ids[0], message: formatMissedAttacks(fresh) }]);
   }, []);
 
   const goToCompete = useCallback(() => {
@@ -73,10 +88,35 @@ export function AttackAlertProvider({ children }: PropsWithChildren) {
       return;
     }
 
-    registerForAttackPushNotifications(userId);
-    const channel = subscribeToAttackNotifications(userId, enqueue);
-    return () => unsubscribeFromAttackNotifications(channel);
-  }, [userId, attackAlerts, enqueue]);
+    let isCurrent = true;
+    const catchUp = () =>
+      getUnreadAttackNotifications(userId).then((rows) => {
+        if (isCurrent) showAttacks(rows);
+      });
+
+    let isRegistered = false;
+    const register = async (ask: boolean) => {
+      isRegistered = (await registerForAttackPushNotifications({ ask })) !== null;
+    };
+
+    register(true);
+    catchUp();
+    const channel = subscribeToAttackNotifications(userId, (row) => showAttacks([row]));
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      catchUp();
+      // They may be coming back from allowing notifications in the phone's settings.
+      if (!isRegistered) register(false);
+    });
+
+    return () => {
+      isCurrent = false;
+      appStateSub.remove();
+      unsubscribeFromAttackNotifications(channel);
+      // The next account must not see alerts meant for this one.
+      setQueue([]);
+    };
+  }, [userId, attackAlerts, showAttacks]);
 
   const dismissTop = useCallback(() => {
     setQueue((q) => q.slice(1));
@@ -90,7 +130,7 @@ export function AttackAlertProvider({ children }: PropsWithChildren) {
       {current && (
         <AttackBanner
           key={current.id}
-          notification={current}
+          message={current.message}
           onDismiss={dismissTop}
           onPress={() => {
             dismissTop();
@@ -103,11 +143,11 @@ export function AttackAlertProvider({ children }: PropsWithChildren) {
 }
 
 function AttackBanner({
-  notification,
+  message,
   onDismiss,
   onPress,
 }: {
-  notification: AttackNotification;
+  message: string;
   onDismiss: () => void;
   onPress: () => void;
 }) {
@@ -135,7 +175,7 @@ function AttackBanner({
 
   return (
     <Animated.View pointerEvents="box-none" style={[styles.wrap, { top: insets.top + Spacing.sm }, animatedStyle]}>
-      <GlassCard onPress={onPress} padding={Spacing.sm + 2}>
+      <GlassCard onPress={onPress} padding={Spacing.sm + 2} style={styles.backing}>
         <View style={styles.row}>
           <View style={styles.iconBadge}>
             <IconSymbol name="exclamationmark.triangle.fill" size={18} color={AuroraColors.danger} />
@@ -145,7 +185,7 @@ function AttackBanner({
               Under attack!
             </ThemedText>
             <ThemedText type="bodySmall" variant="secondary">
-              {formatAttackMessage(notification)}
+              {message}
             </ThemedText>
           </View>
           <Pressable onPress={onDismiss} hitSlop={10}>
@@ -164,6 +204,11 @@ const styles = StyleSheet.create({
     right: Spacing.md,
     zIndex: 999,
     elevation: 10,
+  },
+  // Solid: it lands on top of page titles, and Android has no real blur to hide them.
+  backing: {
+    backgroundColor: AuroraColors.surfaceSolid,
+    borderRadius: BorderRadius.large + 4, // GlassCard's own
   },
   row: {
     flexDirection: 'row',
