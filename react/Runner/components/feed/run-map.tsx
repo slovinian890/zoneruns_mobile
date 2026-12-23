@@ -69,12 +69,14 @@ function mapHtml({ card, trailColor, interactive, coveredTop = 0, coveredBottom 
 
     var bounds = L.latLngBounds([]);
     d.tiles.forEach(function (tile) {
-      var hex = L.polygon(hexRing(tile), { color: d.color, weight: 1, opacity: 0.75, fillColor: d.color, fillOpacity: 0.28 });
+      var hex = L.polygon(hexRing(tile), { color: d.color, weight: 1, opacity: 0.95, fillColor: d.color, fillOpacity: 0.38 });
       bounds.extend(hex.addTo(map).getBounds());
     });
     if (d.route) {
-      L.polyline(d.route, { color: d.color, weight: 12, opacity: 0.22 }).addTo(map);
-      bounds.extend(L.polyline(d.route, { color: d.color, weight: 4, opacity: 1 }).addTo(map).getBounds());
+      // The tiles share the trail's color, so a white edge keeps the trail readable on top of them.
+      L.polyline(d.route, { color: d.color, weight: 16, opacity: 0.3 }).addTo(map);
+      L.polyline(d.route, { color: '#ffffff', weight: 8, opacity: 0.95 }).addTo(map);
+      bounds.extend(L.polyline(d.route, { color: d.color, weight: 5, opacity: 1 }).addTo(map).getBounds());
     }
     if (bounds.isValid()) {
       map.fitBounds(bounds, { paddingTopLeft: [20, 20 + d.top], paddingBottomRight: [20, 20 + d.bottom], maxZoom: 17 });

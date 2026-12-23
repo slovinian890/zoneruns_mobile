@@ -108,6 +108,51 @@ describe('bad signal', () => {
     expect(corrected.state.anchor?.accuracy).toBe(5);
   });
 
+  it('keeps measuring a run whose signal never gets good', () => {
+    const run = replay(
+      startTrack(fix(0, { accuracy: 40 })),
+      seconds(300).map((s) => fix(s, { northM: s * 3 + wobble(s, 10), accuracy: 40, speed: 3 })),
+    );
+    expect(run.meters).toBeGreaterThan(780);
+    expect(run.meters).toBeLessThan(950);
+    expect(run.points.length).toBeGreaterThanOrEqual(SERVER_MIN_POINTS);
+  });
+
+  it('keeps measuring when the signal turns weak halfway, and when it comes back', () => {
+    const accuracyAt = (s: number) => (s > 60 && s <= 180 ? 45 : 6);
+    const run = replay(
+      startTrack(fix(0)),
+      seconds(240).map((s) => fix(s, { northM: s * 3, accuracy: accuracyAt(s), speed: 3 })),
+    );
+    expect(run.meters).toBeGreaterThan(660);
+    expect(run.meters).toBeLessThan(740);
+  });
+
+  it('measures weak movement without a speed reading too', () => {
+    const run = replay(
+      startTrack(fix(0)),
+      seconds(300).map((s) => fix(s, { northM: s * 3, accuracy: 40, speed: -1 })),
+    );
+    expect(run.meters).toBeGreaterThan(800);
+    expect(run.meters).toBeLessThan(910);
+  });
+
+  it('does not take weak wobble for movement while the phone reports no speed', () => {
+    const run = replay(
+      startTrack(fix(0)),
+      seconds(300).map((s) => fix(s, { northM: wobble(s, 60), accuracy: 40, speed: 0 })),
+    );
+    expect(run.meters).toBe(0);
+  });
+
+  it('never measures from fixes too rough to place the runner', () => {
+    const run = replay(
+      startTrack(fix(0)),
+      seconds(300).map((s) => fix(s, { northM: s * 3, accuracy: 200, speed: 3 })),
+    );
+    expect(run.meters).toBe(0);
+  });
+
   it('never records coordinates iOS marks invalid', () => {
     expect(startTrack(fix(0, { accuracy: -1 })).anchor).toBeNull();
     expect(trackFix(startTrack(null), fix(1, { accuracy: -1 })).point).toBeNull();

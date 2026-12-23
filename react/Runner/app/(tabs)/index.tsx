@@ -6,6 +6,7 @@ import {
   Alert,
   Linking,
   Image,
+  Platform,
 } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useEffect, useState, useRef, useCallback } from 'react';
@@ -29,6 +30,7 @@ import RunCountdown from '@/components/run-countdown';
 import HexBattleMap from '@/components/hex-battle-map';
 import HexActionModal from '@/components/hex-action-modal';
 import BountyAmountModal from '@/components/bounty-amount-modal';
+import BountySelectionBar from '@/components/bounty-selection-bar';
 import { createRun, secondsToInterval, calculatePace, localDateYmd } from '@/services/runsService';
 import { updateUserStatsAfterRun, checkAndAwardAchievements, getCurrentUserStats, getCachedCoins } from '@/services/statsService';
 import { getCurrentUser } from '@/services/authService';
@@ -48,10 +50,12 @@ import {
   placeBounty,
   cancelMyBounty,
   hexCellKey,
+  toggleBountyHex,
   latLngToHexCell,
   isHexAlly,
   distanceMeters,
   MAX_HEX_LEVEL,
+  MAX_BOUNTY_HEXES,
   HexCellId,
 } from '@/services/territoryService';
 import { coinsForDistance } from '@/services/coinsService';
@@ -65,6 +69,7 @@ import {
   cacheLocation,
 } from '@/services/locationTask';
 import { watchLiveLocation } from '@/services/liveLocation';
+import { watchConnection } from '@/services/connectionWatch';
 import { startTrack, resumeTrack, trackFix, shouldDisplayFix, TrackState } from '@/services/gpsTracking';
 import {
   showLiveRunNotification,
@@ -113,8 +118,10 @@ function sporociloZaNapakoNagrade(reason?: string): string {
       return "You don't have enough coins.";
     case 'amount_too_small':
       return 'The amount is too small for the number of hexes selected.';
+    case 'invalid_hex_count':
+      return `You can pick between 1 and ${MAX_BOUNTY_HEXES} hexes.`;
     default:
-      return 'Something went wrong.';
+      return 'Something went wrong. Check your internet connection and try again.';
   }
 }
 
@@ -193,6 +200,11 @@ export default function HomeScreen() {
   const zacetniCasRef = useRef<number | null>(null);
   const pavziranoRef = useRef(false);
   const pavzaZacetekRef = useRef<number | null>(null);
+  // Why the run is paused: by the runner, by a lost connection, or both. It
+  // only continues once neither applies (see posodobiPavzo).
+  const rocnaPavzaRef = useRef(false);
+  const brezPovezaveRef = useRef(false);
+  const [brezPovezave, setBrezPovezave] = useState(false);
   // Always-current ustaviTek/prekiniTek/nadaljujTek, so the notification's
   // actions (wired up once per run start) call the latest version without
   // retriggering the whole background-tracking effect every time
@@ -200,6 +212,7 @@ export default function HomeScreen() {
   const ustaviTekRef = useRef<() => void>(() => {});
   const prekiniTekRef = useRef<() => void>(() => {});
   const nadaljujTekRef = useRef<() => void>(() => {});
+  const spremembaPovezaveRef = useRef<(povezan: boolean) => void>(() => {});
 
   // ── Post-run modal ──
   const [prikaziModalObjave, setPrikaziModalObjave] = useState(false);
@@ -235,6 +248,10 @@ export default function HomeScreen() {
   const [mojiKovanci, setMojiKovanci] = useState(0);
   const [nacinIzbire, setNacinIzbire] = useState(false);
   const [izbranaPoljaNagrade, setIzbranaPoljaNagrade] = useState<HexCellId[]>([]);
+  const [tezavaIzbire, setTezavaIzbire] = useState<string | null>(null);
+  // What the amount popup is for: the hexes picked on the map, or the single one tapped.
+  const [poljaZaNagrado, setPoljaZaNagrado] = useState<HexCellId[]>([]);
+  const nagradaPoZaprtjuRef = useRef(false);
   const [aktivnoPolje, setAktivnoPolje] = useState<HexCell | null>(null);
   const [prikaziModalPolja, setPrikaziModalPolja] = useState(false);
   const [prikaziModalNagrade, setPrikaziModalNagrade] = useState(false);
@@ -396,6 +413,9 @@ export default function HomeScreen() {
     pavziranoRef.current = false;
     pavzaZacetekRef.current = null;
     setPavzirano(false);
+    rocnaPavzaRef.current = false;
+    brezPovezaveRef.current = false;
+    setBrezPovezave(false);
 
     casovnikRef.current = setInterval(() => {
       if (pavziranoRef.current) return;
@@ -467,6 +487,7 @@ export default function HomeScreen() {
 
     setBackgroundLocationListener((lokacije) => lokacije.forEach(sprejmiFix));
     startBackgroundLocationTracking();
+    const spremljanjePovezave = watchConnection((povezan) => spremembaPovezaveRef.current(povezan));
 
     const ohraniZaslon = getAppSettings().keepScreenOn;
     if (ohraniZaslon) activateKeepAwakeAsync('zoneruns-tek');
@@ -479,6 +500,7 @@ export default function HomeScreen() {
       obdelajFixTekaRef.current = null;
       setBackgroundLocationListener(null);
       stopBackgroundLocationTracking();
+      spremljanjePovezave.remove();
       if (ohraniZaslon) deactivateKeepAwake('zoneruns-tek');
       stopActionNarocnina.remove();
       pauseActionNarocnina.remove();
@@ -667,13 +689,13 @@ export default function HomeScreen() {
   // location tracking keeps running, so the background task doesn't get
   // started/stopped twice. On resume, we shift zacetniCasRef forward by the
   // pause duration so the duration doesn't "jump", and reset the last location
-  // so the first GPS fix after resuming doesn't count as covered distance.
-  const prekiniTek = useCallback(() => {
+  // so the first GPS fix after resuming doesn't count as covered distance. The
+  // route itself continues from the last point, so the gap is a straight line.
+  const zacniPavzo = useCallback(() => {
     if (pavziranoRef.current) return;
     pavziranoRef.current = true;
     pavzaZacetekRef.current = Date.now();
     setPavzirano(true);
-    setLiveRunPlaybackState(true);
     showLiveRunNotification(
       {
         distanceLabel: razdaljaRef.current.toFixed(2),
@@ -685,7 +707,7 @@ export default function HomeScreen() {
     );
   }, []);
 
-  const nadaljujTek = useCallback(() => {
+  const koncajPavzo = useCallback(() => {
     if (!pavziranoRef.current) return;
     if (pavzaZacetekRef.current != null) {
       const odmikPavze = Date.now() - pavzaZacetekRef.current;
@@ -704,11 +726,39 @@ export default function HomeScreen() {
     });
   }, []);
 
+  const posodobiPavzo = useCallback(() => {
+    if (rocnaPavzaRef.current || brezPovezaveRef.current) {
+      zacniPavzo();
+      // The lock screen may already show "playing" after a Resume tap that has
+      // to wait for the connection.
+      setLiveRunPlaybackState(true);
+    } else {
+      koncajPavzo();
+    }
+  }, [zacniPavzo, koncajPavzo]);
+
+  const prekiniTek = useCallback(() => {
+    rocnaPavzaRef.current = true;
+    posodobiPavzo();
+  }, [posodobiPavzo]);
+
+  const nadaljujTek = useCallback(() => {
+    rocnaPavzaRef.current = false;
+    posodobiPavzo();
+  }, [posodobiPavzo]);
+
+  const obSpremembiPovezave = useCallback((povezan: boolean) => {
+    brezPovezaveRef.current = !povezan;
+    setBrezPovezave(!povezan);
+    posodobiPavzo();
+  }, [posodobiPavzo]);
+
   useEffect(() => {
+    spremembaPovezaveRef.current = obSpremembiPovezave;
     ustaviTekRef.current = ustaviTek;
     prekiniTekRef.current = prekiniTek;
     nadaljujTekRef.current = nadaljujTek;
-  }, [ustaviTek, prekiniTek, nadaljujTek]);
+  }, [ustaviTek, prekiniTek, nadaljujTek, obSpremembiPovezave]);
 
   // ── Load hexes for the current map view ──
   // Remembers the last bounds so other actions (fortify/bounty, switching
@@ -790,6 +840,7 @@ export default function HomeScreen() {
     setPogledOzemlja('posamezniki');
     setNacinIzbire(false);
     setIzbranaPoljaNagrade([]);
+    setTezavaIzbire(null);
 
     // Paint whatever we last saw instantly. The map reports its bounds as soon
     // as it opens, which loads the real hexes (see onBoundsChanged). Don't
@@ -805,34 +856,41 @@ export default function HomeScreen() {
   }, [osveziMojeKovance]);
 
   // ── Hex tap on the battle map ──
-  // Neutral hexes aren't a valid fortify or bounty target — tapping one is
-  // a no-op instead of popping up a modal that just says so.
+  // While picking hexes for a bounty, a tap only ever picks (or says why it
+  // can't). Otherwise it opens the hex's popup, except on a neutral hex, which
+  // can't be fortified or have a bounty.
   const obdelajDotikPolja = useCallback(
     (celica: HexCell) => {
-      if (!celica.userId) return;
-      const jeSovraznik = !isHexAlly(celica.userId, celica.ownerGroupId, uporabnikId, mojKlan?.group_id ?? null);
-      if (nacinIzbire && jeSovraznik) {
-        setIzbranaPoljaNagrade((prej) => {
-          const key = hexCellKey({ col: celica.hexCol, row: celica.hexRow });
-          const obstaja = prej.some((h) => hexCellKey(h) === key);
-          if (obstaja) return prej.filter((h) => hexCellKey(h) !== key);
-          if (prej.length >= 20) return prej;
-          return [...prej, { col: celica.hexCol, row: celica.hexRow }];
-        });
+      if (nacinIzbire) {
+        const polje = { col: celica.hexCol, row: celica.hexRow };
+        const jeSovraznik =
+          !!celica.userId && !isHexAlly(celica.userId, celica.ownerGroupId, uporabnikId, mojKlan?.group_id ?? null);
+        const zeIzbrano = izbranaPoljaNagrade.some((h) => hexCellKey(h) === hexCellKey(polje));
+        const jePolno = !zeIzbrano && izbranaPoljaNagrade.length >= MAX_BOUNTY_HEXES;
+        if (!jeSovraznik || jePolno) {
+          setTezavaIzbire(
+            jePolno ? `You can pick up to ${MAX_BOUNTY_HEXES} hexes at once.` : "Only opponents' hexes can have a bounty.",
+          );
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+          return;
+        }
+        setTezavaIzbire(null);
+        setIzbranaPoljaNagrade((prej) => toggleBountyHex(prej, polje));
+        Haptics.selectionAsync();
         return;
       }
+      if (!celica.userId) return;
       setAktivnoPolje(celica);
       setPrikaziModalPolja(true);
     },
-    [nacinIzbire, uporabnikId, mojKlan],
+    [nacinIzbire, izbranaPoljaNagrade, uporabnikId, mojKlan],
   );
 
   const preklopiNacinIzbire = useCallback(() => {
-    setNacinIzbire((prej) => {
-      if (prej) setIzbranaPoljaNagrade([]);
-      return !prej;
-    });
-  }, []);
+    setNacinIzbire(!nacinIzbire);
+    setIzbranaPoljaNagrade([]);
+    setTezavaIzbire(null);
+  }, [nacinIzbire]);
 
   const obdelajUtrditev = useCallback(async () => {
     if (!aktivnoPolje) return;
@@ -866,15 +924,37 @@ export default function HomeScreen() {
 
   const obdelajZacetekNagrade = useCallback(() => {
     if (!aktivnoPolje) return;
-    setIzbranaPoljaNagrade([{ col: aktivnoPolje.hexCol, row: aktivnoPolje.hexRow }]);
+    setPoljaZaNagrado([{ col: aktivnoPolje.hexCol, row: aktivnoPolje.hexRow }]);
     setPrikaziModalPolja(false);
-    setPrikaziModalNagrade(true);
+    // iOS refuses to open a popup while another is still sliding away, so there
+    // it waits for obdelajZaprtModalPolja. Android never reports that moment.
+    if (Platform.OS === 'ios') nagradaPoZaprtjuRef.current = true;
+    else setPrikaziModalNagrade(true);
   }, [aktivnoPolje]);
+
+  const obdelajZaprtModalPolja = useCallback(() => {
+    if (!nagradaPoZaprtjuRef.current) return;
+    nagradaPoZaprtjuRef.current = false;
+    setPrikaziModalNagrade(true);
+  }, []);
+
+  const obdelajIzbiroVecPolj = useCallback(() => {
+    if (!aktivnoPolje) return;
+    setIzbranaPoljaNagrade([{ col: aktivnoPolje.hexCol, row: aktivnoPolje.hexRow }]);
+    setTezavaIzbire(null);
+    setNacinIzbire(true);
+    setPrikaziModalPolja(false);
+  }, [aktivnoPolje]);
+
+  const obdelajNagradoZaIzbrana = useCallback(() => {
+    setPoljaZaNagrado(izbranaPoljaNagrade);
+    setPrikaziModalNagrade(true);
+  }, [izbranaPoljaNagrade]);
 
   const obdelajPotrditevNagrade = useCallback(
     async (znesek: number) => {
       setObdelavaPolja(true);
-      const rezultat = await placeBounty(izbranaPoljaNagrade, znesek);
+      const rezultat = await placeBounty(poljaZaNagrado, znesek);
       setObdelavaPolja(false);
       if (rezultat.success) {
         setPrikaziModalNagrade(false);
@@ -882,14 +962,16 @@ export default function HomeScreen() {
         setNacinIzbire(false);
         Alert.alert(
           'Bounty placed! 🎯',
-          `${rezultat.per_hex_amount} coins on each of ${rezultat.hex_count} hexes (${rezultat.total_charged} total).`,
+          rezultat.hex_count === 1
+            ? `${rezultat.total_charged} coins on 1 hex.`
+            : `${rezultat.per_hex_amount} coins on each of ${rezultat.hex_count} hexes (${rezultat.total_charged} total).`,
         );
         await Promise.all([osveziHexCelice(), osveziMojeKovance()]);
       } else {
         Alert.alert('Bounty failed', sporociloZaNapakoNagrade(rezultat.reason));
       }
     },
-    [izbranaPoljaNagrade, osveziHexCelice, osveziMojeKovance],
+    [poljaZaNagrado, osveziHexCelice, osveziMojeKovance],
   );
 
   // ── Formatters ──
@@ -1035,7 +1117,7 @@ export default function HomeScreen() {
                 darkColor={nacinIzbire ? AuroraColors.onPrimary : undefined}
                 variant={nacinIzbire ? undefined : 'muted'}
                 numberOfLines={1}>
-                {nacinIzbire ? `Bounty (${izbranaPoljaNagrade.length})` : 'Select for bounty'}
+                {nacinIzbire ? 'Cancel selection' : 'Select for bounty'}
               </ThemedText>
             </TouchableOpacity>
           </View>
@@ -1056,18 +1138,12 @@ export default function HomeScreen() {
           onHexTap={obdelajDotikPolja}
         />
 
-        {nacinIzbire && izbranaPoljaNagrade.length > 0 && (
-          <View style={[styles.selectionBar, { paddingBottom: insets.bottom + Spacing.md }]}>
-            <BlurView intensity={24} tint="dark" style={StyleSheet.absoluteFillObject} />
-            <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.headerTint]} />
-            <ThemedText type="bodyBold">{izbranaPoljaNagrade.length} hexes selected</ThemedText>
-            <GradientButton
-              label="Set bounty"
-              icon="bounty.fill"
-              onPress={() => setPrikaziModalNagrade(true)}
-              variant="primary"
-            />
-          </View>
+        {nacinIzbire && (
+          <BountySelectionBar
+            count={izbranaPoljaNagrade.length}
+            problem={tezavaIzbire}
+            onSetBounty={obdelajNagradoZaIzbrana}
+          />
         )}
 
         <HexActionModal
@@ -1078,14 +1154,16 @@ export default function HomeScreen() {
           myCoins={mojiKovanci}
           busy={obdelavaPolja}
           onClose={() => { setPrikaziModalPolja(false); setAktivnoPolje(null); }}
+          onDismiss={obdelajZaprtModalPolja}
           onFortify={obdelajUtrditev}
           onStartBounty={obdelajZacetekNagrade}
+          onSelectMore={obdelajIzbiroVecPolj}
           onCancelBounty={obdelajPreklicNagrade}
         />
 
         <BountyAmountModal
           visible={prikaziModalNagrade}
-          hexes={izbranaPoljaNagrade}
+          hexes={poljaZaNagrado}
           myCoins={mojiKovanci}
           busy={obdelavaPolja}
           onClose={() => setPrikaziModalNagrade(false)}
@@ -1138,7 +1216,14 @@ export default function HomeScreen() {
           </Animated.View>
         )}
 
-        {nacin === 'running' && (
+        {nacin === 'running' && brezPovezave && (
+          <View style={[styles.loopHint, styles.loopHintWaiting]}>
+            <IconSymbol name="exclamationmark.triangle.fill" size={14} color={AuroraColors.accentAmber} />
+            <ThemedText type="caption">No internet. Your run is paused until it&apos;s back.</ThemedText>
+          </View>
+        )}
+
+        {nacin === 'running' && !brezPovezave && (
           <View
             style={[
               styles.loopHint,
@@ -1242,11 +1327,11 @@ export default function HomeScreen() {
         ) : (
           <View style={styles.buttonRow}>
             <GradientButton
-              label={pavzirano ? 'Resume' : 'Pause'}
+              label={brezPovezave ? 'No internet' : pavzirano ? 'Resume' : 'Pause'}
               icon={pavzirano ? 'play.fill' : 'pause.fill'}
               onPress={pavzirano ? nadaljujTek : prekiniTek}
               variant="primary"
-              disabled={shranjevanje}
+              disabled={shranjevanje || brezPovezave}
               style={{ flex: 1 }}
             />
             <GradientButton
@@ -1454,19 +1539,5 @@ const styles = StyleSheet.create({
   },
   ghostToggleDisabled: {
     opacity: 0.5,
-  },
-  selectionBar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.md,
-    overflow: 'hidden',
-    borderTopWidth: 1,
-    borderTopColor: AuroraColors.border,
   },
 });

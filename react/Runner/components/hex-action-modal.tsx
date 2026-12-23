@@ -16,8 +16,13 @@ interface HexActionModalProps {
   myCoins: number;
   busy?: boolean;
   onClose: () => void;
+  /** iOS only: the popup has finished sliding away, so another one can open. */
+  onDismiss: () => void;
   onFortify: () => void;
+  /** Put a bounty on just this hex. */
   onStartBounty: () => void;
+  /** Start picking several hexes on the map, beginning with this one. */
+  onSelectMore: () => void;
   onCancelBounty: () => void;
 }
 
@@ -47,8 +52,10 @@ export default function HexActionModal({
   myCoins,
   busy,
   onClose,
+  onDismiss,
   onFortify,
   onStartBounty,
+  onSelectMore,
   onCancelBounty,
 }: HexActionModalProps) {
   if (!cell) return null;
@@ -64,7 +71,7 @@ export default function HexActionModal({
   const title = isMyClans ? `Your clan: ${cell.groupName ?? '?'}` : isMine ? 'Your hex' : otherTitle;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onDismiss={onDismiss}>
       <View style={styles.overlay}>
         <ThemedView style={styles.modal}>
           <View style={styles.header}>
@@ -135,13 +142,22 @@ export default function HexActionModal({
                 </View>
               )
             ) : (
-              <GradientButton
-                label="Set bounty"
-                icon="bounty.fill"
-                onPress={onStartBounty}
-                disabled={busy}
-                variant="primary"
-              />
+              <>
+                <GradientButton
+                  label="Set bounty"
+                  icon="bounty.fill"
+                  onPress={onStartBounty}
+                  disabled={busy}
+                  variant="primary"
+                />
+                <GradientButton
+                  label="Select more hexes"
+                  icon="hexagon.fill"
+                  onPress={onSelectMore}
+                  disabled={busy}
+                  variant="outline"
+                />
+              </>
             )}
           </View>
 

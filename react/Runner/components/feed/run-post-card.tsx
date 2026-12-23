@@ -62,6 +62,14 @@ export function RunPostCard({
     card?.weakened ? `${card.weakened} weakened` : null,
     card?.cleared ? `${card.cleared} cleared` : null,
   ].filter((label) => label !== null);
+  const mapNote =
+    Number(run.distance_km || 0) === 0
+      ? 'No trail, no distance recorded'
+      : !card?.route
+        ? 'Short run, trail hidden'
+        : isOwn
+          ? 'Only you see the full route'
+          : '';
   // Until the server knows reactions there's only one kind of like to give.
   const reactions = post.reactions ? REACTIONS : REACTIONS.slice(0, 1);
 
@@ -131,7 +139,7 @@ export function RunPostCard({
           </View>
           {hasMap && (
             <ThemedText style={styles.mapNote}>
-              {!card?.route ? 'Exact place hidden\n' : isOwn ? 'Only you see the full route\n' : ''}© OpenStreetMap
+              {mapNote && `${mapNote}\n`}© OpenStreetMap
             </ThemedText>
           )}
         </View>

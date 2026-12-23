@@ -18,14 +18,15 @@ export interface LatLng {
   longitude: number;
 }
 
-/** Fixes worse than this (meters) can't prove movement, so they never add distance. */
+/** Fixes worse than this (meters) are weak: they only count once they're clearly somewhere else. */
 export const MAX_ROUTE_ACCURACY_M = 30;
 
 /**
- * Indoors a phone may never do better than this. After WEAK_START_DELAY_MS
- * without a good fix we start from a rough one instead of recording nothing.
+ * Between tall buildings or indoors a phone may never do better than this, so
+ * weak fixes up to here are still used: to start from after WEAK_START_DELAY_MS
+ * without a good one, and to keep measuring a run that has no good ones.
  */
-export const MAX_WEAK_START_ACCURACY_M = 65;
+export const MAX_WEAK_ACCURACY_M = 65;
 export const WEAK_START_DELAY_MS = 10_000;
 
 /** Smallest step (meters) that counts as movement — anything less is GPS jitter. */
@@ -115,16 +116,21 @@ export function trackFix(state: TrackState, fix: LocationObject): TrackStep {
   if (!anchor) {
     const searchingSince = state.searchingSince ?? fix.timestamp;
     const waitedLongEnough = fix.timestamp - searchingSince >= WEAK_START_DELAY_MS;
-    if (weak && !(waitedLongEnough && (accuracy ?? 0) <= MAX_WEAK_START_ACCURACY_M)) {
+    if (weak && !(waitedLongEnough && (accuracy ?? 0) <= MAX_WEAK_ACCURACY_M)) {
       return { ...ignored, state: { ...state, searchingSince } };
     }
     return moveTo(0);
   }
 
-  // First good fix after a rough start: correcting the position isn't distance run.
-  if (isWeak(anchor.accuracy) && !weak) return moveTo(0);
-
   const step = distanceMeters(anchor, here);
+  // Measured against elapsed time, so a stretch without signal is accepted once
+  // enough time has passed, instead of blocking distance for the rest of the run.
+  const elapsedS = (fix.timestamp - anchor.seenAt) / 1000;
+  const isJump = step - (accuracy ?? 0) > MAX_SPEED_MPS * elapsedS;
+
+  // First good fix after a rough one: a shift within the rough one's error is
+  // the position being corrected, not distance run.
+  if (isWeak(anchor.accuracy) && !weak) return moveTo(isJump ? 0 : Math.max(0, step - (anchor.accuracy ?? 0)));
 
   const holdPosition = (seenAt: number): TrackStep => {
     const needsPoint = state.pointCount < MIN_ROUTE_POINTS;
@@ -135,11 +141,18 @@ export function trackFix(state: TrackState, fix: LocationObject): TrackStep {
     };
   };
 
-  if (weak) return step <= (accuracy ?? 0) ? holdPosition(anchor.seenAt) : ignored;
+  const moving = speed != null && speed >= MIN_MOVING_SPEED_MPS;
+
+  if (weak) {
+    const error = accuracy ?? 0;
+    if (step <= error) return holdPosition(anchor.seenAt);
+    // Without a speed reading to back it up, one error's worth of shift can still be noise.
+    const isMovement = error <= MAX_WEAK_ACCURACY_M && (moving || step > 2 * error);
+    return isMovement && !isJump ? moveTo(step) : ignored;
+  }
 
   // Two fixes at rest can disagree by about their accuracy, so a rough fix needs
   // a bigger step to count — unless the phone's speed reading says it's moving.
-  const moving = speed != null && speed >= MIN_MOVING_SPEED_MPS;
   const minStep = moving ? MIN_STEP_M : Math.max(MIN_STEP_M, accuracy ?? 0);
 
   if (step < minStep) {
@@ -149,12 +162,7 @@ export function trackFix(state: TrackState, fix: LocationObject): TrackStep {
     return { state: { ...state, pointCount: state.pointCount + 1 }, point: here, addedMeters: 0 };
   }
 
-  // Measured against elapsed time, so a stretch without signal is accepted once
-  // enough time has passed, instead of blocking distance for the rest of the run.
-  const elapsedS = (fix.timestamp - anchor.seenAt) / 1000;
-  if (step - (accuracy ?? 0) > MAX_SPEED_MPS * elapsedS) return ignored;
-
-  return moveTo(step);
+  return isJump ? ignored : moveTo(step);
 }
 
 /**

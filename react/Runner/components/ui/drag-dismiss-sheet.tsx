@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Keyboard, Modal, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Keyboard, Modal, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   Extrapolation,
@@ -11,10 +11,10 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
+import { useAndroidKeyboardOverlap } from '@/hooks/use-android-keyboard-overlap';
 
 interface DragDismissSheetProps {
   visible: boolean;
@@ -33,29 +33,6 @@ function projectMomentum(velocity: number): number {
   'worklet';
   const decelerationRate = 0.998;
   return ((velocity / 1000) * decelerationRate) / (1 - decelerationRate);
-}
-
-/**
- * How much of the sheet the Android keyboard covers. An edge-to-edge Modal
- * isn't resized for the keyboard, so without this a focused input stays hidden
- * behind it. iOS handles this itself via automaticallyAdjustKeyboardInsets.
- */
-function useAndroidKeyboardOverlap(): number {
-  const insets = useSafeAreaInsets();
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    const shown = Keyboard.addListener('keyboardDidShow', (event) => setKeyboardHeight(event.endCoordinates.height));
-    const hidden = Keyboard.addListener('keyboardDidHide', () => setKeyboardHeight(0));
-    return () => {
-      shown.remove();
-      hidden.remove();
-    };
-  }, []);
-
-  // The reported height leaves out the navigation bar, which the sheet extends behind.
-  return keyboardHeight > 0 ? keyboardHeight + insets.bottom : 0;
 }
 
 /**

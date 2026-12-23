@@ -218,7 +218,7 @@ function styleForCell(p){
     return{color:'#FFFFFF',weight:3,opacity:1,dashArray:'4,3',fillColor:p.trailColor,fillOpacity:isOwned(p)?0.5:0.2};
   }
   if(!isOwned(p)){
-    return{color:'rgba(255,255,255,0.22)',weight:1,opacity:0.4,fillColor:'#6B7280',fillOpacity:0.10};
+    return{color:'rgba(255,255,255,0.22)',weight:1,opacity:0.4,fillColor:'#6B7280',fillOpacity:0.10,dashArray:null};
   }
   // Darker fill = higher defense level (1..10) — strength reads at a glance
   // without tapping every hex. Spans nearly transparent to almost opaque

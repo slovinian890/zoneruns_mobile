@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Modal, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
 import { AuroraColors, Spacing } from '@/constants/theme';
+import { useAndroidKeyboardOverlap } from '@/hooks/use-android-keyboard-overlap';
 import { HexCellId } from '@/services/territoryService';
 
 interface BountyAmountModalProps {
@@ -17,7 +19,18 @@ interface BountyAmountModalProps {
   onConfirm: (totalAmount: number) => void;
 }
 
-export default function BountyAmountModal({ visible, hexes, myCoins, busy, onClose, onConfirm }: BountyAmountModalProps) {
+export default function BountyAmountModal({ visible, onClose, ...form }: BountyAmountModalProps) {
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      {/* A separate component so the typed amount and the keyboard height start fresh each time it opens. */}
+      <BountyForm onClose={onClose} {...form} />
+    </Modal>
+  );
+}
+
+function BountyForm({ hexes, myCoins, busy, onClose, onConfirm }: Omit<BountyAmountModalProps, 'visible'>) {
+  const insets = useSafeAreaInsets();
+  const keyboardOverlap = useAndroidKeyboardOverlap();
   const [amountText, setAmountText] = useState('');
   const count = hexes.length;
 
@@ -30,87 +43,94 @@ export default function BountyAmountModal({ visible, hexes, myCoins, busy, onClo
   const charged = perHex * count;
   const valid = count > 0 && perHex >= 1 && charged <= myCoins;
 
-  const handleClose = () => {
-    setAmountText('');
-    onClose();
-  };
-
   const handleConfirm = () => {
     if (!valid) return;
+    Keyboard.dismiss();
     onConfirm(amount);
-    setAmountText('');
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
-      <View style={styles.overlay}>
-        <ThemedView style={styles.modal}>
-          <View style={styles.header}>
-            <View style={styles.headerTitleRow}>
-              <IconSymbol name="bounty.fill" size={18} color={AuroraColors.primary} />
-              <ThemedText type="h3">Set bounty</ThemedText>
-            </View>
-            <TouchableOpacity
-              onPress={handleClose}
-              hitSlop={12}
-              accessibilityRole="button"
-              accessibilityLabel="Close">
-              <IconSymbol name="xmark" size={20} color={AuroraColors.textMuted} />
-            </TouchableOpacity>
-          </View>
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      style={[styles.overlay, { paddingTop: insets.top }, keyboardOverlap > 0 && { paddingBottom: keyboardOverlap }]}>
+      {/* A tap outside the sheet puts the number pad away. */}
+      <Pressable style={StyleSheet.absoluteFill} onPress={Keyboard.dismiss} accessible={false} />
 
-          <View style={styles.content}>
-            <ThemedText type="body" variant="secondary">
-              Selected hexes: {count}. The amount splits evenly between them — whoever lands the finishing hit on a
-              hex (clearing it to unclaimed) gets their share in coins.
+      <ThemedView style={styles.modal}>
+        <View style={styles.header}>
+          <View style={styles.headerTitleRow}>
+            <IconSymbol name="bounty.fill" size={18} color={AuroraColors.primary} />
+            <ThemedText type="h3">Set bounty</ThemedText>
+          </View>
+          <TouchableOpacity
+            onPress={onClose}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="Close">
+            <IconSymbol name="xmark" size={20} color={AuroraColors.textMuted} />
+          </TouchableOpacity>
+        </View>
+
+        <ScrollView
+          style={styles.scrollArea}
+          contentContainerStyle={styles.content}
+          bounces={false}
+          keyboardShouldPersistTaps="handled">
+          <ThemedText type="body" variant="secondary">
+            {count === 1
+              ? '1 hex selected. Whoever lands the finishing hit on it (clearing it to unclaimed) gets the coins.'
+              : `${count} hexes selected. The amount splits evenly between them — whoever lands the finishing hit on a hex (clearing it to unclaimed) gets that hex's share.`}
+          </ThemedText>
+
+          <Input
+            icon="coins.fill"
+            keyboardType="number-pad"
+            // Puts a Done button on top of the iPhone number pad, which has none of its own.
+            returnKeyType="done"
+            value={amountText}
+            onChangeText={setAmountText}
+            placeholder="Total coin amount"
+            rightElement={
+              <ThemedText type="caption" variant="muted" style={styles.suffix}>
+                coins
+              </ThemedText>
+            }
+          />
+
+          <View style={styles.previewRow}>
+            <IconSymbol name="coins.fill" size={14} color={AuroraColors.accentAmber} />
+            <ThemedText type="bodySmall" variant="muted">
+              {count > 0 ? `= ${perHex} coins per hex (${charged} total)` : 'Select at least one hex'}
             </ThemedText>
-
-            <Input
-              icon="coins.fill"
-              keyboardType="number-pad"
-              value={amountText}
-              onChangeText={setAmountText}
-              placeholder="Total coin amount"
-              rightElement={
-                <ThemedText type="caption" variant="muted" style={styles.suffix}>
-                  coins
-                </ThemedText>
-              }
-            />
-
-            <View style={styles.previewRow}>
-              <IconSymbol name="coins.fill" size={14} color={AuroraColors.accentAmber} />
-              <ThemedText type="bodySmall" variant="muted">
-                {count > 0 ? `= ${perHex} coins per hex (${charged} total)` : 'Select at least one hex'}
-              </ThemedText>
-            </View>
-
-            {amount > 0 && perHex < 1 && (
-              <ThemedText type="caption" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger}>
-                The amount is too low for {count} {count === 1 ? 'hex' : 'hexes'} — each needs at least 1 coin.
-              </ThemedText>
-            )}
-            {charged > myCoins && perHex >= 1 && (
-              <ThemedText type="caption" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger}>
-                Not enough coins — you have {myCoins}.
-              </ThemedText>
-            )}
-
-            <GradientButton
-              label={charged > 0 ? `Place bounty (${charged} coins)` : 'Place bounty'}
-              icon="bounty.fill"
-              onPress={handleConfirm}
-              disabled={!valid || busy}
-              variant="primary"
-            />
           </View>
 
-          <TouchableOpacity style={styles.skipButton} onPress={handleClose}>
+          {amount > 0 && perHex < 1 && (
+            <ThemedText type="caption" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger}>
+              The amount is too low for {count} {count === 1 ? 'hex' : 'hexes'} — each needs at least 1 coin.
+            </ThemedText>
+          )}
+          {charged > myCoins && perHex >= 1 && (
+            <ThemedText type="caption" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger}>
+              Not enough coins — you have {myCoins}.
+            </ThemedText>
+          )}
+        </ScrollView>
+
+        {/* Outside the scroll area, so it stays in sight above the keyboard however little room is left. */}
+        <View style={styles.footer}>
+          <GradientButton
+            label={charged > 0 ? `Place bounty (${charged} coins)` : 'Place bounty'}
+            icon="bounty.fill"
+            onPress={handleConfirm}
+            disabled={!valid || busy}
+            variant="primary"
+          />
+          <TouchableOpacity style={styles.skipButton} onPress={onClose}>
             <ThemedText type="body" variant="muted">Cancel</ThemedText>
           </TouchableOpacity>
-        </ThemedView>
-      </View>
-    </Modal>
+        </View>
+      </ThemedView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -124,6 +144,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingBottom: Spacing.lg,
+    flexShrink: 1,
   },
   header: {
     flexDirection: 'row',
@@ -138,9 +159,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
   },
+  scrollArea: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
   content: {
     padding: Spacing.lg,
+    paddingBottom: Spacing.md,
     gap: Spacing.md,
+  },
+  footer: {
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.sm,
   },
   suffix: {
     marginRight: Spacing.md,

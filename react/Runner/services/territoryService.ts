@@ -520,6 +520,17 @@ export async function fortifyHex(hexCol: number, hexRow: number): Promise<Fortif
   }
 }
 
+/** place_bounty() refuses more hexes than this in one go. */
+export const MAX_BOUNTY_HEXES = 20;
+
+/** Adds a hex to the ones picked for a bounty, or takes it out if it's already there. */
+export function toggleBountyHex(selected: HexCellId[], hex: HexCellId): HexCellId[] {
+  const key = hexCellKey(hex);
+  const others = selected.filter((h) => hexCellKey(h) !== key);
+  if (others.length < selected.length) return others;
+  return selected.length < MAX_BOUNTY_HEXES ? [...selected, hex] : selected;
+}
+
 /**
  * Escrow `totalAmount` coins split evenly across `hexes` (all must belong
  * to someone else) as a reward for whoever lands the hit that finishes
