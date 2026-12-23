@@ -28,14 +28,17 @@
 import { useRef, useEffect, useCallback, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
+import type { MapSpot } from '@/components/profile/map-spot';
 import { HEX_SKIN_STOPS } from '@/constants/hex-skins';
 import { AuroraColors, Colors } from '@/constants/theme';
 import { HexCell, HexHeatCell, PremiumHexSkin, TerritoryGeoJSON } from '@/services/supabase';
 import { HexCellId, hexCellKey } from '@/services/territoryService';
 
 export interface HexBattleMapProps {
-  latitude: number;
-  longitude: number;
+  /** Where the runner is. Null without a GPS fix, which only works together with `focus`. */
+  location: MapSpot | null;
+  /** Opens the map here instead of around the runner. A new object while the map is open moves it there. */
+  focus?: MapSpot | null;
   colors: typeof Colors.light;
   myUserId: string;
   /** The clan the viewer currently represents, if any — drives "mine" highlighting for clan hexes. */
@@ -77,7 +80,7 @@ const skinGradients = Object.entries(HEX_SKIN_STOPS)
   })
   .join('');
 
-const buildHTML = (lat: number, lng: number, isDark: boolean) => {
+const buildHTML = (centre: MapSpot, isDark: boolean) => {
   // `dark` read as near-black and unreadable against the app's own near-black UI —
   // `liberty` is OpenFreeMap's standard colored style, far more legible as an inset.
   const styleUrl = isDark
@@ -122,7 +125,8 @@ var LEVEL_LABEL_ZOOM = 18;
 // Below this zoom a hex is under 10px wide and its border covers all of it,
 // so the border takes the hex's own color instead of marking it as mine.
 var OWN_COLOR_BORDER_ZOOM = 15;
-var map=L.map('map',{center:[${lat},${lng}],zoom:16,zoomControl:false,renderer:L.canvas({padding:0.5})});
+var START_ZOOM = 16;
+var map=L.map('map',{center:[${centre.latitude},${centre.longitude}],zoom:START_ZOOM,zoomControl:false,renderer:L.canvas({padding:0.5})});
 // The vector basemap needs WebGL and a live fetch of the style JSON from
 // tiles.openfreemap.org — either can fail (restricted WebView, weak signal,
 // low power mode), and L.maplibreGL() throws synchronously when it does.
@@ -138,7 +142,7 @@ try{
 }
 
 var dotIcon=L.divIcon({className:'dot',iconSize:[18,18],iconAnchor:[9,9]});
-var dot=L.marker([${lat},${lng}],{icon:dotIcon}).addTo(map);
+var dot=null; // added by the first 'loc' message
 
 // Most hexes stay on the map's own canvas renderer (fast at thousands of
 // cells). Only the few with a premium skin get their own small SVG-rendered
@@ -344,7 +348,10 @@ map.on('moveend',function(){
 });
 
 function msg(d){
-  if(d.type==='loc'){dot.setLatLng([d.lat,d.lng])}
+  if(d.type==='loc'){
+    if(dot) dot.setLatLng([d.lat,d.lng]);
+    else dot=L.marker([d.lat,d.lng],{icon:dotIcon}).addTo(map);
+  }
   if(d.type==='me'){myIds=d.ids||[]; myGroupId=d.groupId||null; redrawStyles();}
   if(d.type==='viewMode'){viewMode=d.mode||'individual'; redrawStyles(); refreshTooltips();}
   if(d.type==='cells'){lastFc=d.fc; draw(d.fc)}
@@ -353,7 +360,8 @@ function msg(d){
     (d.keys||[]).forEach(function(k){selectedSet[k]=true;});
     redrawStyles();
   }
-  if(d.type==='pan'){map.panTo([d.lat,d.lng],{animate:true})}
+  // Not an animated pan: the new place can be another town, and Leaflet loses tiles on a slide that long.
+  if(d.type==='focus'){map.setView([d.lat,d.lng],START_ZOOM)}
   if(d.type==='heatMode'){
     var heatChanged=heatOn!==!!d.on;
     heatOn=!!d.on;
@@ -375,9 +383,12 @@ if(window.ReactNativeWebView){
 </html>`;
 };
 
+// Only until there is a place to show; the Compete screen never opens the map without one.
+const NOWHERE: MapSpot = { latitude: 0, longitude: 0 };
+
 export default function HexBattleMap({
-  latitude,
-  longitude,
+  location,
+  focus = null,
   colors,
   myUserId,
   myGroupId,
@@ -401,8 +412,8 @@ export default function HexBattleMap({
   // Built once per mount; every later update travels over the postMessage
   // bridge (see running-map.tsx / territory-map.tsx for why — baking live
   // values into `source.html` forces a full WebView reload on every change).
-  const initialRef = useRef({ latitude, longitude });
-  const html = useMemo(() => buildHTML(initialRef.current.latitude, initialRef.current.longitude, isDark), [isDark]);
+  const initialCentreRef = useRef(focus ?? location ?? NOWHERE);
+  const html = useMemo(() => buildHTML(initialCentreRef.current, isDark), [isDark]);
 
   const send = useCallback((msg: object) => {
     if (webRef.current && isReady.current) {
@@ -410,9 +421,17 @@ export default function HexBattleMap({
     }
   }, []);
 
-  useEffect(() => {
-    send({ type: 'loc', lat: latitude, lng: longitude });
+  const latitude = location?.latitude;
+  const longitude = location?.longitude;
+  const sendLocation = useCallback(() => {
+    if (latitude !== undefined && longitude !== undefined) send({ type: 'loc', lat: latitude, lng: longitude });
   }, [latitude, longitude, send]);
+
+  useEffect(sendLocation, [sendLocation]);
+
+  useEffect(() => {
+    if (focus) send({ type: 'focus', lat: focus.latitude, lng: focus.longitude });
+  }, [focus, send]);
 
   useEffect(() => {
     send({ type: 'me', ids: myUserId ? [myUserId] : [], groupId: myGroupId });
@@ -486,7 +505,10 @@ export default function HexBattleMap({
         const d = JSON.parse(event.nativeEvent.data);
         if (d.type === 'ready') {
           isReady.current = true;
-          send({ type: 'loc', lat: latitude, lng: longitude });
+          sendLocation();
+          if (focus && focus !== initialCentreRef.current) {
+            send({ type: 'focus', lat: focus.latitude, lng: focus.longitude });
+          }
           send({ type: 'me', ids: myUserId ? [myUserId] : [], groupId: myGroupId });
           send({ type: 'viewMode', mode: viewMode });
           send({ type: 'cells', fc: featureCollection });
@@ -503,7 +525,7 @@ export default function HexBattleMap({
         }
       } catch {}
     },
-    [latitude, longitude, myUserId, myGroupId, viewMode, featureCollection, selectedKeys, heatFeatureCollection, heatMode, cellsByKey, send],
+    [sendLocation, focus, myUserId, myGroupId, viewMode, featureCollection, selectedKeys, heatFeatureCollection, heatMode, cellsByKey, send],
   );
 
   return (

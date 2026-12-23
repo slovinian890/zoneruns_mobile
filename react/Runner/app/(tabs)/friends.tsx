@@ -16,7 +16,7 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { SearchBar } from '@/components/ui/search-bar';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   getFollowing,
   getFollowers,
@@ -51,6 +51,8 @@ export default function FriendsScreen() {
   const [rezultatiIskanja, setRezultatiIskanja] = useState<Profile[]>([]);
   const [iskalniNiz, setIskalniNiz] = useState('');
   const [aktivniZavihek, setAktivniZavihek] = useState<TipZavihka>('following');
+  // Profile opens this tab on one of the two lists.
+  const { tab: zeleniZavihek } = useLocalSearchParams<{ tab?: TipZavihka }>();
   const [nalaganje, setNalaganje] = useState(true);
   useAmbientVariant(nalaganje ? 'loading' : 'default');
   const [osvezevanje, setOsvezevanje] = useState(false);
@@ -62,6 +64,14 @@ export default function FriendsScreen() {
   // Runners to follow + top runners, shown under the follow lists.
   const [odkrivanje, setOdkrivanje] = useState<RunnerDiscovery | null>(null);
   const [pravkarSledeni, setPravkarSledeni] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    // A link from outside the app can hold anything.
+    if (zeleniZavihek !== 'followers' && zeleniZavihek !== 'following') return;
+    setAktivniZavihek(zeleniZavihek);
+    // Used once, so the same list can be asked for again after switching here by hand.
+    usmerjevalnik.setParams({ tab: undefined });
+  }, [zeleniZavihek, usmerjevalnik]);
 
   // Live "who's running right now" — updates this list in place the moment
   // someone starts or stops, no refresh needed.

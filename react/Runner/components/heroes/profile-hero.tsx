@@ -7,6 +7,8 @@ import type { MyHero } from '@/services/supabase';
 import { AuroraColors } from '@/constants/theme';
 
 export const PROFILE_HERO_SIZE = 190;
+/** Reaches past the top of the screen on every phone, so the hero drops in from there. */
+const BLEED = { top: 90, sides: 30 };
 
 export interface ProfileHeroHandle {
   /** Leaps out of the frame. Call it as the heroes screen opens. */
@@ -15,7 +17,7 @@ export interface ProfileHeroHandle {
 }
 
 interface ProfileHeroProps {
-  hero: MyHero;
+  hero: Pick<MyHero, 'slug' | 'tier' | 'rarity'>;
   /** Pass false when it's scrolled out of view, to stop drawing it. */
   active?: boolean;
   ref?: Ref<ProfileHeroHandle>;
@@ -52,6 +54,7 @@ export function ProfileHero({ hero, active = true, ref }: ProfileHeroProps) {
       tier={hero.tier ?? 1}
       width={PROFILE_HERO_SIZE}
       height={PROFILE_HERO_SIZE}
+      bleed={BLEED}
       rarityColor={RARITY_COLORS[hero.rarity] ?? AuroraColors.textMuted}
       active={isFocused && active}
     />

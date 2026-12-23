@@ -51,7 +51,7 @@ export function SegmentedControl({ segments, value, onChange }: SegmentedControl
   };
 
   return (
-    <View style={styles.wrap}>
+    <View style={styles.wrap} accessibilityRole="tablist">
       <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.tint]} />
       {layouts[value] && <Animated.View style={[styles.pill, pillStyle]} />}
       {segments.map((seg) => {
@@ -64,6 +64,8 @@ export function SegmentedControl({ segments, value, onChange }: SegmentedControl
               if (seg.key !== value) Haptics.selectionAsync();
               onChange(seg.key);
             }}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
             style={styles.segment}
             hitSlop={4}>
             <ThemedText

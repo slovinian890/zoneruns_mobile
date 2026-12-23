@@ -1,6 +1,7 @@
 import { supabase, Run, CreateRunInput, UpdateRunInput, PaginationParams, PaginatedResponse } from './supabase';
 import { offlineQueue } from './offlineQueue';
 import { getCurrentUser } from './authService';
+import type { RunSummary } from './runProgress';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const LOCAL_RUNS_KEY = '@runner:local_runs';
@@ -112,6 +113,38 @@ export const createRun = async (input: CreateRunInput): Promise<{ success: boole
     }
     
     return { success: false, error: 'An unexpected error occurred' };
+  }
+};
+
+/** Enough for a daily streak of more than a year. */
+const RUN_SUMMARY_LIMIT = 400;
+
+/**
+ * The signed-in runner's runs without their routes, newest first, for the
+ * numbers on Profile. Null when they couldn't be loaded.
+ */
+export const getMyRunSummaries = async (): Promise<RunSummary[] | null> => {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return null;
+
+    const { data, error } = await supabase
+      .from('runs')
+      .select('id, title, run_date, run_time, distance_km, duration, territory_claims(id)')
+      .eq('user_id', user.id)
+      .is('duplicate_of', null)
+      .order('run_date', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(RUN_SUMMARY_LIMIT);
+
+    if (error) {
+      console.warn('getMyRunSummaries error:', error.message);
+      return null;
+    }
+    return data;
+  } catch (e) {
+    console.warn('getMyRunSummaries exception:', e);
+    return null;
   }
 };
 

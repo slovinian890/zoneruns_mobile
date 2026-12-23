@@ -1,0 +1,51 @@
+/** The rules behind the Customize screen: what a look is, what changed in it, and what stands in the way of saving it. */
+import type { ProfileCard } from '@/services/profileCardService';
+import type { BannerTheme, LookChanges } from '@/services/profileLookService';
+import type { MyHero } from '@/services/supabase';
+import { DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
+
+export type Look = Required<Omit<LookChanges, 'heroId'>> & Pick<LookChanges, 'heroId'>;
+
+export const lookOf = (card: ProfileCard): Look => ({
+  trailColor: card.trail_color ?? DEFAULT_TRAIL_COLOR,
+  hexSkin: card.hex_skin,
+  banner: card.banner_theme,
+  heroId: card.hero?.id,
+});
+
+/**
+ * The picks that differ from what the profile has now. Only these may be sent:
+ * the server keeps the skin of a lapsed Premium for later, and sending the
+ * 'solid' that shows meanwhile would overwrite it.
+ */
+export function changesIn(picks: LookChanges, card: ProfileCard): LookChanges {
+  const now = lookOf(card);
+  const changes: LookChanges = {};
+  if (picks.trailColor && picks.trailColor.toLowerCase() !== now.trailColor.toLowerCase()) changes.trailColor = picks.trailColor;
+  if (picks.hexSkin && picks.hexSkin !== now.hexSkin) changes.hexSkin = picks.hexSkin;
+  if (picks.banner && picks.banner !== now.banner) changes.banner = picks.banner;
+  if (picks.heroId && picks.heroId !== now.heroId) changes.heroId = picks.heroId;
+  return changes;
+}
+
+/** What the paywall should lead with, or null when these changes don't need Premium. */
+export function premiumFeatureIn(changes: LookChanges, themes: BannerTheme[]): string | null {
+  if (changes.hexSkin && changes.hexSkin !== 'solid') return 'Animated hex skins';
+  const banner = themes.find(({ slug }) => slug === changes.banner);
+  return banner?.premiumOnly ? `${banner.name} banner` : null;
+}
+
+/** The banner that has to be bought before these changes can be saved. */
+export const bannerToBuy = (changes: LookChanges, themes: BannerTheme[]): BannerTheme | undefined =>
+  themes.find(({ slug, coinCost, owned }) => slug === changes.banner && coinCost > 0 && !owned);
+
+export function withLook(card: ProfileCard, changes: LookChanges, heroes: MyHero[]): ProfileCard {
+  const hero = heroes.find(({ hero_id }) => hero_id === changes.heroId);
+  return {
+    ...card,
+    trail_color: changes.trailColor ?? card.trail_color,
+    hex_skin: changes.hexSkin ?? card.hex_skin,
+    banner_theme: changes.banner ?? card.banner_theme,
+    hero: hero ? { id: hero.hero_id, slug: hero.slug, name: hero.name, rarity: hero.rarity, tier: hero.tier ?? 1 } : card.hero,
+  };
+}

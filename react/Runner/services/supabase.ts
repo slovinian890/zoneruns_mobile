@@ -57,8 +57,19 @@ export interface Profile {
   /** When the current paid premium period ends (null = never bought, or granted by hand). See migrations/024_in_app_purchases.sql. */
   premium_expires_at?: string | null;
   premium_hex_skin: PremiumHexSkin;
+  // These three are changed only through services/profileLookService.ts: the
+  // server ignores a plain update of them (migrations/042_profile_looks.sql).
+  banner_theme: string;
+  title_slug: string | null;
+  showcase: ShowcaseRef[];
   created_at: string;
   updated_at: string;
+}
+
+/** One thing pinned to a profile's showcase. */
+export interface ShowcaseRef {
+  kind: 'badge' | 'hero' | 'run';
+  id: string;
 }
 
 /** Cosmetic hex-tile flair, unlockable with premium — see migrations/023_premium_subscription.sql. */
@@ -486,14 +497,14 @@ export interface HeroActionResult {
 // ============================================
 
 /** One row from coin_transactions — a run reward, daily login bonus, hex
- * fortify spend, or bounty place/payout/refund. */
+ * fortify spend, bounty place/payout/refund, or a bought profile banner. */
 export interface CoinTransaction {
   id: string;
   user_id: string;
   run_id: string | null;
   amount: number;
   distance_km: number;
-  kind: 'run' | 'login' | 'fortify' | 'bounty_place' | 'bounty_payout' | 'bounty_refund' | 'purchase' | 'purchase_refund';
+  kind: 'run' | 'login' | 'fortify' | 'bounty_place' | 'bounty_payout' | 'bounty_refund' | 'purchase' | 'purchase_refund' | 'banner';
   created_at: string;
 }
 

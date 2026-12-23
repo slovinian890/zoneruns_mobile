@@ -1,308 +1,274 @@
-import { StyleSheet, View, TouchableOpacity, ScrollView, Alert } from 'react-native';
-import { useState, useEffect } from 'react';
-import { Image } from 'expo-image';
-import { ThemedView } from '@/components/themed-view';
-import { ThemedText } from '@/components/themed-text';
-import { useColorScheme } from '@/hooks/use-color-scheme';
-import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
-import { Colors, Spacing, BorderRadius, AuroraColors } from '@/constants/theme';
-import { IconSymbol } from '@/components/ui/icon-symbol';
-import { useRouter, useLocalSearchParams } from 'expo-router';
-import { getProfileById } from '@/services/profileService';
-import { getUserStats } from '@/services/statsService';
-import { followUser, unfollowUser, isFollowing, getFollowerCount, getFollowingCount } from '@/services/socialService';
-import { Profile, UserStats } from '@/services/supabase';
-import { getCurrentUser } from '@/services/authService';
-import { hasBlocked, unblockUser } from '@/services/moderationService';
-import { showBlockDialog, showReportDialog } from '@/components/moderation-actions';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-export default function UserProfileScreen() {
-  const headerTopPadding = useHeaderTopPadding();
-  const barvnaShema = useColorScheme();
-  const barve = Colors[barvnaShema ?? 'light'];
-  const usmerjevalnik = useRouter();
-  const { userId: uporabnikId } = useLocalSearchParams<{ userId: string }>();
-  
-  const [profil, setProfil] = useState<Profile | null>(null);
-  const [statistika, setStatistika] = useState<UserStats | null>(null);
-  const [nalaganje, setNalaganje] = useState(true);
-  const [sledinUporabniku, setSledinUporabniku] = useState(false);
-  const [steviloSledilcev, setSteviloSledilcev] = useState(0);
-  const [steviloSledim, setSteviloSledim] = useState(0);
-  const [nalaganjeDejanja, setNalaganjeDejanja] = useState(false);
-  const [jeMojProfil, setJeMojProfil] = useState(false);
-  const [blokiran, setBlokiran] = useState(false);
+import { ProfileHero, PROFILE_HERO_SIZE } from '@/components/heroes/profile-hero';
+import { showBlockDialog, showReportDialog } from '@/components/moderation-actions';
+import { EarnedBadges } from '@/components/profile/earned-badges';
+import { useOpenTerritoryOnMap } from '@/components/profile/map-spot';
+import { getPersonalBestRows, PersonalBestsList } from '@/components/profile/personal-bests';
+import { PillButton } from '@/components/profile/pill-button';
+import { PROFILE_AVATAR_SIZE, ProfileIdentity } from '@/components/profile/profile-identity';
+import { RivalryCard } from '@/components/profile/rivalry-card';
+import { ShowcaseCard } from '@/components/profile/showcase-card';
+import { TileBanner } from '@/components/profile/tile-banner';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { Avatar } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import { HeaderIconButton } from '@/components/ui/screen-header';
+import { AuroraColors, Spacing } from '@/constants/theme';
+import { getCurrentUser } from '@/services/authService';
+import * as Haptics from '@/services/haptics';
+import { hasBlocked, unblockUser } from '@/services/moderationService';
+import { getProfileCard, getRivalry, type ProfileCard, type Rivalry } from '@/services/profileCardService';
+import { localDateYmd } from '@/services/runsService';
+import { followUser, unfollowUser } from '@/services/socialService';
+import { DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
+
+/** Banner under the status bar. The hero stands on it. */
+const BANNER_HEIGHT = 215;
+const HERO_BOTTOM = 6;
+/** The small bar that takes over the buttons once the banner has scrolled away. */
+const COMPACT_BAR_HEIGHT = 54;
+const BAR_FADE_MS = 150;
+
+type ScreenState =
+  | { status: 'loading' }
+  | { status: 'failed' }
+  /** Gone, or one side blocked the other. */
+  | { status: 'hidden'; blockedByMe: boolean }
+  | { status: 'shown'; card: ProfileCard; rivalry: Rivalry | null; isMe: boolean };
+
+async function loadProfile(userId: string): Promise<ScreenState> {
+  const today = localDateYmd(new Date());
+  const [result, rivalry, me] = await Promise.all([
+    getProfileCard(userId, today),
+    getRivalry(userId, today),
+    getCurrentUser(),
+  ]);
+  if (!result.success) return { status: 'failed' };
+  if (!result.card) return { status: 'hidden', blockedByMe: await hasBlocked(userId) };
+  const isMe = me?.id === userId;
+  return { status: 'shown', card: result.card, rivalry: isMe ? null : rivalry, isMe };
+}
+
+function useRunnerProfile(userId: string | undefined) {
+  const [state, setState] = useState<ScreenState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (uporabnikId) {
-      naloziPodatkeProfila();
-    }
-  }, [uporabnikId]);
+    let cancelled = false;
+    setState({ status: 'loading' });
+    const load = async (): Promise<ScreenState> =>
+      userId ? loadProfile(userId) : { status: 'hidden', blockedByMe: false };
+    load()
+      .catch((): ScreenState => ({ status: 'failed' }))
+      .then((loaded) => {
+        if (!cancelled) setState(loaded);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, attempt]);
 
-  // Load all profile data in parallel – profile, stats, follow state, and counts
-  const naloziPodatkeProfila = async () => {
-    if (!uporabnikId) return;
-    
-    try {
-      setNalaganje(true);
-      const [rezultatProfila, rezultatStatistike, sledenje, stSledilcev, stSledim, jaz, jeBlokiran] = await Promise.all([
-        getProfileById(uporabnikId),
-        getUserStats(uporabnikId),
-        isFollowing(uporabnikId),
-        getFollowerCount(uporabnikId),
-        getFollowingCount(uporabnikId),
-        getCurrentUser(),
-        hasBlocked(uporabnikId),
-      ]);
-      setJeMojProfil(jaz?.id === uporabnikId);
-      setBlokiran(jeBlokiran);
+  const setFollowing = (isFollowing: boolean) =>
+    setState((current) => {
+      if (current.status !== 'shown' || current.card.is_following === isFollowing) return current;
+      const followers = Math.max(0, current.card.followers + (isFollowing ? 1 : -1));
+      return { ...current, card: { ...current.card, is_following: isFollowing, followers } };
+    });
 
-      if (rezultatProfila.success && rezultatProfila.profile) {
-        setProfil(rezultatProfila.profile);
-      }
+  return {
+    state,
+    reload: () => setAttempt((n) => n + 1),
+    setFollowing,
+    markBlocked: () => setState({ status: 'hidden', blockedByMe: true }),
+  };
+}
 
-      if (rezultatStatistike.success && rezultatStatistike.stats) {
-        setStatistika(rezultatStatistike.stats);
-      }
+/** What stands in place of a profile that can't be shown. */
+function Message({ text, children }: { text: string; children?: ReactNode }) {
+  return (
+    <View style={styles.message}>
+      <ThemedText type="body" variant="secondary" style={styles.messageText}>
+        {text}
+      </ThemedText>
+      {children}
+    </View>
+  );
+}
 
-      setSledinUporabniku(sledenje);
-      setSteviloSledilcev(stSledilcev);
-      setSteviloSledim(stSledim);
-    } catch (napaka) {
-      console.error('Error loading profile:', napaka);
-      Alert.alert('Error', 'Failed to load profile');
-    } finally {
-      setNalaganje(false);
-    }
+/** Another runner's profile. It never links to their runs: a route can show where someone lives. */
+export default function UserProfileScreen() {
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const router = useRouter();
+  const { userId } = useLocalSearchParams<{ userId: string }>();
+  const { state, reload, setFollowing, markBlocked } = useRunnerProfile(userId);
+  const openTerritoryOnMap = useOpenTerritoryOnMap();
+  const [isHeroInView, setIsHeroInView] = useState(true);
+  const [isBannerGone, setIsBannerGone] = useState(false);
+  const [isSavingFollow, setIsSavingFollow] = useState(false);
+
+  const bannerHeight = insets.top + BANNER_HEIGHT;
+
+  const saveFollowing = async (isFollowing: boolean) => {
+    setFollowing(isFollowing);
+    setIsSavingFollow(true);
+    const result = await (isFollowing ? followUser(userId) : unfollowUser(userId));
+    setIsSavingFollow(false);
+    if (result.success) return;
+    setFollowing(!isFollowing);
+    Alert.alert('Error', result.error || `Failed to ${isFollowing ? 'follow' : 'unfollow'}`);
   };
 
-  const odpriMeniModeracije = () => {
-    if (!uporabnikId || !profil) return;
-    const ime = profil.display_name || profil.username;
-    Alert.alert(ime, undefined, [
-      { text: 'Report this runner', onPress: () => showReportDialog({ contentType: 'user', reportedUserId: uporabnikId }) },
-      blokiran
-        ? {
-            text: `Unblock ${ime}`,
-            onPress: async () => {
-              const rezultat = await unblockUser(uporabnikId);
-              if (rezultat.success) setBlokiran(false);
-              else Alert.alert('Unblock failed', rezultat.error || 'Please try again.');
-            },
-          }
-        : {
-            text: `Block ${ime}`,
-            style: 'destructive' as const,
-            onPress: () =>
-              showBlockDialog(uporabnikId, ime, () => {
-                setBlokiran(true);
-                setSledinUporabniku(false);
-              }),
-          },
+  const pressFollow = (card: ProfileCard) => {
+    // The button already shows the new state while it's being saved.
+    if (isSavingFollow) return;
+    if (!card.is_following) {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      void saveFollowing(true);
+      return;
+    }
+    Alert.alert('Unfollow', `Are you sure you want to unfollow ${card.display_name || card.username}?`, [
       { text: 'Cancel', style: 'cancel' },
+      { text: 'Unfollow', style: 'destructive', onPress: () => void saveFollowing(false) },
     ]);
   };
 
-  const preklopiSledenje = async () => {
-    if (!uporabnikId) return;
-    
-    setNalaganjeDejanja(true);
-    const rezultat = sledinUporabniku ? await unfollowUser(uporabnikId) : await followUser(uporabnikId);
-    setNalaganjeDejanja(false);
-
-    if (rezultat.success) {
-      setSledinUporabniku(!sledinUporabniku);
-      setSteviloSledilcev(prej => sledinUporabniku ? prej - 1 : prej + 1);
-    } else {
-      Alert.alert('Error', rezultat.error || 'Failed to update follow status');
-    }
+  const unblock = async () => {
+    const result = await unblockUser(userId);
+    if (result.success) reload();
+    else Alert.alert('Unblock failed', result.error || 'Please try again.');
   };
 
-  if (nalaganje) {
+  const report = { text: 'Report this runner', onPress: () => showReportDialog({ contentType: 'user', reportedUserId: userId }) };
+
+  const openMenu = (name: string) =>
+    Alert.alert(name, undefined, [
+      report,
+      { text: `Block ${name}`, style: 'destructive', onPress: () => showBlockDialog(userId, name, markBlocked) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+
+  const openBlockedMenu = () =>
+    Alert.alert('Blocked runner', undefined, [
+      report,
+      { text: 'Unblock', onPress: () => void unblock() },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+
+  const topBar = (onOpenMenu?: () => void) => (
+    <View style={[styles.topBar, { top: insets.top + 8 }]} pointerEvents="box-none">
+      <HeaderIconButton icon="chevron.left" onPress={() => router.back()} accessibilityLabel="Go back" />
+      {onOpenMenu && <HeaderIconButton icon="ellipsis" onPress={onOpenMenu} accessibilityLabel="Report or block" />}
+    </View>
+  );
+
+  if (state.status !== 'shown') {
+    const isBlockedByMe = state.status === 'hidden' && state.blockedByMe;
     return (
       <ThemedView style={styles.container}>
-        <View style={styles.loadingContainer}>
-          <ThemedText type="body" variant="secondary">Loading...</ThemedText>
-        </View>
+        {state.status === 'loading' && (
+          <View style={styles.message}>
+            <ActivityIndicator size="large" color={AuroraColors.primary} accessibilityLabel="Loading profile" />
+          </View>
+        )}
+        {state.status === 'failed' && (
+          <Message text="Couldn't load this profile">
+            <PillButton label="Try again" onPress={reload} />
+          </Message>
+        )}
+        {isBlockedByMe && (
+          <Message text="You blocked this runner">
+            <PillButton label="Unblock" onPress={() => void unblock()} />
+          </Message>
+        )}
+        {state.status === 'hidden' && !isBlockedByMe && <Message text="This profile isn't available." />}
+        {topBar(isBlockedByMe ? openBlockedMenu : undefined)}
       </ThemedView>
     );
   }
 
-  if (!profil) {
-    return (
-      <ThemedView style={styles.container}>
-        <View style={styles.errorContainer}>
-          <ThemedText type="body" variant="secondary">Profile not found</ThemedText>
-          <TouchableOpacity
-            style={[styles.backButton, { backgroundColor: barve.primary }]}
-            onPress={() => usmerjevalnik.back()}
-            activeOpacity={0.7}>
-            <ThemedText type="bodyBold" lightColor={AuroraColors.onPrimary} darkColor={AuroraColors.onPrimary}>
-              Back
-            </ThemedText>
-          </TouchableOpacity>
-        </View>
-      </ThemedView>
-    );
-  }
+  const { card, rivalry, isMe } = state;
+  const name = card.display_name || card.username;
 
   return (
     <ThemedView style={styles.container}>
-      <View style={[styles.header, {
-        paddingTop: headerTopPadding,
-        backgroundColor: barvnaShema === 'dark' ? barve.card : barve.backgroundSecondary,
-        borderBottomWidth: 1,
-        borderBottomColor: barve.border,
-      }]}>
-        <TouchableOpacity
-          onPress={() => usmerjevalnik.back()}
-          style={styles.backButtonIcon}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Go back">
-          <IconSymbol name="chevron.left" size={24} color={barve.text} />
-        </TouchableOpacity>
-        <ThemedText type="h3">Profile</ThemedText>
-        {jeMojProfil ? (
-          <View style={{ width: 24 }} />
-        ) : (
-          <TouchableOpacity
-            onPress={odpriMeniModeracije}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Report or block">
-            <IconSymbol name="ellipsis" size={22} color={barve.text} />
-          </TouchableOpacity>
-        )}
-      </View>
-
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.profileSection}>
-          {/* Profile picture */}
-          <View style={styles.imageContainer}>
-            {profil.avatar_url ? (
-              <Image source={{ uri: profil.avatar_url }} style={styles.profileImage} />
-            ) : (
-              <View style={[styles.profileImagePlaceholder, { backgroundColor: barve.backgroundSecondary }]}>
-                <IconSymbol name="person.fill" size={48} color={barve.primary} />
-              </View>
-            )}
-          </View>
-
-          {/* User info */}
-          <ThemedText type="h2" style={styles.displayName}>
-            {profil.display_name || profil.username}
-          </ThemedText>
-          <ThemedText type="body" variant="muted" style={styles.username}>
-            @{profil.username}
-          </ThemedText>
-
-          {/* Location */}
-          {profil.location && (
-            <View style={styles.locationContainer}>
-              <IconSymbol name="location.fill" size={16} color={barve.icon} />
-              <ThemedText type="body" variant="muted" style={styles.locationText}>
-                {profil.location}
-              </ThemedText>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        // The banner reaches under the status bar, so iOS mustn't push it down.
+        contentInsetAdjustmentBehavior="never"
+        contentContainerStyle={{ paddingBottom: insets.bottom + Spacing.lg }}
+        scrollEventThrottle={16}
+        onScroll={({ nativeEvent }) => {
+          setIsHeroInView(nativeEvent.contentOffset.y < bannerHeight);
+          setIsBannerGone(nativeEvent.contentOffset.y > BANNER_HEIGHT);
+        }}>
+        <View style={{ height: bannerHeight }}>
+          <TileBanner
+            tiles={card.cells}
+            color={card.trail_color || DEFAULT_TRAIL_COLOR}
+            skin={card.hex_skin}
+            theme={card.banner_theme}
+            width={width}
+            height={bannerHeight}
+          />
+          {card.hero && (
+            <View style={[styles.hero, { left: (width - PROFILE_HERO_SIZE) / 2 }]}>
+              <ProfileHero hero={card.hero} active={isHeroInView} />
             </View>
           )}
-
-          {/* Bio */}
-          {profil.bio && (
-            <ThemedText type="body" style={styles.bio}>
-              {profil.bio}
-            </ThemedText>
-          )}
-
-          {/* Follow stats */}
-          <View style={styles.followStats}>
-            <View style={styles.followStatItem}>
-              <ThemedText type="h3" variant="primary">{steviloSledim}</ThemedText>
-              <ThemedText type="bodySmall" variant="muted">Following</ThemedText>
-            </View>
-            <View style={[styles.statDivider, { backgroundColor: barve.border }]} />
-            <View style={styles.followStatItem}>
-              <ThemedText type="h3" variant="primary">{steviloSledilcev}</ThemedText>
-              <ThemedText type="bodySmall" variant="muted">Followers</ThemedText>
-            </View>
-          </View>
-
-          {/* Follow and message buttons */}
-          <View style={styles.actionRow}>
-            <TouchableOpacity
-              style={[
-                styles.followButton,
-                {
-                  backgroundColor: sledinUporabniku ? barve.backgroundSecondary : barve.primary,
-                  borderWidth: 1,
-                  borderColor: sledinUporabniku ? barve.border : barve.primary,
-                },
-                nalaganjeDejanja && { opacity: 0.6 }
-              ]}
-              onPress={preklopiSledenje}
-              activeOpacity={0.7}
-              disabled={nalaganjeDejanja}>
-              <ThemedText
-                type="bodyBold"
-                lightColor={sledinUporabniku ? barve.text : AuroraColors.onPrimary}
-                darkColor={sledinUporabniku ? barve.text : AuroraColors.onPrimary}>
-                {nalaganjeDejanja ? 'Loading...' : sledinUporabniku ? 'Following' : 'Follow'}
-              </ThemedText>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.messageButton,
-                { borderWidth: 1, borderColor: barve.border, backgroundColor: barve.background },
-              ]}
-              onPress={() => uporabnikId && usmerjevalnik.push({ pathname: '/chat', params: { userId: uporabnikId } })}
-              activeOpacity={0.7}>
-              <IconSymbol name="paperplane.fill" size={18} color={barve.primary} />
-            </TouchableOpacity>
-          </View>
+          {topBar(isMe ? undefined : () => openMenu(name))}
         </View>
 
-        {/* Stats section */}
-        <View style={styles.statsSection}>
-          <ThemedText type="h3" style={styles.sectionTitle}>Stats</ThemedText>
-          <View style={styles.statsGrid}>
-            <View style={[styles.statCard, {
-              backgroundColor: barvnaShema === 'dark' ? barve.card : barve.backgroundSecondary,
-              borderWidth: 1,
-              borderColor: barve.border,
-            }]}>
-              <ThemedText type="h2" variant="primary">{statistika?.total_runs ?? 0}</ThemedText>
-              <ThemedText type="bodySmall" variant="muted">Total runs</ThemedText>
-            </View>
-            <View style={[styles.statCard, {
-              backgroundColor: barvnaShema === 'dark' ? barve.card : barve.backgroundSecondary,
-              borderWidth: 1,
-              borderColor: barve.border,
-            }]}>
-              <ThemedText type="h2" variant="primary">{statistika?.total_distance_km?.toFixed(1) ?? '0.0'}</ThemedText>
-              <ThemedText type="bodySmall" variant="muted">Total distance (km)</ThemedText>
-            </View>
-          </View>
-          <View style={styles.statsGrid}>
-            <View style={[styles.statCard, {
-              backgroundColor: barvnaShema === 'dark' ? barve.card : barve.backgroundSecondary,
-              borderWidth: 1,
-              borderColor: barve.border,
-            }]}>
-              <ThemedText type="h2" variant="primary">{statistika?.current_streak ?? 0}</ThemedText>
-              <ThemedText type="bodySmall" variant="muted">Current streak</ThemedText>
-            </View>
-            <View style={[styles.statCard, {
-              backgroundColor: barvnaShema === 'dark' ? barve.card : barve.backgroundSecondary,
-              borderWidth: 1,
-              borderColor: barve.border,
-            }]}>
-              <ThemedText type="h2" variant="primary">{statistika?.best_pace ?? '--'}</ThemedText>
-              <ThemedText type="bodySmall" variant="muted">Best pace</ThemedText>
-            </View>
-          </View>
+        <View style={styles.content}>
+          <ProfileIdentity
+            card={card}
+            avatar={<Avatar uri={card.avatar_url} size={PROFILE_AVATAR_SIZE} />}
+            action={
+              !isMe && (
+                <View style={styles.actions}>
+                  <PillButton
+                    label={card.is_following ? 'Following' : 'Follow'}
+                    tone={card.is_following ? 'glass' : 'light'}
+                    onPress={() => pressFollow(card)}
+                    accessibilityLabel={card.is_following ? `Following ${name}. Unfollow` : `Follow ${name}`}
+                  />
+                  <HeaderIconButton
+                    icon="paperplane.fill"
+                    onPress={() => router.push({ pathname: '/chat', params: { userId } })}
+                    accessibilityLabel={`Message ${name}`}
+                  />
+                </View>
+              )
+            }
+          />
+          <ShowcaseCard items={card.showcase} />
+          {rivalry && <RivalryCard name={name} rivalry={rivalry} />}
+          {card.cells.length > 0 && <Button label="Show on the map" onPress={() => openTerritoryOnMap(card.cells)} />}
+          <EarnedBadges badges={card.badges} />
+          {getPersonalBestRows(card.bests).length > 0 && <PersonalBestsList bests={card.bests} />}
         </View>
       </ScrollView>
+      {isBannerGone && (
+        <Animated.View entering={FadeIn.duration(BAR_FADE_MS)} exiting={FadeOut.duration(BAR_FADE_MS)} style={styles.compactBar}>
+          <ThemedView style={[styles.compactRow, { height: insets.top + COMPACT_BAR_HEIGHT, paddingTop: insets.top }]}>
+            <HeaderIconButton icon="chevron.left" onPress={() => router.back()} accessibilityLabel="Go back" />
+            <ThemedText type="bodyBold" numberOfLines={1} style={styles.compactName}>
+              {name}
+            </ThemedText>
+            {isMe ? (
+              <View style={styles.noButton} />
+            ) : (
+              <HeaderIconButton icon="ellipsis" onPress={() => openMenu(name)} accessibilityLabel="Report or block" />
+            )}
+          </ThemedView>
+        </Animated.View>
+      )}
     </ThemedView>
   );
 }
@@ -311,131 +277,57 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  loadingContainer: {
+  message: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    gap: Spacing.md,
+    padding: Spacing.lg,
   },
-  errorContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.xl,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: Spacing.md,
-    paddingHorizontal: Spacing.md,
-  },
-  backButtonIcon: {
-    padding: Spacing.xs,
-  },
-  backButton: {
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.xl,
-    borderRadius: BorderRadius.card,
-    marginTop: Spacing.md,
-  },
-  content: {
-    flex: 1,
-    padding: Spacing.md,
-  },
-  profileSection: {
-    alignItems: 'center',
-    marginBottom: Spacing.lg,
-  },
-  imageContainer: {
-    marginBottom: Spacing.md,
-    width: 120,
-    height: 120,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  profileImage: {
-    width: 110,
-    height: 110,
-    borderRadius: 55,
-    borderWidth: 3,
-    borderColor: AuroraColors.text,
-  },
-  profileImagePlaceholder: {
-    width: 110,
-    height: 110,
-    borderRadius: 55,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 3,
-    borderColor: AuroraColors.text,
-  },
-  displayName: {
-    marginBottom: Spacing.xs,
-  },
-  username: {
-    marginBottom: Spacing.sm,
-  },
-  locationContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    marginBottom: Spacing.sm,
-  },
-  locationText: {
-    fontSize: 14,
-  },
-  bio: {
+  messageText: {
     textAlign: 'center',
-    marginBottom: Spacing.md,
-    paddingHorizontal: Spacing.md,
   },
-  followStats: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.lg,
-    marginBottom: Spacing.md,
+  compactBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
   },
-  followStatItem: {
-    alignItems: 'center',
-  },
-  statDivider: {
-    width: 1,
-    height: 30,
-  },
-  actionRow: {
+  compactRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: AuroraColors.border,
   },
-  followButton: {
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.xl,
-    borderRadius: BorderRadius.card,
-    minWidth: 150,
-    alignItems: 'center',
-  },
-  messageButton: {
-    width: 48,
-    height: 48,
-    borderRadius: BorderRadius.card,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  statsSection: {
-    marginTop: Spacing.md,
-  },
-  sectionTitle: {
-    marginBottom: Spacing.md,
-  },
-  statsGrid: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    marginBottom: Spacing.md,
-  },
-  statCard: {
+  compactName: {
     flex: 1,
-    padding: Spacing.md,
-    borderRadius: BorderRadius.card,
+    textAlign: 'center',
+  },
+  // As wide as the button on the other side, so the name stays in the middle.
+  noButton: {
+    width: 38,
+  },
+  topBar: {
+    position: 'absolute',
+    left: Spacing.md,
+    right: Spacing.md,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  hero: {
+    position: 'absolute',
+    bottom: HERO_BOTTOM,
+  },
+  content: {
+    gap: Spacing.sm,
+    paddingTop: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+  },
+  actions: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: Spacing.sm,
   },
 });

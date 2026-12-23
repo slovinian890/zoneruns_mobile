@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'r
 import {
   FlatList,
   StyleSheet,
+  useWindowDimensions,
   View,
   type FlatListProps,
   type LayoutChangeEvent,
@@ -30,7 +31,8 @@ const MeltContext = createContext<MeltContextValue | null>(null);
 /** A section's own offset, so an item nested inside it still knows where it is in the scroll content. */
 const SectionOffsetContext = createContext<SharedValue<number> | null>(null);
 
-const SCROLL_VIEW_RANGE = 320;
+/** Share of the screen's height. A card this tall can be read whole before it melts, so only a taller one goes under the clock first. */
+const SCROLL_VIEW_RANGE = 0.65;
 // Lists are scrolled all day, so only the last sliver of a card melts and it stays readable until then.
 const LIST_RANGE = 130;
 
@@ -78,7 +80,8 @@ export function MeltScrollView({ scrollY, edge = 0, children, ...rest }: MeltScr
   const onScroll = useAnimatedScrollHandler((event) => {
     scrollY.set(event.contentOffset.y);
   });
-  const melt = useMemo(() => ({ scrollY, edge, maxRange: SCROLL_VIEW_RANGE }), [scrollY, edge]);
+  const { height } = useWindowDimensions();
+  const melt = useMemo(() => ({ scrollY, edge, maxRange: height * SCROLL_VIEW_RANGE }), [scrollY, edge, height]);
 
   // The caller's value outlives this view (e.g. behind a loading state), but a new one always starts at the top.
   useEffect(() => {

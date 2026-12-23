@@ -19,6 +19,8 @@ const PAUSE_DELAY_MS = 700;
 
 interface HeroMotionOptions {
   height: number;
+  /** How far above the stage it's still drawn. */
+  headroom: number;
   /** False while the stage is off screen, so it costs nothing there. */
   active: boolean;
   /** How squashy this hero is, 1 = normal. */
@@ -47,7 +49,7 @@ const powerThump = () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
  * moment, in any order, because every frame simply continues from wherever
  * the last one left it.
  */
-export function useHeroMotion({ height, active, bounce, idleHops }: HeroMotionOptions) {
+export function useHeroMotion({ height, headroom, active, bounce, idleHops }: HeroMotionOptions) {
   const reducedMotion = useReducedMotion();
   const unit = Math.max(height, 1) / REFERENCE_HEIGHT;
 
@@ -259,7 +261,7 @@ export function useHeroMotion({ height, active, bounce, idleHops }: HeroMotionOp
       speedX.set(0);
       squash.set(-0.1);
       if (reducedMotion) return;
-      y.set(-height);
+      y.set(-height - headroom);
       speedY.set(200 * unit);
       nextIdleHop.set(time.get() + 4);
     };
@@ -304,7 +306,7 @@ export function useHeroMotion({ height, active, bounce, idleHops }: HeroMotionOp
       transform: () => scheduleOnUI(transform),
     };
   }, [
-    away, burstPower, burstStart, charge, charging, fingerX, fingerY, flash, height, held, nextIdleHop, pokes, pressed,
+    away, burstPower, burstStart, charge, charging, fingerX, fingerY, flash, headroom, height, held, nextIdleHop, pokes, pressed,
     reducedMotion, ringPower, ringStart, speedX, speedY, spinStart, squash, thudOnLanding, time, unit, x, y,
   ]);
 

@@ -35,7 +35,8 @@ const TITLE_MELT_DISTANCE = 100;
 /** Far enough to carry the action buttons past the top of the screen. */
 const ACTIONS_EXIT_DISTANCE = 160;
 
-function HeaderIconButton({ icon, onPress, badge, accessibilityLabel }: ScreenHeaderAction) {
+/** The round glass button used in screen headers. */
+export function HeaderIconButton({ icon, onPress, badge, accessibilityLabel }: ScreenHeaderAction) {
   const [pressed, setPressed] = useState(false);
   return (
     <Pressable

@@ -38,12 +38,17 @@ const ICON_MAPPING: Record<string, IconConfig> = {
   'link': { library: 'fa', name: 'link' },
   'paperplane': { library: 'fa', name: 'paper-plane-o' },
   'music.note': { library: 'fa', name: 'music' },
+  'minus': { library: 'fa', name: 'minus' },
+  'pencil': { library: 'fa', name: 'pencil' },
+  'paintbrush.fill': { library: 'fa', name: 'paint-brush' },
+  'calendar': { library: 'fa', name: 'calendar' },
   
   // Running & Fitness
   'figure.run': { library: 'fa5', name: 'running' },
   'flame.fill': { library: 'fa5', name: 'fire' },
   'arrow.up.right': { library: 'fa', name: 'arrow-up' },
   'stopwatch': { library: 'fa5', name: 'stopwatch' },
+  'applewatch': { library: 'ion', name: 'watch' },
   'chart.line.uptrend.xyaxis': { library: 'fa', name: 'line-chart' },
   
   // Social & Feed

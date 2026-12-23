@@ -52,10 +52,14 @@ interface HeroStageProps {
   interactive?: boolean;
   /** Draws a floor of hexes around the podium. */
   showFloor?: boolean;
+  /** Room around the stage that's drawn on too, for a jump that goes higher and a landing ring that's wider. */
+  bleed?: { top: number; sides: number };
   /** Pass false while the screen is hidden. */
   active?: boolean;
   ref?: Ref<HeroStageHandle>;
 }
+
+const NO_BLEED = { top: 0, sides: 0 };
 
 /** How flat the ground looks: a circle on it is this much shorter than it is wide. */
 const PERSPECTIVE = 0.34;
@@ -372,10 +376,10 @@ function useParticleLayer(front: boolean, { layout, motion, traits }: LayerProps
  * squashed and launched (drag down) and powered up (hold).
  */
 export function HeroStage({
-  slug, tier, width, height, rarityColor, locked = false, interactive = false, showFloor = false, active = true, ref,
+  slug, tier, width, height, rarityColor, locked = false, interactive = false, showFloor = false, bleed = NO_BLEED, active = true, ref,
 }: HeroStageProps) {
   const traits = getHeroTraits(slug);
-  const motion = useHeroMotion({ height, active, bounce: traits.motion.bounce, idleHops: !locked });
+  const motion = useHeroMotion({ height, headroom: bleed.top, active, bounce: traits.motion.bounce, idleHops: !locked });
   const { commands } = motion;
   const hero = useHeroSprite(slug, tier, (isSameHero) => (isSameHero ? commands.transform() : commands.enter()));
 
@@ -417,12 +421,14 @@ export function HeroStage({
   }, [commands, width]);
 
   const canvas = (
-    <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Backlight {...layer} tier={tier} height={height} dimmed={locked} />
-      <Podium {...layer} rarityColor={rarityColor} showFloor={showFloor} />
-      <Path path={particlesBehind} color={traits.accent} />
-      {hero && <HeroBody {...layer} hero={hero} scale={scale} locked={locked} />}
-      <Path path={particlesInFront} color={traits.spark} />
+    <Canvas style={[styles.canvas, { top: -bleed.top, left: -bleed.sides, right: -bleed.sides }]} pointerEvents="none">
+      <Group transform={[{ translateX: bleed.sides }, { translateY: bleed.top }]}>
+        <Backlight {...layer} tier={tier} height={height} dimmed={locked} />
+        <Podium {...layer} rarityColor={rarityColor} showFloor={showFloor} />
+        <Path path={particlesBehind} color={traits.accent} />
+        {hero && <HeroBody {...layer} hero={hero} scale={scale} locked={locked} />}
+        <Path path={particlesInFront} color={traits.spark} />
+      </Group>
     </Canvas>
   );
 
@@ -433,3 +439,10 @@ export function HeroStage({
     </GestureDetector>
   );
 }
+
+const styles = StyleSheet.create({
+  canvas: {
+    position: 'absolute',
+    bottom: 0,
+  },
+});

@@ -10,6 +10,8 @@ interface GlassCardProps extends PropsWithChildren {
   padding?: number;
   /** Makes the whole card a press target with the house press-scale feedback. */
   onPress?: () => void;
+  /** What a press does, for screen readers, when the text on the card doesn't say it. */
+  accessibilityHint?: string;
   disabled?: boolean;
 }
 
@@ -23,7 +25,7 @@ interface GlassCardProps extends PropsWithChildren {
  * background is already soft, so there's nothing sharp to blur. A card that
  * floats over other content needs a solid backgroundColor in `style` instead.
  */
-export function GlassCard({ children, style, padding = Spacing.md, onPress, disabled }: GlassCardProps) {
+export function GlassCard({ children, style, padding = Spacing.md, onPress, accessibilityHint, disabled }: GlassCardProps) {
   const [pressed, setPressed] = useState(false);
 
   const panel = (
@@ -40,6 +42,9 @@ export function GlassCard({ children, style, padding = Spacing.md, onPress, disa
       disabled={disabled}
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
+      accessibilityRole="button"
+      accessibilityHint={accessibilityHint}
+      accessibilityState={{ disabled: !!disabled }}
       style={style}>
       <Animated.View
         style={{

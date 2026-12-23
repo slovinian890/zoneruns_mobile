@@ -1,0 +1,277 @@
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { useAmbientVariant } from '@/components/ambient-background';
+import { bannerToBuy, changesIn, lookOf, premiumFeatureIn, withLook } from '@/components/profile/customize-look';
+import { BannerOptions, HeroOptions, SkinOptions, TrailOptions } from '@/components/profile/customize-options';
+import { CustomizePreview } from '@/components/profile/customize-preview';
+import { PillButton } from '@/components/profile/pill-button';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { SegmentedControl } from '@/components/ui/segmented-control';
+import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
+import * as Haptics from '@/services/haptics';
+import { getMyHeroes } from '@/services/heroesService';
+import { cacheMyCard, getCachedMyCard, getMyProfileCard, type ProfileCard } from '@/services/profileCardService';
+import { buyBanner, getBannerThemes, saveProfileLook, type BannerTheme, type LookChanges } from '@/services/profileLookService';
+import { localDateYmd } from '@/services/runsService';
+import { getCurrentUserStats } from '@/services/statsService';
+import type { MyHero } from '@/services/supabase';
+import { setTrailColor } from '@/services/trailColorService';
+
+const TABS = [
+  { key: 'trail', label: 'Trail' },
+  { key: 'tiles', label: 'Tiles' },
+  { key: 'banner', label: 'Banner' },
+  { key: 'hero', label: 'Hero' },
+];
+
+interface Loaded {
+  card: ProfileCard | null;
+  themes: BannerTheme[] | null;
+  heroes: MyHero[];
+}
+
+async function loadEverything(): Promise<Loaded> {
+  const [card, themes, heroes] = await Promise.all([
+    getMyProfileCard(localDateYmd(new Date())).catch(() => null),
+    getBannerThemes(),
+    getMyHeroes(),
+  ]);
+  return { card, themes, heroes };
+}
+
+function LoadFailed({ onRetry }: { onRetry: () => void }) {
+  return (
+    <View style={styles.message}>
+      <ThemedText variant="secondary" style={styles.centered}>This couldn’t be loaded. Check your connection.</ThemedText>
+      <PillButton label="Try again" onPress={onRetry} />
+    </View>
+  );
+}
+
+function UseLookButton({ disabled, busy, onPress }: { disabled: boolean; busy: boolean; onPress: () => void }) {
+  const [pressed, setPressed] = useState(false);
+  return (
+    <Pressable
+      onPress={onPress}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      disabled={disabled || busy}
+      accessibilityRole="button"
+      accessibilityLabel="Use this look"
+      accessibilityState={{ disabled: disabled || busy, busy }}>
+      <Animated.View
+        style={[
+          styles.useButton,
+          disabled && styles.useButtonDisabled,
+          {
+            transform: [{ scale: pressed ? 0.96 : 1 }],
+            transitionProperty: 'transform',
+            transitionDuration: '120ms',
+            transitionTimingFunction: 'ease-out',
+          },
+        ]}>
+        {busy ? (
+          <ActivityIndicator color={AuroraColors.onPrimary} />
+        ) : (
+          <ThemedText type="bodyBold" style={styles.useButtonText}>Use this look</ThemedText>
+        )}
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+export default function CustomizeScreen() {
+  useAmbientVariant('default');
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+
+  const [card, setCard] = useState<ProfileCard | null>(null);
+  const [themes, setThemes] = useState<BannerTheme[] | null>(null);
+  const [heroes, setHeroes] = useState<MyHero[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [tab, setTab] = useState('trail');
+  // Kept apart from the card, so a reload never undoes them.
+  const [picks, setPicks] = useState<LookChanges>({});
+  const [isSaving, setIsSaving] = useState(false);
+  const loading = useRef<Promise<Loaded> | null>(null);
+
+  const load = useCallback(async () => {
+    setIsLoading(true);
+    const request = loadEverything();
+    loading.current = request;
+    const cached = await getCachedMyCard();
+    if (cached) setCard((current) => current ?? cached);
+    const loaded = await request;
+    if (loading.current !== request) return;
+    // Whatever failed to load keeps what was there before.
+    if (loaded.card) setCard(loaded.card);
+    if (loaded.themes) setThemes(loaded.themes);
+    if (loaded.heroes.length > 0) setHeroes(loaded.heroes);
+    setIsLoading(false);
+  }, []);
+
+  // On every focus: they may come back from the paywall with Premium, or from Heroes with a new one.
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
+
+  const pick = (choice: LookChanges) => setPicks((current) => ({ ...current, ...choice }));
+
+  const openPaywall = (feature: string) => router.push({ pathname: '/premium-paywall', params: { feature } });
+
+  const saveLook = async (changes: LookChanges, current: ProfileCard, currentThemes: BannerTheme[], ownedHeroes: MyHero[]) => {
+    const result = await saveProfileLook(changes);
+    if (!result.success) {
+      const feature = result.reason === 'premium_only' && premiumFeatureIn(changes, currentThemes);
+      if (feature) openPaywall(feature);
+      else Alert.alert('Your look wasn’t saved', 'Check your connection and try again.');
+      return;
+    }
+    if (changes.trailColor) await setTrailColor(changes.trailColor);
+    cacheMyCard(withLook(current, changes, ownedHeroes));
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    router.back();
+  };
+
+  const tellMissingCoins = ({ name, coinCost }: BannerTheme, coins: number) =>
+    Alert.alert(`${name} costs ${coinCost} coins`, `You have ${coins}, so you need ${coinCost - coins} more.`, [
+      { text: 'Not now', style: 'cancel' },
+      { text: 'Get coins', onPress: () => router.push('/store') },
+    ]);
+
+  const buyThenSave = async (banner: BannerTheme, save: () => Promise<void>) => {
+    setIsSaving(true);
+    try {
+      const result = await buyBanner(banner.slug);
+      if (result.reason === 'not_enough_coins' && result.coins !== undefined) {
+        tellMissingCoins(banner, result.coins);
+        return;
+      }
+      if (!result.success && result.reason !== 'already_owned') {
+        Alert.alert(`${banner.name} wasn’t bought`, 'Check your connection and try again.');
+        return;
+      }
+      // Bought even if saving fails next, so trying again must not ask for coins twice.
+      setThemes((all) => all && all.map((theme) => (theme.slug === banner.slug ? { ...theme, owned: true } : theme)));
+      await save();
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const applyLook = async () => {
+    if (!card) return;
+    setIsSaving(true);
+    try {
+      // A reload that's still running may be bringing the Premium they just bought.
+      const latest = isLoading ? await loading.current : null;
+      const current = latest?.card ?? card;
+      const currentThemes = latest?.themes ?? themes ?? [];
+      const ownedHeroes = latest?.heroes.length ? latest.heroes : heroes;
+
+      const changes = changesIn(picks, current);
+      if (Object.keys(changes).length === 0) return;
+      const feature = premiumFeatureIn(changes, currentThemes);
+      if (feature && !current.is_premium) {
+        openPaywall(feature);
+        return;
+      }
+
+      const save = () => saveLook(changes, current, currentThemes, ownedHeroes);
+      const banner = bannerToBuy(changes, currentThemes);
+      if (!banner) {
+        await save();
+        return;
+      }
+
+      const coins = (await getCurrentUserStats()).stats?.coins;
+      if (coins === undefined) {
+        Alert.alert('Your coins couldn’t be loaded', 'Check your connection and try again.');
+      } else if (coins < banner.coinCost) {
+        tellMissingCoins(banner, coins);
+      } else {
+        Alert.alert(`Buy ${banner.name} for ${banner.coinCost} coins?`, `You have ${coins} coins.`, [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Buy', onPress: () => buyThenSave(banner, save) },
+        ]);
+      }
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const renderOptions = (shown: ProfileCard) => {
+    const options = { look: lookOf(shown), onPick: pick };
+    if (tab === 'trail') return <TrailOptions {...options} />;
+    if (tab === 'tiles') return <SkinOptions {...options} isPremium={shown.is_premium} />;
+    if (tab === 'banner' && themes) return <BannerOptions {...options} themes={themes} isPremium={shown.is_premium} />;
+    // Everyone owns at least one hero, so an empty list means it wasn't loaded.
+    if (tab === 'hero' && heroes.length > 0) {
+      return <HeroOptions {...options} heroes={heroes} onMore={() => router.push('/heroes')} />;
+    }
+    return isLoading ? <ActivityIndicator color={AuroraColors.text} /> : <LoadFailed onRetry={load} />;
+  };
+
+  const shown = card && withLook(card, picks, heroes);
+  const hasChanges = card !== null && Object.keys(changesIn(picks, card)).length > 0;
+
+  return (
+    <ThemedView style={styles.screen}>
+      <ScreenHeader title="Customize" onBack={() => router.back()} />
+      {shown ? (
+        <>
+          <View style={styles.top}>
+            <CustomizePreview card={shown} width={windowWidth - Spacing.md * 2} />
+            <SegmentedControl segments={TABS} value={tab} onChange={setTab} />
+          </View>
+          <ScrollView
+            // A new tab starts at its top.
+            key={tab}
+            style={styles.options}
+            contentContainerStyle={styles.optionsContent}
+            showsVerticalScrollIndicator={false}
+            pointerEvents={isSaving ? 'none' : 'auto'}>
+            {renderOptions(shown)}
+          </ScrollView>
+          <View style={[styles.bottom, { paddingBottom: insets.bottom + Spacing.sm }]}>
+            <UseLookButton disabled={!hasChanges} busy={isSaving} onPress={applyLook} />
+          </View>
+        </>
+      ) : (
+        <View style={styles.middle}>
+          {isLoading ? <ActivityIndicator color={AuroraColors.text} accessibilityLabel="Loading" /> : <LoadFailed onRetry={load} />}
+        </View>
+      )}
+    </ThemedView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: 'transparent' },
+  top: { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm, gap: Spacing.md },
+  options: { flex: 1 },
+  optionsContent: { padding: Spacing.md },
+  bottom: { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm },
+  middle: { flex: 1, justifyContent: 'center', padding: Spacing.md },
+  message: { alignItems: 'center', gap: Spacing.md },
+  centered: { textAlign: 'center' },
+  useButton: {
+    minHeight: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.full,
+    backgroundColor: AuroraColors.primary,
+  },
+  useButtonDisabled: { opacity: 0.4 },
+  useButtonText: { color: AuroraColors.onPrimary },
+});

@@ -28,6 +28,7 @@ import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import RunningMap from '@/components/running-map';
 import RunCountdown from '@/components/run-countdown';
 import HexBattleMap from '@/components/hex-battle-map';
+import { MapSpot, parseMapSpot, type MapJumpParams } from '@/components/profile/map-spot';
 import HexActionModal from '@/components/hex-action-modal';
 import BountyAmountModal from '@/components/bounty-amount-modal';
 import BountySelectionBar from '@/components/bounty-selection-bar';
@@ -79,7 +80,7 @@ import {
   addResumeRunActionListener,
   setLiveRunPlaybackState,
 } from '@/services/liveRunNotificationService';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 
 // Ignore position changes smaller than this (meters) on the map, so a phone
 // lying still doesn't re-render the whole screen every second.
@@ -236,6 +237,9 @@ export default function HomeScreen() {
   // The clan (if any) your runs currently claim/heal hexes for — see
   // set_active_group / migrations/017_clan_hex_warfare.sql. Null = solo.
   const [mojKlan, setMojKlan] = useState<MyActiveGroup | null>(null);
+  // Someone's territory to open the map on ("Show on the map" on a profile).
+  // Null = the map opens around the runner, as usual.
+  const [zarisceKarte, setZarisceKarte] = useState<MapSpot | null>(null);
   const zadnjiOkvirRef = useRef<{ minLat: number; maxLat: number; minLng: number; maxLng: number } | null>(null);
   // ── Premium ──
   // Gates: unlimited Ghost Run, the hot-zones heat overlay below, and (server-side
@@ -835,8 +839,9 @@ export default function HomeScreen() {
   }, []);
 
   // ── Enter competition mode ──
-  const obdelajTekmovanje = useCallback(async () => {
+  const odpriTekmovanje = useCallback(async (zarisce: MapSpot | null) => {
     setNacin('compete');
+    setZarisceKarte(zarisce);
     setPogledOzemlja('posamezniki');
     setNacinIzbire(false);
     setIzbranaPoljaNagrade([]);
@@ -854,6 +859,28 @@ export default function HomeScreen() {
     setMojihPolj(hexCount);
     void osveziMojeKovance();
   }, [osveziMojeKovance]);
+
+  const obdelajTekmovanje = useCallback(() => odpriTekmovanje(null), [odpriTekmovanje]);
+
+  // ── "Show on the map" from a profile ──
+  // The params stay on this tab after they're used, so each jump has its own
+  // id and only a new one moves the map.
+  const { mapLat, mapLng, mapJump } = useLocalSearchParams<MapJumpParams>();
+  const zadnjiSkokRef = useRef<string | undefined>(undefined);
+  // Also while a run is being saved: its popup lives in the run view, and Compete would close it.
+  const tekPoteka = nacin === 'running' || odstevanje > 0 || shranjevanje || prikaziModalObjave;
+
+  useEffect(() => {
+    if (!mapJump || mapJump === zadnjiSkokRef.current) return;
+    zadnjiSkokRef.current = mapJump;
+    const zarisce = parseMapSpot(mapLat, mapLng);
+    if (!zarisce) return;
+    if (tekPoteka) {
+      Alert.alert('Finish your run first.');
+      return;
+    }
+    void odpriTekmovanje(zarisce);
+  }, [mapLat, mapLng, mapJump, tekPoteka, odpriTekmovanje]);
 
   // ── Hex tap on the battle map ──
   // While picking hexes for a bounty, a tap only ever picks (or says why it
@@ -992,8 +1019,11 @@ export default function HomeScreen() {
   const tempo = oblikujTempo(razdalja, trajanje);
   const zankaPripravljena = nacin === 'running' && isLoopReady(pot);
 
+  // Someone's territory can be shown before (or without) a location of our own.
+  const kartaNaZariscu = nacin === 'compete' && !!zarisceKarte;
+
   // ── Loading / error states ──
-  if (nalaganje) {
+  if (nalaganje && !kartaNaZariscu) {
     return (
       <ThemedView style={styles.container}>
         <View style={styles.centeredContainer}>
@@ -1006,7 +1036,7 @@ export default function HomeScreen() {
     );
   }
 
-  if (sporocilNapake) {
+  if (sporocilNapake && !kartaNaZariscu) {
     return (
       <ThemedView style={styles.container}>
         <View style={styles.centeredContainer}>
@@ -1028,8 +1058,7 @@ export default function HomeScreen() {
     );
   }
 
-  if (!lokacija) return null;
-  const { latitude, longitude } = lokacija.coords;
+  if (!lokacija && !kartaNaZariscu) return null;
 
   // ══════════════════════════════════════════════════════════
   // ── COMPETITION VIEW ──
@@ -1124,8 +1153,8 @@ export default function HomeScreen() {
         </View>
 
         <HexBattleMap
-          latitude={latitude}
-          longitude={longitude}
+          location={lokacija?.coords ?? null}
+          focus={zarisceKarte}
           colors={Colors.dark}
           myUserId={uporabnikId}
           myGroupId={mojKlan?.group_id ?? null}
@@ -1176,6 +1205,9 @@ export default function HomeScreen() {
   // ══════════════════════════════════════════════════════════
   // ── IDLE + RUN VIEW ──
   // ══════════════════════════════════════════════════════════
+  if (!lokacija) return null;
+  const { latitude, longitude } = lokacija.coords;
+
   return (
     <ThemedView style={styles.container}>
       <View style={[styles.header, Shadows.card, { paddingTop: headerTopPadding }]}>

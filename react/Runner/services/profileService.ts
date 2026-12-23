@@ -287,10 +287,12 @@ export const uploadAvatar = async (
       return { success: false, error: uploadError.message };
     }
 
-    // Get public URL
-    const { data: { publicUrl } } = supabase.storage
+    // The file always has the same name, so without a new address every phone
+    // that has already shown the old photo would keep showing it.
+    const { data } = supabase.storage
       .from('avatars')
       .getPublicUrl(fileName);
+    const publicUrl = `${data.publicUrl}?v=${Date.now()}`;
 
     // Update profile with new avatar URL
     const { error: updateError } = await supabase

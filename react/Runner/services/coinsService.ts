@@ -30,6 +30,8 @@ export function labelForCoinTransaction(tx: CoinTransaction): string {
       return 'bought in store';
     case 'purchase_refund':
       return 'store refund';
+    case 'banner':
+      return 'profile banner';
     default:
       return `${tx.distance_km.toFixed(1)} km run`;
   }

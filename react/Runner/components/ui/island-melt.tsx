@@ -30,12 +30,13 @@ export interface MeltDrop {
   content: ReactNode | ((visible: boolean) => ReactNode);
   /** Sits on top of the drop and disappears as soon as it starts to melt (e.g. an edit badge). */
   badge?: ReactNode;
-  /** 0–1, how pressed the touch target underneath is. */
-  pressed: SharedValue<number>;
+  /** 0–1, how pressed the touch target underneath is. Leave it out for content that answers a press itself. */
+  pressed?: SharedValue<number>;
 }
 
 interface IslandMeltProps {
   scrollY: SharedValue<number>;
+  /** The one nearer the top of the page, so it goes in first. */
   first: MeltDrop;
   second?: MeltDrop | null;
 }
@@ -56,8 +57,13 @@ interface DropState {
 
 /** The island grabs a drop this far before it would have arrived on its own — that's the "magnet". */
 const GRAB_DISTANCE = 46;
-/** How much later the second drop goes in, as a share of the whole melt. */
-const STAGGER = 0.14;
+/**
+ * How much scrolling one melt takes. An element further down rides up with the page until it's this far from the end.
+ * On Profile the photo arrives 138 after the hero, so with less than that they go in one after the other.
+ */
+const MELT_RANGE = 130;
+/** Share of its melt after which a drop leaves its place on the page and heads for the island. */
+const LIFT_OFF = 0.4;
 /** Extra room for content that isn't a circle, so its corners stay inside its drop. */
 const LOOSE_FIT = 1.15;
 /** A drop's size as it goes in; small enough to be fully hidden inside the island. */
@@ -145,25 +151,22 @@ function stickiness(progress: number): number {
 }
 
 /** Follows the finger at first, then gets pulled in faster and faster until it's inside the island. */
-function dropAt(
-  rest: DropShape,
-  island: IslandTarget,
-  scroll: number,
-  startAt: number,
-  endAt: number,
-): DropState {
+function dropAt(rest: DropShape, island: IslandTarget, scroll: number, range: MeltRange): DropState {
   'worklet';
-  const progress = Math.min(1, Math.max(0, (scroll - startAt) / (endAt - startAt)));
-  const pull = smoothstep(0.4, 1, progress);
+  const progress = Math.min(1, Math.max(0, (scroll - range.start) / (range.end - range.start)));
+  const pull = smoothstep(LIFT_OFF, 1, progress);
   const halfSize = Math.max(rest.width, rest.height) / 2;
   const scale = mix(1, SWALLOWED_RADIUS / halfSize, Math.pow(progress, rest.round ? 1.15 : 0.8));
   const reach = halfSize * scale * (rest.round ? 1 : LOOSE_FIT);
+  // No liquid before its own melt starts: it would show through a photo that isn't solid.
+  const formed = rest.round ? smoothstep(0.02, 0.12, progress) : smoothstep(0.3, 0.6, progress);
   return {
-    x: mix(rest.x, island.centerX, smoothstep(0.1, 1, progress)),
+    // Rises first and swings over later, so it never slides across the name next to it.
+    x: mix(rest.x, island.centerX, pull * pull),
     y: mix(rest.y - scroll, island.centerY, pull),
     scale,
     reach,
-    radius: rest.round ? reach - 1 : reach * smoothstep(0.3, 0.6, progress),
+    radius: formed * (rest.round ? reach - 1 : reach),
     progress,
   };
 }
@@ -198,9 +201,19 @@ function gulpHaptic() {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 }
 
-/** How far the page scrolls before everything has gone in. */
-export function meltDistance(restY: number, island: IslandTarget): number {
-  return Math.max(80, restY - Math.max(0, island.centerY) - GRAB_DISTANCE);
+/** Scroll positions between which one element melts. */
+export interface MeltRange {
+  start: number;
+  /** From here the element is off its place on the page, so its touch target has to go too. */
+  liftOff: number;
+  end: number;
+}
+
+/** When an element melts. `restY` is its centre on screen before any scrolling. */
+export function meltRange(restY: number, island: IslandTarget): MeltRange {
+  const end = Math.max(80, restY - Math.max(0, island.centerY) - GRAB_DISTANCE);
+  const start = Math.max(0, end - MELT_RANGE);
+  return { start, liftOff: mix(start, end, LIFT_OFF), end };
 }
 
 /**
@@ -216,14 +229,14 @@ export function IslandMelt({ scrollY, first, second }: IslandMeltProps) {
   const settled = useSettledOnScreen();
   const showLiquid = settled && !reducedMotion;
 
-  const distance = meltDistance(first.y, island);
-  const firstEnd = second ? distance * (1 - STAGGER) : distance;
   const firstRest = shapeOf(first);
+  const firstRange = meltRange(first.y, island);
   const secondRest = second ? shapeOf(second) : null;
+  const secondRange = meltRange(second?.y ?? 0, island);
 
-  const dropA = useDerivedValue(() => dropAt(firstRest, island, scrollY.get(), 0, firstEnd));
+  const dropA = useDerivedValue(() => dropAt(firstRest, island, scrollY.get(), firstRange));
   const dropB = useDerivedValue(() =>
-    secondRest ? dropAt(secondRest, island, scrollY.get(), distance * STAGGER, distance) : NO_DROP,
+    secondRest ? dropAt(secondRest, island, scrollY.get(), secondRange) : NO_DROP,
   );
 
   const swallowed = useDerivedValue(
@@ -252,13 +265,16 @@ export function IslandMelt({ scrollY, first, second }: IslandMeltProps) {
       reach: [a.reach, b.reach],
       ink: [smoothstep(0.5, 0.95, a.progress), smoothstep(0.5, 0.95, b.progress)],
       goo: [stickiness(a.progress), stickiness(b.progress)],
-      visible: smoothstep(0.02, 0.12, a.progress),
+      visible: smoothstep(0.02, 0.12, Math.max(a.progress, b.progress)),
       pixel: PIXEL,
     };
   });
 
-  const canvasHeight = Math.max(first.y + first.height / 2, second ? second.y + second.height / 2 : 0) + 24;
+  // Down to where the lower drop is on screen once it starts to melt; before that there's no liquid around it.
+  const secondBottom = second ? second.y + second.height / 2 - secondRange.start : 0;
+  const canvasHeight = Math.max(first.y + first.height / 2, secondBottom) + 24;
   const canvasStyle = [styles.canvas, { width, height: canvasHeight }];
+  const edge = island.centerY + island.halfHeight;
 
   return (
     <View
@@ -273,8 +289,8 @@ export function IslandMelt({ scrollY, first, second }: IslandMeltProps) {
           </Fill>
         </Canvas>
       )}
-      <DropView drop={first} state={dropA} scrollY={scrollY} reducedMotion={reducedMotion} />
-      {second && <DropView drop={second} state={dropB} scrollY={scrollY} reducedMotion={reducedMotion} />}
+      <DropView drop={first} state={dropA} scrollY={scrollY} edge={edge} reducedMotion={reducedMotion} />
+      {second && <DropView drop={second} state={dropB} scrollY={scrollY} edge={edge} reducedMotion={reducedMotion} />}
       {inkInFront && showLiquid && (
         <Canvas style={canvasStyle}>
           <Fill>
@@ -290,10 +306,12 @@ interface DropViewProps {
   drop: MeltDrop;
   state: SharedValue<DropState>;
   scrollY: SharedValue<number>;
+  /** The underside of the island. */
+  edge: number;
   reducedMotion: boolean;
 }
 
-function DropView({ drop, state, scrollY, reducedMotion }: DropViewProps) {
+function DropView({ drop, state, scrollY, edge, reducedMotion }: DropViewProps) {
   const { x, y, width, height, content, pressed } = drop;
   const [visible, setVisible] = useState(true);
 
@@ -306,10 +324,11 @@ function DropView({ drop, state, scrollY, reducedMotion }: DropViewProps) {
 
   const dropStyle = useAnimatedStyle(() => {
     if (reducedMotion) {
-      // No flight and no liquid: scroll with the page and fade before reaching the header.
+      // No flight and no liquid: scroll with the page and fade out on the way under the island.
       const scroll = scrollY.get();
+      const belowEdge = y - height / 2 - scroll - edge;
       return {
-        opacity: 1 - smoothstep(0, height * 0.6, scroll),
+        opacity: smoothstep(-height * 0.4, height * 0.1, belowEdge),
         transform: [{ translateX: 0 }, { translateY: -scroll }, { scale: 1 }],
       };
     }
@@ -320,13 +339,13 @@ function DropView({ drop, state, scrollY, reducedMotion }: DropViewProps) {
       transform: [
         { translateX: now.x - x },
         { translateY: now.y - y },
-        { scale: now.scale * (1 - 0.04 * pressed.get()) },
+        { scale: now.scale * (1 - 0.04 * (pressed?.get() ?? 0)) },
       ],
     };
   });
 
   const badgeStyle = useAnimatedStyle(() => {
-    const shown = 1 - smoothstep(0, 0.25, state.get().progress);
+    const shown = reducedMotion ? 1 : 1 - smoothstep(0, 0.25, state.get().progress);
     return { opacity: shown, transform: [{ scale: mix(0.4, 1, shown) }] };
   });
 

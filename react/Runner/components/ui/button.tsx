@@ -40,6 +40,10 @@ export function Button({ label, onPress, variant = 'primary', icon, disabled, lo
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       }}
       onPressOut={() => setPressed(false)}
+      accessibilityRole="button"
+      // The text is gone while it's loading.
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }}
       style={style}>
       <Animated.View
         style={{
