@@ -3,6 +3,7 @@ import Svg, { Defs, Ellipse, RadialGradient, Rect, Stop } from 'react-native-svg
 
 import { TileBanner } from '@/components/profile/tile-banner';
 import { ThemedText } from '@/components/themed-text';
+import { CertifiedBadge } from '@/components/ui/certified-badge';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { getHeroFrame, getHeroSprite } from '@/constants/hero-sprites';
 import { AuroraColors } from '@/constants/theme';
@@ -94,13 +95,16 @@ export function ShareProfileCard({ card, width }: { card: ProfileCard; width: nu
               {formatTiles(card.tiles)}
             </ThemedText>
           )}
-          <ThemedText
-            type="bodyBold"
-            allowFontScaling={false}
-            numberOfLines={1}
-            style={{ fontSize: width * 0.05, lineHeight: width * 0.068 }}>
-            {name}
-          </ThemedText>
+          <View style={[styles.nameRow, { gap: width * 0.014 }]}>
+            <ThemedText
+              type="bodyBold"
+              allowFontScaling={false}
+              numberOfLines={1}
+              style={[styles.name, { fontSize: width * 0.05, lineHeight: width * 0.068 }]}>
+              {name}
+            </ThemedText>
+            {card.is_premium && <CertifiedBadge size={width * 0.045} />}
+          </View>
         </View>
         <View style={styles.branding}>
           <IconSymbol name="hexagon.fill" size={width * 0.036} color={AuroraColors.primary} />
@@ -118,6 +122,8 @@ export function ShareProfileCard({ card, width }: { card: ProfileCard; width: nu
 
 const styles = StyleSheet.create({
   card: { backgroundColor: AuroraColors.mapBase, overflow: 'hidden' },
+  nameRow: { flexDirection: 'row', alignItems: 'center' },
+  name: { flexShrink: 1 },
   hero: { position: 'absolute' },
   bottom: { position: 'absolute', flexDirection: 'row', alignItems: 'flex-end' },
   texts: { flex: 1 },

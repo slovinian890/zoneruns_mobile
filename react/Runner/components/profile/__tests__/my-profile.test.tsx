@@ -1,5 +1,3 @@
-import { Alert } from 'react-native';
-
 import ProfileScreen from '@/app/(tabs)/profile';
 import { useMyProfile } from '@/hooks/use-my-profile';
 import type { ProfileCard } from '@/services/profileCardService';
@@ -7,6 +5,7 @@ import { setMyShowcase, type RunnerTitle } from '@/services/profileLookService';
 import { updateProfile } from '@/services/profileService';
 import type { RunSummary } from '@/services/runProgress';
 import { updateWeeklyGoal } from '@/services/statsService';
+import { showError } from '@/services/toast';
 import type { UserStats } from '@/services/supabase';
 
 import { MyProfile } from '../my-profile';
@@ -45,6 +44,12 @@ jest.mock('@/components/ui/drag-dismiss-sheet', () => ({
     visible ? jest.requireActual('react').createElement('Sheet', null, header, children) : null,
 }));
 
+jest.mock('@/hooks/use-my-group', () => ({
+  useMyGroup: () => ({ groups: { group: { id: 'g1', name: 'Owls', color: '#fff', tiles: 813, weekPlace: 2, newMessages: 0 }, count: 1 } }),
+}));
+jest.mock('@/hooks/use-my-rank', () => ({ useMyRank: () => 4 }));
+jest.mock('@/hooks/use-run-cards', () => ({ useRunCards: () => ({ cards: {}, forget: jest.fn() }) }));
+jest.mock('@/services/toast', () => ({ showError: jest.fn(), getToast: () => null, subscribeToToasts: () => () => {} }));
 jest.mock('@/hooks/use-my-profile', () => ({ useMyProfile: jest.fn() }));
 jest.mock('@/hooks/use-avatar-picker', () => ({ useAvatarPicker: () => ({ uploading: false, choose: jest.fn() }) }));
 jest.mock('@/hooks/use-watch-runs', () => ({
@@ -125,25 +130,21 @@ const sheet = () => page.root.findByType('Sheet');
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 
 describe('who it is', () => {
   it('shows the name, bio, title and numbers', async () => {
     await show();
-    for (const text of ['Ana K', '@ana · Kranj', 'Early runs', 'Explorer']) expect(says(text)).toBe(true);
+    for (const text of ['Ana K', 'Explorer · Kranj', 'Early runs']) expect(says(text)).toBe(true);
     for (const label of ['12 followers', '1 following', '340 tiles']) {
       expect(page.root.findAllByProps({ accessibilityLabel: label }).length).toBeGreaterThan(0);
     }
   });
 
-  it('asks for a bio and a title while there are none', async () => {
+  it('leaves out what is not there, and says the @name instead of a title', async () => {
     await show({ card: { ...card, bio: null, title: null } });
-    await tap('Add a bio');
-    expect(openSheet()).toContain('Edit profile');
-    await show({ card: { ...card, bio: null, title: null } });
-    await tap('Choose a title');
-    expect(openSheet()).toContain('Titles');
+    expect(says('@ana · Kranj')).toBe(true);
+    expect(says('Early runs')).toBe(false);
   });
 
   it('opens the lists of people on the Social tab', async () => {
@@ -176,19 +177,38 @@ describe('who it is', () => {
   });
 });
 
+it('has the four shortcuts, each with its number', async () => {
+  const heroes = [{ owned: true }, { owned: false }] as Props['heroes'];
+  await show({ heroes });
+  await tap('Heroes, 1/2');
+  expect(mockRouter.push).toHaveBeenLastCalledWith('/heroes');
+  await tap('Group, 2nd');
+  expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/group-detail', params: { groupId: 'g1' } });
+  await tap('Ranks, #4');
+  expect(mockRouter.push).toHaveBeenLastCalledWith('/leaderboard');
+  await tap('Store, 7 coins');
+  expect(mockRouter.push).toHaveBeenLastCalledWith('/store');
+});
+
+it('says the goal and the streak once', async () => {
+  await show();
+  expect(textOf(page.root).split('km to your goal')).toHaveLength(2);
+  expect(textOf(page.root).split('in a row')).toHaveLength(2);
+});
+
 describe.each([
   ['runs', { runs: null }],
   ['stats', { stats: null }],
 ])('without %s', (_part, missing) => {
   it('says nothing while loading', async () => {
     await show({ ...missing, isLoading: true });
-    expect(says('to your weekly goal')).toBe(false);
+    expect(says('to your goal')).toBe(false);
     expect(says('couldn’t be loaded')).toBe(false);
   });
 
   it('offers to try again after loading', async () => {
     await show(missing);
-    expect(says('to your weekly goal')).toBe(false);
+    expect(says('to your goal')).toBe(false);
     await tap('runs' in missing ? 'Your runs couldn’t be loaded' : 'Your stats couldn’t be loaded');
     expect(props.reload).toHaveBeenCalledTimes(1);
   });
@@ -234,10 +254,10 @@ describe('tabs', () => {
   it('lead to one run and to all of them', async () => {
     await show();
     await tap('Runs');
-    await tap('Morning loop, Tue, Dec 22 · 07:30, 5 km, 5:00 /km');
+    await tap('Morning loop, Yesterday, 7:30, 5 km, 25:00 · 5:00 /km, Not competitive');
     expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/replay', params: { runId: 'run-1' } });
     await tap('See all runs');
-    expect(mockRouter.navigate).toHaveBeenCalledWith('/(tabs)/runs');
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/runs');
   });
 });
 
@@ -285,7 +305,7 @@ describe('sheets', () => {
   it('passes on a new weekly goal', async () => {
     jest.mocked(updateWeeklyGoal).mockResolvedValue({ success: true });
     await show();
-    await tap('Change goal');
+    await tap('km to your goal');
     await tap('One kilometre more', sheet());
     await tap('Save', sheet());
     expect(props.changeGoal).toHaveBeenCalledWith(21);
@@ -297,11 +317,11 @@ describe('sheets', () => {
     await tap('Title: Explorer');
     await tap('Climber. Finish 10 runs. Earned', sheet());
     expect(props.wearTitle).toHaveBeenCalledWith(props.titles[1]);
-    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(showError).not.toHaveBeenCalled();
 
     jest.mocked(props.wearTitle).mockResolvedValueOnce(false);
     await tap('Climber. Finish 10 runs. Earned', sheet());
-    expect(jest.mocked(Alert.alert).mock.calls[0][0]).toBe('Title not saved');
+    expect(jest.mocked(showError).mock.calls[0][0]).toBe('Title not saved');
   });
 });
 
@@ -313,7 +333,7 @@ it('leaves the next popup open when the one before it finishes saving late', asy
     }),
   );
   await show();
-  await tap('Change goal');
+  await tap('km to your goal');
   await tap('Save', sheet());
   await tap('Edit profile');
   await act(async () => finishSaving({ success: true }));
@@ -333,9 +353,9 @@ describe('the Profile screen', () => {
       page = create(<ProfileScreen />);
     });
 
-  it('shows a spinner while there is nothing to show yet', async () => {
+  it('shows grey shapes while there is nothing to show yet', async () => {
     await open({ card: null, isLoading: true });
-    expect(page.root.findAllByProps({ accessibilityLabel: 'Loading your profile' }).length).toBeGreaterThan(0);
+    expect(page.root.findAllByProps({ accessibilityLabel: 'Loading' }).length).toBeGreaterThan(0);
     expect(says('couldn’t be loaded')).toBe(false);
   });
 

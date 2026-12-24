@@ -17,7 +17,8 @@ import { useExportResolution } from '@/hooks/use-export-resolution';
 import { createPost } from '@/services/socialService';
 import { ClaimTerritoryResult, Run, RouteData } from '@/services/supabase';
 import { intervalToSeconds, calculatePace } from '@/services/runsService';
-import { formatArea, distanceMeters, territoryResultMessage } from '@/services/territoryService';
+import { distanceMeters, territoryResultMessage } from '@/services/territoryService';
+import { tilesFromArea } from '@/services/tiles';
 import { getCompetitiveAllowance, hasCompetitiveRunLeft } from '@/services/competitiveRunService';
 import { besedaZaKovance } from '@/services/coinsService';
 import { getPlaceLabel } from '@/services/notificationsService';
@@ -26,6 +27,7 @@ import type { PendingWatchRun, HealthRunUploadBody } from '@/services/healthImpo
 import { decideDefaultClaimChoice } from '@/services/healthImport/convert';
 import { updateQueuedRun, removeFromQueue, markHandled } from '@/services/healthImport/queue';
 import { uploadHealthRun } from '@/services/healthImport/upload';
+import { showError, showInfo, showSuccess } from '@/services/toast';
 
 // ============================================
 // RunSummary — the shared display shape a just-finished phone run and a
@@ -233,7 +235,7 @@ export default function PostRunModal(props: PostRunModalProps) {
     const run = props.run;
 
     if (!opis.trim()) {
-      Alert.alert('Error', 'Please add a caption');
+      showError('Write a few words first');
       return;
     }
 
@@ -241,7 +243,7 @@ export default function PostRunModal(props: PostRunModalProps) {
 
     const rezultat = await createPost({
       type: 'run',
-      title: run.title || `Run on ${new Date(run.run_date).toLocaleDateString()}`,
+      title: run.title || `Run on ${new Date(run.run_date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`,
       content: opis.trim(),
       run_id: run.id,
     });
@@ -250,9 +252,9 @@ export default function PostRunModal(props: PostRunModalProps) {
       setOpis('');
       props.onPost();
       props.onClose();
-      Alert.alert('Success', 'Run posted to feed!');
+      showSuccess('Posted to Feed');
     } else {
-      Alert.alert('Error', rezultat.error || 'Failed to post run');
+      showError('Your run isn’t up yet', rezultat.error || 'Check your internet and try again.');
     }
     setObjavljanje(false);
   };
@@ -267,7 +269,7 @@ export default function PostRunModal(props: PostRunModalProps) {
 
     const uporabnik = await getCurrentUser();
     if (!uporabnik) {
-      Alert.alert('Error', 'Please sign in to post this run');
+      showError('Sign in to post this run');
       return;
     }
 
@@ -308,7 +310,7 @@ export default function PostRunModal(props: PostRunModalProps) {
           claimTerritory: effectiveClaimChoice,
           lastUploadError: odziv.error,
         });
-        Alert.alert('Could not post', `${odziv.error}\n\nThis run will stay in your queue and retry the next time you open the app.`);
+        showError('Not posted yet', `${odziv.error} The run is kept, and we try again the next time you open the app.`);
         return;
       }
 
@@ -323,46 +325,33 @@ export default function PostRunModal(props: PostRunModalProps) {
       if (opis.trim().length > 0) {
         void createPost({
           type: 'run',
-          title: `Run – ${new Date(pending.startedAtUtc).toLocaleDateString()}`,
+          title: `Run – ${new Date(pending.startedAtUtc).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`,
           content: opis.trim(),
           run_id: rezultat.runId,
         }).catch(() => {});
       }
 
       if (rezultat.status === 'already_imported') {
-        Alert.alert('Already posted', 'This run was already posted earlier.', [{ text: 'OK', onPress: props.onPosted }]);
+        showInfo('Already posted', 'You posted this run earlier.');
       } else if (rezultat.status === 'duplicate') {
-        Alert.alert(
-          'Already recorded',
-          "This looks like the same run as one you already saved (maybe from your phone) — it's in your history, but it didn't claim territory again.",
-          [{ text: 'OK', onPress: props.onPosted }],
-        );
+        showInfo('Already recorded', 'It looks the same as a run you already have, maybe from your phone. It didn’t take tiles again.');
       } else if (rezultat.status === 'declined') {
-        Alert.alert('Posted', "Added to your history. Territory wasn't claimed, as you chose.", [{ text: 'OK', onPress: props.onPosted }]);
+        showSuccess('Posted', 'It didn’t take tiles, as you chose.');
       } else if (rezultat.status === 'not_claimed' && rezultat.reason === 'speed') {
         // importRun.ts's own sanity check (not the server-side claim
         // function, which never even got called) — a segment implied
         // car speed, so this never attempted to claim at all.
-        Alert.alert(
-          'Posted',
-          "Added to your history. Territory wasn't claimed — part of the route looked faster than running speed.",
-          [{ text: 'OK', onPress: props.onPosted }],
-        );
+        showInfo('Posted, but without tiles', 'A part of the route was faster than running.');
       } else if (rezultat.status === 'not_claimed' && rezultat.reason === 'too_old') {
-        Alert.alert('Posted', "Added to your history. Territory wasn't claimed — this run is more than 7 days old.", [
-          { text: 'OK', onPress: props.onPosted },
-        ]);
+        showInfo('Posted, but without tiles', 'The run is more than 7 days old.');
       } else {
         const sporocilo = territoryResultMessage(rezultat as ClaimTerritoryResult, false);
-        if (sporocilo) {
-          Alert.alert(sporocilo.title, sporocilo.message, [{ text: 'OK', onPress: props.onPosted }]);
-        } else {
-          Alert.alert('Posted', 'Added to your history.', [{ text: 'OK', onPress: props.onPosted }]);
-        }
+        showSuccess(sporocilo?.title ?? 'Posted', sporocilo?.message);
       }
+      props.onPosted();
     } catch (napaka) {
       console.error('Error posting watch run:', napaka);
-      Alert.alert('Error', 'Something went wrong while posting this run.');
+      showError('Not posted yet', 'Try again in a moment.');
     } finally {
       setObjavljanje(false);
     }
@@ -401,13 +390,13 @@ export default function PostRunModal(props: PostRunModalProps) {
       const uri = await kartcaRef.current.capture();
       const naVoljo = await Sharing.isAvailableAsync();
       if (!naVoljo) {
-        Alert.alert('Not available', 'Sharing is not supported on this device');
+        showError('This phone can’t share pictures');
         return;
       }
       await Sharing.shareAsync(uri);
     } catch (napaka) {
       console.error('Error sharing card:', napaka);
-      Alert.alert('Error', 'Failed to share image');
+      showError('The picture wasn’t shared', 'Try again in a moment.');
     } finally {
       setDeljenje(false);
     }
@@ -584,10 +573,10 @@ export default function PostRunModal(props: PostRunModalProps) {
                 <StatBlock
                   stats={[
                     {
-                      value: formatArea(territoryResult!.claimed_area_m2 ?? 0),
-                      label: ukradenoSkupaj > 0 ? 'gained' : 'territory gained',
+                      value: String(territoryResult!.claimed_hex_count ?? tilesFromArea(territoryResult!.claimed_area_m2 ?? 0)),
+                      label: 'new tiles',
                     },
-                    ...(ukradenoSkupaj > 0 ? [{ value: formatArea(ukradenoSkupaj), label: 'cleared' }] : []),
+                    ...(ukradenoSkupaj > 0 ? [{ value: String(tilesFromArea(ukradenoSkupaj)), label: 'cleared' }] : []),
                   ]}
                 />
                 <RunTileStats result={territoryResult!} />
@@ -614,8 +603,8 @@ export default function PostRunModal(props: PostRunModalProps) {
                 {gapMeters == null
                   ? 'Not enough GPS points to preview a loop'
                   : gapMeters <= 40
-                    ? `✓ Loop closed (gap ${Math.round(gapMeters)} m) — posting can claim territory`
-                    : `Loop not closed — gap ${Math.round(gapMeters)} m`}
+                    ? '✓ Loop closed. Posting it can take tiles.'
+                    : `The loop is open: ${Math.round(gapMeters)} m between start and finish`}
               </ThemedText>
             </View>
           )}

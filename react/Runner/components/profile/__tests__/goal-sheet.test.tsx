@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
-import { Alert } from 'react-native';
 
 import { updateWeeklyGoal } from '@/services/statsService';
 
 import { GoalSheet } from '../goal-sheet';
+import { showError } from '@/services/toast';
 
+jest.mock('@/services/toast', () => ({ showError: jest.fn(), showInfo: jest.fn(), showSuccess: jest.fn(), getToast: () => null, subscribeToToasts: () => () => {} }));
 // Comes with jest-expo, which doesn't bring its types along.
 const { act, create } = jest.requireActual('react-test-renderer');
 type ReactTestRenderer = ReturnType<typeof create>;
@@ -57,7 +58,6 @@ const turnOffButtons = (renderer: ReactTestRenderer) =>
 beforeEach(() => {
   jest.clearAllMocks();
   saveGoal.mockResolvedValue({ success: true });
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 
 it('starts at 15 without a goal, and offers nothing to turn off', async () => {
@@ -84,7 +84,7 @@ it('stays open and says so when saving fails', async () => {
   saveGoal.mockResolvedValue({ success: false, error: 'offline' });
   const renderer = await open(25);
   await save(renderer);
-  expect(Alert.alert).toHaveBeenCalled();
+  expect(showError).toHaveBeenCalled();
   expect(onSaved).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
 });

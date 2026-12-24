@@ -1,10 +1,11 @@
 import { StyleSheet, View, TouchableOpacity, Alert, ScrollView, Share } from 'react-native';
 import { useState, useCallback } from 'react';
-import { Image } from 'expo-image';
 import { ThemedView } from '@/components/themed-view';
+import { RunnerAvatar, RunnerName } from '@/components/runner-look';
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { SkeletonPage } from '@/components/ui/skeleton';
 import { Colors, Spacing, BorderRadius, AuroraColors } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
@@ -20,11 +21,11 @@ import {
   setActiveGroup,
 } from '@/services/groupsService';
 import { getCurrentUser } from '@/services/authService';
-import { formatArea } from '@/services/territoryService';
+import { formatTiles, tilesFromArea } from '@/services/tiles';
+import { showError, showSuccess } from '@/services/toast';
 import { Group, GroupMemberStat, MyActiveGroup } from '@/services/supabase';
 
 export default function GroupDetailScreen() {
-  const headerTopPadding = useHeaderTopPadding();
   const barvnaShema = useColorScheme();
   const barve = Colors[barvnaShema ?? 'light'];
   const usmerjevalnik = useRouter();
@@ -35,7 +36,7 @@ export default function GroupDetailScreen() {
   const [trenutniUporabnikId, setTrenutniUporabnikId] = useState<string | null>(null);
   const [nalaganje, setNalaganje] = useState(true);
   const [dejanjeVTeku, setDejanjeVTeku] = useState(false);
-  // Which clan (if any) the viewer currently represents when claiming hexes —
+  // Which group (if any) the viewer currently takes tiles for —
   // see set_active_group / migrations/017_clan_hex_warfare.sql.
   const [mojAktivniKlan, setMojAktivniKlan] = useState<MyActiveGroup | null>(null);
 
@@ -68,7 +69,7 @@ export default function GroupDetailScreen() {
   const jeLastnik = !!skupina && !!trenutniUporabnikId && skupina.created_by === trenutniUporabnikId;
   const jeClan = !!trenutniUporabnikId && clani.some((c) => c.user_id === trenutniUporabnikId);
   const jeAktivenZaTaKlub = !!skupina && mojAktivniKlan?.group_id === skupina.id;
-  const skupnaPovrsina = clani.reduce((v, c) => v + c.area_m2, 0);
+  const steviloPolj = clani.reduce((v, c) => v + tilesFromArea(c.area_m2), 0);
 
   const obdelajPreklopAktivnegaKluba = async () => {
     if (!skupina) return;
@@ -78,7 +79,7 @@ export default function GroupDetailScreen() {
     if (rezultat.success) {
       setMojAktivniKlan(jeAktivenZaTaKlub ? null : { group_id: skupina.id, name: skupina.name, color: skupina.color });
     } else {
-      Alert.alert('Error', 'Could not update your active clan');
+      showError('That didn’t change', 'Check your internet and try again.');
     }
   };
 
@@ -92,7 +93,7 @@ export default function GroupDetailScreen() {
   };
 
   const obdelajZapustitev = () => {
-    Alert.alert('Leave Group', `Are you sure you want to leave "${skupina?.name}"?`, [
+    Alert.alert('Leave this group?', `You won’t see the chat of "${skupina?.name}" any more.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Leave',
@@ -104,7 +105,7 @@ export default function GroupDetailScreen() {
           if (rezultat.success) {
             usmerjevalnik.back();
           } else {
-            Alert.alert('Error', rezultat.error || 'Could not leave the group');
+            showError('You’re still in the group', rezultat.error || 'Check your internet and try again.');
           }
         },
       },
@@ -112,7 +113,7 @@ export default function GroupDetailScreen() {
   };
 
   const obdelajOdstranitev = (clan: GroupMemberStat) => {
-    Alert.alert('Remove Member', `Remove ${clan.display_name || clan.username} from the group?`, [
+    Alert.alert('Remove this member?', `Remove ${clan.display_name || clan.username} from the group?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove',
@@ -122,7 +123,7 @@ export default function GroupDetailScreen() {
           if (rezultat.success) {
             naloziPodatke();
           } else {
-            Alert.alert('Error', rezultat.error || 'Could not remove the member');
+            showError('They’re still in the group', rezultat.error || 'Check your internet and try again.');
           }
         },
       },
@@ -130,7 +131,7 @@ export default function GroupDetailScreen() {
   };
 
   const obdelajBrisanje = () => {
-    Alert.alert('Delete Group', `The group "${skupina?.name}" will be permanently deleted for all members. This action cannot be undone.`, [
+    Alert.alert('Delete this group?', `The group "${skupina?.name}" will be permanently deleted for all members. This action cannot be undone.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -142,7 +143,7 @@ export default function GroupDetailScreen() {
           if (rezultat.success) {
             usmerjevalnik.back();
           } else {
-            Alert.alert('Error', rezultat.error || 'Could not delete the group');
+            showError('The group wasn’t deleted', rezultat.error || 'Check your internet and try again.');
           }
         },
       },
@@ -155,21 +156,22 @@ export default function GroupDetailScreen() {
     if (rezultat.success) {
       setSkupina({ ...skupina, is_public: !skupina.is_public });
     } else {
-      Alert.alert('Error', rezultat.error || 'Could not update the group');
+      showError('The group didn’t change', rezultat.error || 'Check your internet and try again.');
     }
   };
 
   const obdelajNovoKodo = () => {
-    Alert.alert('New Invite Code', 'The old code will stop working. Continue?', [
+    Alert.alert('Make a new code?', 'The old code will stop working. Continue?', [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Create New',
+        text: 'New code',
         onPress: async () => {
           const rezultat = await regenerateInviteCode(groupId);
           if (rezultat.success && rezultat.code && skupina) {
             setSkupina({ ...skupina, invite_code: rezultat.code });
+            showSuccess('New code', rezultat.code);
           } else {
-            Alert.alert('Error', rezultat.error || 'Could not create a new code');
+            showError('You still have the old code', rezultat.error || 'Check your internet and try again.');
           }
         },
       },
@@ -179,9 +181,8 @@ export default function GroupDetailScreen() {
   if (nalaganje) {
     return (
       <ThemedView style={styles.container}>
-        <View style={styles.loadingContainer}>
-          <ThemedText type="body" variant="secondary">Loading...</ThemedText>
-        </View>
+        <ScreenHeader title="Group" onBack={() => usmerjevalnik.back()} />
+        <SkeletonPage start="circle" />
       </ThemedView>
     );
   }
@@ -201,22 +202,21 @@ export default function GroupDetailScreen() {
 
   return (
     <ThemedView style={styles.container}>
-      <View style={[styles.header, { paddingTop: headerTopPadding, backgroundColor: barvnaShema === 'dark' ? barve.card : barve.backgroundSecondary, borderBottomWidth: 1, borderBottomColor: barve.border }]}>
-        <TouchableOpacity
-          onPress={() => usmerjevalnik.back()}
-          style={styles.backButtonIcon}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Go back">
-          <IconSymbol name="chevron.left" size={24} color={barve.text} />
-        </TouchableOpacity>
-        <ThemedText type="h3" numberOfLines={1} style={{ flex: 1, textAlign: 'center' }}>{skupina.name}</ThemedText>
-        <TouchableOpacity
-          onPress={() => usmerjevalnik.push({ pathname: '/group-chat', params: { groupId: skupina.id } })}
-          style={styles.backButtonIcon}>
-          <IconSymbol name="bubble.left.fill" size={22} color={barve.primary} />
-        </TouchableOpacity>
-      </View>
+      <ScreenHeader
+        title={skupina.name}
+        onBack={() => usmerjevalnik.back()}
+        actions={
+          jeClan
+            ? [
+                {
+                  icon: 'bubble.left.fill',
+                  onPress: () => usmerjevalnik.push({ pathname: '/group-chat', params: { groupId: skupina.id } }),
+                  accessibilityLabel: 'Group chat',
+                },
+              ]
+            : undefined
+        }
+      />
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.infoSection}>
@@ -234,8 +234,8 @@ export default function GroupDetailScreen() {
           <View style={[styles.totalCard, { backgroundColor: barvnaShema === 'dark' ? barve.card : barve.backgroundSecondary, borderWidth: 1, borderColor: barve.border }]}>
             <IconSymbol name="hexagon.fill" size={22} color={barve.primary} />
             <View style={{ flex: 1 }}>
-              <ThemedText type="h3" variant="primary">{formatArea(skupnaPovrsina)}</ThemedText>
-              <ThemedText type="bodySmall" variant="muted">Group&apos;s total territory</ThemedText>
+              <ThemedText type="h3" variant="primary">{formatTiles(steviloPolj)}</ThemedText>
+              <ThemedText type="bodySmall" variant="muted">Held by its members together</ThemedText>
             </View>
           </View>
 
@@ -250,11 +250,11 @@ export default function GroupDetailScreen() {
               activeOpacity={0.7}>
               <IconSymbol name={jeAktivenZaTaKlub ? 'checkmark.circle.fill' : 'hexagon.fill'} size={20} color={jeAktivenZaTaKlub ? skupina.color : barve.primary} />
               <View style={{ flex: 1 }}>
-                <ThemedText type="bodyBold">{jeAktivenZaTaKlub ? 'Running for this clan' : 'Run for this clan'}</ThemedText>
+                <ThemedText type="bodyBold">{jeAktivenZaTaKlub ? 'You run for this group' : 'Run for this group'}</ThemedText>
                 <ThemedText type="caption" variant="muted">
                   {jeAktivenZaTaKlub
-                    ? 'Hexes you claim belong to this clan — tap to go solo again'
-                    : 'Hexes you claim will belong to the clan, not just you, until you switch back'}
+                    ? 'It gets the tiles you take. Tap to run for yourself again.'
+                    : 'It gets the tiles you take, until you switch back.'}
                 </ThemedText>
               </View>
             </TouchableOpacity>
@@ -277,19 +277,15 @@ export default function GroupDetailScreen() {
           const jeTaLastnik = clan.user_id === skupina.created_by;
           return (
             <View key={clan.user_id} style={[styles.memberCard, { backgroundColor: barvnaShema === 'dark' ? barve.card : barve.background, borderWidth: 1, borderColor: barve.border }]}>
-              {clan.avatar_url ? (
-                <Image source={{ uri: clan.avatar_url }} style={styles.memberAvatar} />
-              ) : (
-                <View style={[styles.memberAvatarPlaceholder, { backgroundColor: barve.backgroundSecondary }]}>
-                  <IconSymbol name="person.fill" size={18} color={barve.primary} />
-                </View>
-              )}
+              <RunnerAvatar userId={clan.user_id} uri={clan.avatar_url} size={40} />
               <View style={{ flex: 1 }}>
                 <View style={styles.groupNameRow}>
-                  <ThemedText type="bodyBold">{clan.display_name || clan.username}</ThemedText>
+                  <RunnerName userId={clan.user_id} type="bodyBold" containerStyle={styles.memberName}>
+                    {clan.display_name || clan.username}
+                  </RunnerName>
                   {jeTaLastnik && <IconSymbol name="star.fill" size={12} color={barve.primary} style={{ marginLeft: 6 }} />}
                 </View>
-                <ThemedText type="caption" variant="muted">{formatArea(clan.area_m2)}</ThemedText>
+                <ThemedText type="caption" variant="muted">{formatTiles(tilesFromArea(clan.area_m2))}</ThemedText>
               </View>
               {jeLastnik && !jeTaLastnik && (
                 <TouchableOpacity
@@ -320,14 +316,14 @@ export default function GroupDetailScreen() {
               style={[styles.secondaryButton, { borderWidth: 1, borderColor: barve.border }]}
               onPress={obdelajNovoKodo}
               activeOpacity={0.7}>
-              <ThemedText type="bodyBold" variant="primary">New Code</ThemedText>
+              <ThemedText type="bodyBold" variant="primary">New code</ThemedText>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.dangerButton, { borderColor: AuroraColors.danger }]}
               onPress={obdelajBrisanje}
               disabled={dejanjeVTeku}
               activeOpacity={0.7}>
-              <ThemedText type="bodyBold" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger}>Delete Group</ThemedText>
+              <ThemedText type="bodyBold" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger}>Delete group</ThemedText>
             </TouchableOpacity>
           </View>
         ) : (
@@ -336,7 +332,7 @@ export default function GroupDetailScreen() {
             onPress={obdelajZapustitev}
             disabled={dejanjeVTeku}
             activeOpacity={0.7}>
-            <ThemedText type="bodyBold" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger}>Leave Group</ThemedText>
+            <ThemedText type="bodyBold" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger}>Leave group</ThemedText>
           </TouchableOpacity>
         )}
       </ScrollView>
@@ -345,14 +341,7 @@ export default function GroupDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  header: {
-    paddingBottom: Spacing.md,
-    paddingHorizontal: Spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  backButtonIcon: { padding: 4 },
+  container: { flex: 1, backgroundColor: 'transparent' },
   content: { flex: 1, padding: Spacing.md },
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: Spacing.md },
   backButton: { paddingVertical: Spacing.sm, paddingHorizontal: Spacing.lg, borderRadius: BorderRadius.card },
@@ -366,8 +355,7 @@ const styles = StyleSheet.create({
   sectionTitle: { marginBottom: Spacing.sm },
   groupNameRow: { flexDirection: 'row', alignItems: 'center' },
   memberCard: { flexDirection: 'row', alignItems: 'center', padding: Spacing.sm, borderRadius: BorderRadius.card, marginBottom: Spacing.sm, gap: Spacing.sm },
-  memberAvatar: { width: 40, height: 40, borderRadius: 20 },
-  memberAvatarPlaceholder: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center' },
+  memberName: { flexShrink: 1 },
   ownerSection: { marginTop: Spacing.md, marginBottom: Spacing.xl, gap: Spacing.sm },
   secondaryButton: { paddingVertical: Spacing.md, borderRadius: BorderRadius.card, alignItems: 'center' },
   dangerButton: { paddingVertical: Spacing.md, borderRadius: BorderRadius.card, alignItems: 'center', borderWidth: 2 },

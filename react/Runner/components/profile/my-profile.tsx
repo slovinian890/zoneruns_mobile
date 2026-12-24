@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -15,6 +15,7 @@ import { NoticeCard } from '@/components/profile/notice-card';
 import { PillButton } from '@/components/profile/pill-button';
 import { PROFILE_AVATAR_SIZE, ProfileIdentity } from '@/components/profile/profile-identity';
 import { ProfileMenu } from '@/components/profile/profile-menu';
+import { ProfileShortcuts } from '@/components/profile/profile-shortcuts';
 import { RunsTab } from '@/components/profile/runs-tab';
 import { ShareProfileSheet } from '@/components/profile/share-profile-sheet';
 import { ShowcaseCard } from '@/components/profile/showcase-card';
@@ -24,10 +25,10 @@ import { TitleSheet } from '@/components/profile/title-sheet';
 import { WeekCard } from '@/components/profile/week-card';
 import { ThemedView } from '@/components/themed-view';
 import { Avatar } from '@/components/ui/avatar';
+import { AvatarFrame } from '@/components/ui/avatar-frame';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { IslandMelt, meltRange, useDropPress, type MeltDrop } from '@/components/ui/island-melt';
-import { MeltItem, MeltScrollView, MeltSection } from '@/components/ui/melt-scroll';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { useAvatarPicker } from '@/hooks/use-avatar-picker';
@@ -36,7 +37,8 @@ import type { useMyProfile } from '@/hooks/use-my-profile';
 import { useWatchRuns } from '@/hooks/use-watch-runs';
 import type { ProfileCard } from '@/services/profileCardService';
 import type { RunnerTitle } from '@/services/profileLookService';
-import { getStreak, getWeekKm } from '@/services/runProgress';
+import { getMyWeek } from '@/services/myProgress';
+import { showError } from '@/services/toast';
 
 const TABS = [
   { key: 'stats', label: 'Stats' },
@@ -47,7 +49,7 @@ const TABS = [
 type SheetName = 'edit' | 'titles' | 'goal' | 'showcase' | 'share';
 
 /** Banner under the status bar. The hero stands on it. */
-const BANNER_HEIGHT = 215;
+const BANNER_HEIGHT = 172;
 const HERO_BOTTOM = 6;
 const CAMERA_BADGE_SIZE = 20;
 
@@ -84,6 +86,9 @@ export function MyProfile({
   const island = useIslandTarget();
   const reducedMotion = useReducedMotion();
   const scrollY = useSharedValue(0);
+  const onScroll = useAnimatedScrollHandler((event) => {
+    scrollY.set(event.contentOffset.y);
+  });
   const heroRef = useRef<ProfileHeroHandle>(null);
   const photoPress = useDropPress();
   const bannerHeight = insets.top + BANNER_HEIGHT;
@@ -111,7 +116,7 @@ export function MyProfile({
 
   const wear = async (title: RunnerTitle | null) => {
     if (await wearTitle(title)) return;
-    Alert.alert('Title not saved', 'Check your connection and try again.');
+    showError('Title not saved', 'Check your internet and try again.');
   };
 
   const openHeroes = () => {
@@ -148,18 +153,22 @@ export function MyProfile({
         )}
       </>
     ),
+    // The frame isn't part of the drop, or the photo would no longer be a clean circle when it melts.
     badge: (
-      <View style={styles.cameraBadge}>
-        <IconSymbol name="camera.fill" size={10} color={AuroraColors.onPrimary} />
-      </View>
+      <>
+        {card.frame && <AvatarFrame slug={card.frame} size={PROFILE_AVATAR_SIZE} animated />}
+        <View style={styles.cameraBadge}>
+          <IconSymbol name="camera.fill" size={10} color={AuroraColors.onPrimary} />
+        </View>
+      </>
     ),
   };
 
   return (
     <ThemedView style={styles.container}>
-      <MeltScrollView
-        scrollY={scrollY}
-        edge={insets.top}
+      <Animated.ScrollView
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         // Letting go halfway takes a picture all the way in, or back out.
         snapToOffsets={reducedMotion ? undefined : [0, ...(heroDrop ? [heroMelt.end] : []), photoMelt.end]}
         snapToEnd={false}
@@ -196,7 +205,7 @@ export function MyProfile({
           </Animated.View>
         </MyBanner>
 
-        <MeltItem style={styles.identity}>
+        <View style={styles.identity}>
           <ProfileIdentity
             card={card}
             avatar={
@@ -214,81 +223,70 @@ export function MyProfile({
               </Animated.View>
             }
             action={<PillButton label="Edit" onPress={() => setOpenSheet('edit')} accessibilityLabel="Edit profile" />}
-            bioHint="Add a bio"
-            titleHint="Choose a title"
-            onPressBio={() => setOpenSheet('edit')}
             onPressTitle={openTitles}
             onPressFollowers={() => openPeople('followers')}
             onPressFollowing={() => openPeople('following')}
             onPressTiles={card.cells.length > 0 ? () => openTerritoryOnMap(card.cells) : undefined}
           />
-        </MeltItem>
+        </View>
 
+        <View style={[styles.block, styles.shortcuts]}>
+          <ProfileShortcuts userId={card.id} heroes={heroes} coins={stats?.coins ?? null} />
+        </View>
         {runs && stats && (
-          <MeltItem style={styles.block}>
-            <WeekCard
-              km={getWeekKm(runs, today)}
-              goalKm={stats.weekly_goal_km}
-              streak={getStreak(runs, today)}
-              onPress={() => setOpenSheet('goal')}
-            />
-          </MeltItem>
+          <View style={styles.block}>
+            <WeekCard week={getMyWeek({ userId: card.id, runs, stats }, today)} onPress={() => setOpenSheet('goal')} />
+          </View>
         )}
         {!isLoading && !(runs && stats) && (
-          <MeltItem style={styles.block}>
+          <View style={styles.block}>
             <NoticeCard
               icon="exclamationmark.triangle.fill"
               title={runs ? 'Your stats couldn’t be loaded' : 'Your runs couldn’t be loaded'}
               text="Tap to try again."
               onPress={() => void reload()}
             />
-          </MeltItem>
+          </View>
         )}
         {newTitles.length > 0 && (
-          <MeltItem style={styles.block}>
+          <View style={styles.block}>
             <NoticeCard
               icon="star.fill"
               title={newTitles.length === 1 ? `New title: ${newTitles[0].name}` : `${newTitles.length} new titles`}
               text={newTitles.length === 1 ? 'Tap to wear it on your profile.' : 'Tap to choose one for your profile.'}
               onPress={openTitles}
             />
-          </MeltItem>
+          </View>
         )}
         {watchRuns.enabled && watchRuns.queue.length > 0 && (
-          <MeltItem style={styles.block}>
+          <View style={styles.block}>
             <NoticeCard
               icon="applewatch"
               title={`${watchRuns.queue.length} watch ${watchRuns.queue.length === 1 ? 'run' : 'runs'} to review`}
-              text="Choose a caption and whether each one counts for territory."
+              text="Choose a caption, and whether each one takes tiles."
               onPress={watchRuns.startReview}
             />
-          </MeltItem>
+          </View>
         )}
 
-        <MeltItem style={styles.block}>
+        <View style={styles.block}>
           <ShowcaseCard items={card.showcase} onEdit={() => setOpenSheet('showcase')} />
-        </MeltItem>
+        </View>
 
-        <MeltItem style={styles.block}>
+        <View style={styles.block}>
           <SegmentedControl segments={TABS} value={tab} onChange={setTab} />
-        </MeltItem>
-        <MeltSection style={[styles.block, styles.cards]}>
+        </View>
+        <View style={[styles.block, styles.cards]}>
           {tab === 'stats' && runs && stats && (
-            <StatsTab
-              runs={runs}
-              today={today}
-              weeklyGoalKm={stats.weekly_goal_km}
-              bests={card.bests}
-              onEditGoal={() => setOpenSheet('goal')}
-              onOpenRun={openRun}
-            />
+            <StatsTab runs={runs} today={today} bests={card.bests} onOpenRun={openRun} />
           )}
           {tab === 'runs' && runs && (
             <RunsTab
               runs={runs}
+              today={today}
               total={stats && { runs: stats.total_runs, km: Number(stats.total_distance_km) }}
               onOpenRun={openRun}
-              onOpenAll={() => router.navigate('/(tabs)/runs')}
+              onOpenAll={() => router.push('/runs')}
             />
           )}
           {tab === 'badges' && (
@@ -300,12 +298,12 @@ export function MyProfile({
               onOpenAll={() => router.push('/badges')}
             />
           )}
-        </MeltSection>
+        </View>
 
-        <MeltItem style={[styles.block, styles.menu]}>
-          <ProfileMenu coins={stats?.coins ?? null} watchRuns={watchRuns} />
-        </MeltItem>
-      </MeltScrollView>
+        <View style={[styles.block, styles.menu]}>
+          <ProfileMenu watchRuns={watchRuns} />
+        </View>
+      </Animated.ScrollView>
 
       <IslandMelt scrollY={scrollY} first={heroDrop ?? photoDrop} second={heroDrop ? photoDrop : null} />
 
@@ -411,6 +409,9 @@ const styles = StyleSheet.create({
   block: {
     marginTop: Spacing.sm,
     marginHorizontal: Spacing.md,
+  },
+  shortcuts: {
+    marginTop: Spacing.md - 4,
   },
   cards: {
     gap: Spacing.sm,

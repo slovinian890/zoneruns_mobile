@@ -42,7 +42,6 @@ export interface Profile {
   id: string;
   username: string;
   display_name: string | null;
-  email: string | null;
   avatar_url: string | null;
   bio: string | null;
   location: string | null;
@@ -193,12 +192,14 @@ export interface RunCard {
   /** Highest Runner Rank badge (100, 200, ...). */
   rankRuns: number | null;
   groupName: string | null;
+  run: Pick<Run, 'distance_km' | 'duration' | 'pace' | 'run_date' | 'run_time'> & { trail_color?: string | null };
 }
 
 // Post with joined profile data for feed display
 export interface PostWithAuthor extends Post {
   profiles: Pick<Profile, 'username' | 'display_name' | 'avatar_url'>;
-  runs?: (Pick<Run, 'distance_km' | 'duration' | 'pace' | 'run_date' | 'run_time'> & { trail_color?: string | null }) | null;
+  /** Null for a post without a run. */
+  runs?: RunCard['run'] | null;
   run_card?: RunCard | null;
   /** Null while the server only knows plain likes. */
   reactions?: Partial<Record<ReactionKind, number>> | null;
@@ -387,19 +388,19 @@ export interface ClaimTerritoryResult {
 // HEX GRID / FORTIFY / BOUNTY
 // ============================================
 
-/** One hex cell from get_hexes_in_bounds — the full grid (claimed + neutral) in a map viewport. */
+/** One taken tile from get_hexes_in_bounds. */
 export interface HexCell {
   hexCol: number;
   hexRow: number;
-  userId: string | null;
+  userId: string;
   username: string | null;
   trailColor: string | null;
-  /** The owner's chosen hex flair, if premium — null for neutral hexes or free-tier owners (renders as 'solid'). */
+  /** The owner's chosen skin, if they have Premium. Null or 'solid' without one. */
   hexSkin: PremiumHexSkin | null;
-  /** Current defense level (1..maxLevel). Null when the hex is neutral/unclaimed. */
-  level: number | null;
-  /** Fortified ceiling, 2..5 — what the hex heals back up to when its owner runs over it. */
-  maxLevel: number | null;
+  /** Current defense level (1..maxLevel). */
+  level: number;
+  /** Fortified ceiling — what the tile heals back up to when its owner runs over it. */
+  maxLevel: number;
   /** Sum of every active bounty on this hex, from any placer. */
   bountyTotal: number;
   /** Sum of the current user's own active bounty on this hex (0 if none). */
@@ -408,7 +409,6 @@ export interface HexCell {
   ownerGroupId: string | null;
   groupName: string | null;
   groupColor: string | null;
-  geojson: TerritoryGeoJSON;
 }
 
 /**
@@ -421,7 +421,6 @@ export interface HexHeatCell {
   hexRow: number;
   /** Times this hex was weakened or stolen in the lookback window. 0 = calm. */
   flipCount: number;
-  geojson: TerritoryGeoJSON;
 }
 
 /** Result of the fortify_hex RPC. */
@@ -497,14 +496,14 @@ export interface HeroActionResult {
 // ============================================
 
 /** One row from coin_transactions — a run reward, daily login bonus, hex
- * fortify spend, bounty place/payout/refund, or a bought profile banner. */
+ * fortify spend, bounty place/payout/refund, or a bought profile banner or photo frame. */
 export interface CoinTransaction {
   id: string;
   user_id: string;
   run_id: string | null;
   amount: number;
   distance_km: number;
-  kind: 'run' | 'login' | 'fortify' | 'bounty_place' | 'bounty_payout' | 'bounty_refund' | 'purchase' | 'purchase_refund' | 'banner';
+  kind: 'run' | 'login' | 'fortify' | 'bounty_place' | 'bounty_payout' | 'bounty_refund' | 'purchase' | 'purchase_refund' | 'banner' | 'frame';
   created_at: string;
 }
 

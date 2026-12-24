@@ -1,17 +1,15 @@
 import { useCallback, useState } from 'react';
 import { Alert, Platform } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { SettingsRow, SettingsSection } from '@/components/ui/settings-list';
 import { AuroraColors } from '@/constants/theme';
 import type { WatchRuns } from '@/hooks/use-watch-runs';
-import { besedaZaKovance } from '@/services/coinsService';
 import { connectSpotify, disconnectSpotify, isSpotifyConnected } from '@/services/spotifyService';
+import { showError } from '@/services/toast';
 
 interface ProfileMenuProps {
-  /** Null while the balance isn't known yet. */
-  coins: number | null;
   watchRuns: WatchRuns;
 }
 
@@ -32,7 +30,7 @@ function useSpotifyConnection() {
     try {
       const { success, error } = await connectSpotify();
       if (success) setConnected(true);
-      else if (error !== 'canceled') Alert.alert('Spotify', error || 'Could not connect to Spotify');
+      else if (error !== 'canceled') showError('Spotify isn’t connected', error || 'Try again in a moment.');
     } finally {
       setBusy(false);
     }
@@ -69,27 +67,12 @@ function describeWatch({ enabled, busy, lastChecked }: WatchRuns): string {
   return `On, last checked at ${new Date(lastChecked).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 }
 
-/** Everything that hangs off Profile but isn't about how it looks. */
-export function ProfileMenu({ coins, watchRuns }: ProfileMenuProps) {
-  const router = useRouter();
+/** The apps and watches ZoneRuns works together with. */
+export function ProfileMenu({ watchRuns }: ProfileMenuProps) {
   const spotify = useSpotifyConnection();
 
   return (
-    <SettingsSection title="More">
-      <SettingsRow
-        icon="bag.fill"
-        title="Store"
-        subtitle={coins === null ? 'Coins and Premium' : `${coins.toLocaleString('en-US')} ${besedaZaKovance(coins)} · heroes and Premium`}
-        onPress={() => router.push('/store')}
-      />
-      <SettingsRow icon="star.fill" title="Heroes" subtitle="Unlock and upgrade your heroes" onPress={() => router.push('/heroes')} />
-      <SettingsRow
-        icon="trophy.fill"
-        title="Leaderboard"
-        subtitle="Compare yourself with other runners"
-        onPress={() => router.push('/leaderboard')}
-      />
-      <SettingsRow icon="person.2.fill" title="Groups" subtitle="Compete as a team with friends" onPress={() => router.push('/groups')} />
+    <SettingsSection title="Connected to">
       <SettingsRow
         icon="music.note"
         title="Spotify"

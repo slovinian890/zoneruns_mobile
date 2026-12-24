@@ -12,6 +12,7 @@
 
 import { getCurrentUser } from './authService';
 import { getCachedJSON, setCachedJSON } from './localCache';
+import { rememberRunnerLook } from './runnerLooks';
 import { HeroRarity, PremiumHexSkin, supabase } from './supabase';
 
 const MY_CARD_CACHE_KEY = 'my_profile_card';
@@ -67,7 +68,10 @@ export interface ProfileCard {
   location: string | null;
   avatar_url: string | null;
   trail_color: string | null;
+  /** Also what makes someone certified. */
   is_premium: boolean;
+  /** Slug of the photo frame. Null once Premium has run out, whatever was saved. */
+  frame: string | null;
   /** 'solid' once Premium has run out, whatever was saved. */
   hex_skin: PremiumHexSkin;
   banner_theme: string;
@@ -142,13 +146,18 @@ async function callForJson<T>(
   }
 }
 
+/** So lists show the same frame and badge as the profile that was just opened or changed. */
+const rememberLookOf = ({ id, is_premium, frame }: ProfileCard) => rememberRunnerLook(id, { certified: is_premium, frame: frame ?? null });
+
 /** `card` is null when there is no such runner, or either side blocked the other. */
 export async function getProfileCard(
   userId: string,
   today: string,
 ): Promise<{ success: true; card: ProfileCard | null } | { success: false }> {
   const result = await callForJson<ProfileCard>('get_profile_card', { p_user_id: userId, p_today: today });
-  return result.success ? { success: true, card: result.data } : result;
+  if (!result.success) return result;
+  if (result.data) rememberLookOf(result.data);
+  return { success: true, card: result.data };
 }
 
 /** The signed-in runner's own card. Null when it couldn't be loaded. */
@@ -167,7 +176,10 @@ export async function getCachedMyCard(): Promise<ProfileCard | null> {
 }
 
 /** Call it with the changed card right after saving a new look, so Profile already shows it when it opens. */
-export const cacheMyCard = (card: ProfileCard): void => setCachedJSON(MY_CARD_CACHE_KEY, card);
+export function cacheMyCard(card: ProfileCard): void {
+  setCachedJSON(MY_CARD_CACHE_KEY, card);
+  rememberLookOf(card);
+}
 
 export async function getRivalry(userId: string, today: string): Promise<Rivalry | null> {
   const result = await callForJson<Rivalry>('get_rivalry', { p_user_id: userId, p_today: today });

@@ -2,7 +2,6 @@ import { useEffect, useState, useCallback } from 'react';
 import { useRouter, useSegments } from 'expo-router';
 import { ActivityIndicator, StyleSheet } from 'react-native';
 import { ThemedView } from '@/components/themed-view';
-import { ThemedText } from '@/components/themed-text';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { supabase, Session } from '@/services/supabase';
@@ -72,7 +71,6 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     return (
       <ThemedView style={styles.container}>
         <ActivityIndicator size="large" color={colors.primary} />
-        <ThemedText style={styles.loadingText}>Loading...</ThemedText>
       </ThemedView>
     );
   }
@@ -87,9 +85,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 16,
     backgroundColor: 'transparent',
-  },
-  loadingText: {
-    fontSize: 16,
-    opacity: 0.7,
   },
 });

@@ -27,7 +27,7 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react';
-import { Alert, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import Purchases, {
   LOG_LEVEL,
   type CustomerInfo,
@@ -38,6 +38,7 @@ import Purchases, {
 import { IN_APP_PRODUCT_IDS, SUBSCRIPTION_PRODUCT_IDS } from '@/constants/store-products';
 import { waitForTransactionCredit } from '@/services/storeService';
 import { supabase } from '@/services/supabase';
+import { showError, showInfo, showSuccess } from '@/services/toast';
 
 export type StorePrice = { displayPrice: string; title: string };
 
@@ -195,17 +196,13 @@ export function StoreProvider({ children }: PropsWithChildren) {
         const transactionId = transaction?.transactionIdentifier;
         const credited = transactionId ? await waitForTransactionCredit(transactionId) : false;
         setEntitlementVersion((v) => v + 1);
-        Alert.alert(
-          credited ? 'Thank you!' : 'Almost there',
-          credited
-            ? 'Your purchase has been added to your account.'
-            : "Your payment went through, but we couldn't confirm it yet. It will be added automatically shortly."
-        );
+        if (credited) showSuccess('Thank you!', 'Your purchase has been added to your account.');
+        else showInfo('Almost there', "Your payment went through, but we couldn't confirm it yet. It will be added automatically shortly.");
       } catch (error) {
         const cancelled = (error as { userCancelled?: boolean } | null)?.userCancelled;
         if (!cancelled) {
           console.warn('Store: purchase error', error);
-          Alert.alert('Purchase failed', 'The purchase could not be completed. You have not been charged.');
+          showError('Purchase failed', 'The purchase could not be completed. You have not been charged.');
         }
       } finally {
         setPurchasingId(null);
@@ -220,15 +217,11 @@ export function StoreProvider({ children }: PropsWithChildren) {
     try {
       const info: CustomerInfo = await Purchases.restorePurchases();
       const found = info.nonSubscriptionTransactions.length > 0 || Object.keys(info.entitlements.active).length > 0;
-      Alert.alert(
-        found ? 'Purchases restored' : 'Nothing to restore',
-        found
-          ? 'Your heroes and premium are back on this account.'
-          : 'No previous heroes or premium were found for this Apple ID.'
-      );
+      if (found) showSuccess('Purchases restored', 'Your heroes and Premium are back on this account.');
+      else showInfo('Nothing to restore', 'No earlier heroes or Premium were found for this Apple ID.');
     } catch (error) {
       console.warn('Store: restore failed', error);
-      Alert.alert('Restore failed', 'Please check your connection and try again.');
+      showError('Restore failed', 'Check your internet and try again.');
     } finally {
       setIsRestoring(false);
       setEntitlementVersion((v) => v + 1);
@@ -242,7 +235,7 @@ export function StoreProvider({ children }: PropsWithChildren) {
       console.warn('Store: could not open subscriptions', error);
       // Android has no equivalent to Apple's native "manage subscriptions"
       // sheet in this SDK — without this, the button silently does nothing.
-      Alert.alert(
+      showInfo(
         'Not available here',
         isIos
           ? "Couldn't open your subscription settings. Please check your connection and try again."

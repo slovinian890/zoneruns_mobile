@@ -1,10 +1,10 @@
-import { ActivityIndicator, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 
 import { useAmbientVariant } from '@/components/ambient-background';
 import { MyProfile } from '@/components/profile/my-profile';
 import { ThemedView } from '@/components/themed-view';
 import { EmptyState } from '@/components/ui/empty-state';
-import { AuroraColors } from '@/constants/theme';
+import { SkeletonProfile } from '@/components/ui/skeleton';
 import { useMyProfile } from '@/hooks/use-my-profile';
 
 export default function ProfileScreen() {
@@ -14,9 +14,9 @@ export default function ProfileScreen() {
 
   if (card) return <MyProfile {...profile} card={card} />;
   return (
-    <ThemedView style={styles.placeholder}>
+    <ThemedView style={[styles.placeholder, !isLoading && styles.centered]}>
       {isLoading ? (
-        <ActivityIndicator size="large" color={AuroraColors.primary} accessibilityLabel="Loading your profile" />
+        <SkeletonProfile />
       ) : (
         <EmptyState
           icon="person.fill"
@@ -33,8 +33,10 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   placeholder: {
     flex: 1,
+    backgroundColor: 'transparent',
+  },
+  centered: {
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'transparent',
   },
 });

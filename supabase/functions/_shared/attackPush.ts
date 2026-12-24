@@ -31,10 +31,12 @@ export interface AttackPushResult {
   errors: string[];
 }
 
-// Matches formatArea in the app's services/territoryService.ts.
-export function formatArea(areaM2: number): string {
-  if (areaM2 >= 10000) return `${(areaM2 / 1_000_000).toFixed(2)} km²`;
-  return `${Math.round(areaM2).toLocaleString("en-US")} m²`;
+/** Ground covered by one tile. Matches tilesFromArea and formatTiles in the app's services/tiles.ts. */
+const TILE_AREA_M2 = 2340;
+
+export function formatTiles(areaM2: number): string {
+  const tiles = Math.max(1, Math.round(areaM2 / TILE_AREA_M2));
+  return `${tiles.toLocaleString("en-US")} ${tiles === 1 ? "tile" : "tiles"}`;
 }
 
 // Matches formatAttackMessage in the app's services/notificationsService.ts, so
@@ -44,7 +46,7 @@ export function attackMessage(row: AttackRow): { title: string; body: string } {
   const placeClause = row.place_label ? ` near ${row.place_label}` : "";
   return {
     title: "⚔️ Under attack!",
-    body: `${name} just took ${formatArea(row.area_m2)}${placeClause} from you — and they're not stopping!`,
+    body: `${name} just took ${formatTiles(row.area_m2)}${placeClause} from you`,
   };
 }
 

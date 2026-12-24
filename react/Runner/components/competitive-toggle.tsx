@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 
 import { ThemedText } from '@/components/themed-text';
@@ -18,6 +18,7 @@ import { getMyActiveGroup } from '@/services/groupsService';
 import { localDateYmd } from '@/services/runsService';
 import type { ClaimTerritoryResult, Run } from '@/services/supabase';
 import { territoryResultMessage } from '@/services/territoryService';
+import { showError, showSuccess } from '@/services/toast';
 
 interface CompetitiveToggleProps {
   run: Run;
@@ -66,19 +67,19 @@ export function CompetitiveToggle({ run, onCounted, onOpenPaywall }: Competitive
       if (!result.success) return;
       onCounted(result);
       const captured = territoryResultMessage(result, !!run.is_ghost);
-      if (captured) Alert.alert(captured.title, captured.message);
+      if (captured) showSuccess(captured.title, captured.message);
       return;
     }
 
     if (result.reason === 'daily_limit_reached') setAllowance(await getCompetitiveAllowance(run.run_date));
     const failure = competitiveFailureMessage(result);
-    Alert.alert(failure.title, failure.message);
+    showError(failure.title, failure.message);
   };
 
   const hint = counted
     ? 'This run counts.'
     : saving
-      ? 'Capturing your zones...'
+      ? 'Taking your tiles…'
       : competitiveHint(allowance, run.run_date === localDateYmd(new Date()), groupName);
 
   return (

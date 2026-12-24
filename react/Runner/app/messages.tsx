@@ -3,11 +3,12 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { ThemedView } from '@/components/themed-view';
+import { RunnerAvatar, RunnerName } from '@/components/runner-look';
 import { ThemedText } from '@/components/themed-text';
 import { useAmbientVariant } from '@/components/ambient-background';
-import { Avatar } from '@/components/ui/avatar';
 import { listRowDividerStyle } from '@/components/ui/list-row';
 import { ScreenHeader } from '@/components/ui/screen-header';
+import { SkeletonRows } from '@/components/ui/skeleton';
 import { NotificationBadge } from '@/components/ui/notification-badge';
 import { EmptyState } from '@/components/ui/empty-state';
 import { AuroraColors, Spacing } from '@/constants/theme';
@@ -102,7 +103,7 @@ export default function MessagesScreen() {
     if (hours < 24) return `${hours}h`;
     const days = Math.floor(hours / 24);
     if (days < 7) return `${days}d`;
-    return new Date(timestamp).toLocaleDateString();
+    return new Date(timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   };
 
   const renderConversation = ({ item }: { item: Conversation }) => {
@@ -111,12 +112,12 @@ export default function MessagesScreen() {
 
     return (
       <TouchableOpacity style={styles.row} onPress={() => openChat(item.partner_id)} activeOpacity={0.7}>
-        <Avatar uri={item.avatar_url} />
+        <RunnerAvatar userId={item.partner_id} uri={item.avatar_url} />
         <View style={styles.rowContent}>
           <View style={styles.rowTop}>
-            <ThemedText type={unread ? 'bodyBold' : 'body'} numberOfLines={1} style={{ flex: 1 }}>
+            <RunnerName userId={item.partner_id} type={unread ? 'bodyBold' : 'body'} containerStyle={{ flex: 1 }}>
               {item.display_name || item.username}
-            </ThemedText>
+            </RunnerName>
             <ThemedText type="caption" variant="muted">
               {formatTimeAgo(item.last_message_at)}
             </ThemedText>
@@ -139,9 +140,9 @@ export default function MessagesScreen() {
 
   const renderSearchResult = ({ item }: { item: Profile }) => (
     <TouchableOpacity style={styles.row} onPress={() => openChat(item.id)} activeOpacity={0.7}>
-      <Avatar uri={item.avatar_url} />
+      <RunnerAvatar userId={item.id} uri={item.avatar_url} />
       <View style={styles.rowContent}>
-        <ThemedText type="bodyBold">{item.display_name || item.username}</ThemedText>
+        <RunnerName userId={item.id} type="bodyBold">{item.display_name || item.username}</RunnerName>
         <ThemedText type="caption" variant="muted">@{item.username}</ThemedText>
       </View>
     </TouchableOpacity>
@@ -197,9 +198,7 @@ export default function MessagesScreen() {
           />
         )
       ) : loading ? (
-        <View style={styles.emptyState}>
-          <ThemedText type="body" variant="secondary">Loading...</ThemedText>
-        </View>
+        <SkeletonRows />
       ) : conversations.length === 0 ? (
         <EmptyState icon="paperplane" title="No messages yet" subtitle="Tap + to start a conversation" />
       ) : (

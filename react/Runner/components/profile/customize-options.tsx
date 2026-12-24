@@ -6,12 +6,14 @@ import Svg, { Defs, LinearGradient, Polygon, Rect, Stop } from 'react-native-svg
 import { HeroSprite } from '@/components/hero-sprite';
 import type { Look } from '@/components/profile/customize-look';
 import { ThemedText } from '@/components/themed-text';
+import { Avatar } from '@/components/ui/avatar';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { FRAME_SCALE, NO_FRAME } from '@/constants/avatar-frames';
 import { BANNER_THEME_COLORS } from '@/constants/banner-themes';
 import { HEX_SKIN_STOPS } from '@/constants/hex-skins';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import * as Haptics from '@/services/haptics';
-import type { BannerTheme, LookChanges } from '@/services/profileLookService';
+import type { BannerTheme, LookChanges, PhotoFrame } from '@/services/profileLookService';
 import type { MyHero, PremiumHexSkin } from '@/services/supabase';
 import { TRAIL_COLORS } from '@/services/trailColorService';
 
@@ -23,6 +25,7 @@ const SKINS: { skin: PremiumHexSkin; name: string }[] = [
 ];
 const DOT_COLUMNS = 5;
 const DOT_CELL = 48;
+const FRAMED_PHOTO_SIZE = 56;
 
 interface OptionProps {
   /** Read out by screen readers, price included. */
@@ -188,6 +191,47 @@ export function BannerOptions({ look, onPick, themes, isPremium }: OptionsProps 
   );
 }
 
+function framePrice({ owned, coinCost }: PhotoFrame, isPremium: boolean): string | undefined {
+  if (isPremium) return owned ? undefined : `${coinCost} coins`;
+  return owned ? 'Premium' : `Premium + ${coinCost} coins`;
+}
+
+interface FrameOptionsProps extends OptionsProps {
+  frames: PhotoFrame[];
+  photo: string | null;
+  isPremium: boolean;
+}
+
+/** They stand still here. The preview above shows the picked one moving. */
+export function FrameOptions({ look, onPick, frames, photo, isPremium }: FrameOptionsProps) {
+  const pictureOf = (frame?: string) => (
+    <View style={styles.framed}>
+      <Avatar uri={photo} size={FRAMED_PHOTO_SIZE} frame={frame} />
+    </View>
+  );
+  return (
+    <View style={styles.grid}>
+      <LabelledOption name="No frame" label="No frame" selected={look.frame === NO_FRAME} onPress={() => onPick({ frame: NO_FRAME })}>
+        {pictureOf()}
+      </LabelledOption>
+      {frames.map((frame) => {
+        const price = framePrice(frame, isPremium);
+        return (
+          <LabelledOption
+            key={frame.slug}
+            name={frame.name}
+            price={price}
+            label={price ? `${frame.name}, ${price}` : frame.name}
+            selected={frame.slug === look.frame}
+            onPress={() => onPick({ frame: frame.slug })}>
+            {pictureOf(frame.slug)}
+          </LabelledOption>
+        );
+      })}
+    </View>
+  );
+}
+
 export function HeroOptions({ look, onPick, heroes, onMore }: OptionsProps & { heroes: MyHero[]; onMore: () => void }) {
   return (
     <View style={styles.grid}>
@@ -250,5 +294,7 @@ const styles = StyleSheet.create({
     backgroundColor: AuroraColors.surface,
   },
   swatch: { alignSelf: 'stretch', height: 56, borderRadius: BorderRadius.small, overflow: 'hidden' },
+  // Room for the frame, which reaches past the photo.
+  framed: { padding: (FRAMED_PHOTO_SIZE * (FRAME_SCALE - 1)) / 2 },
   more: { width: 64, height: 64, alignItems: 'center', justifyContent: 'center' },
 });

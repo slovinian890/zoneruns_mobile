@@ -83,8 +83,6 @@ export {
 // Social
 export {
   getFeedPosts,
-  getFollowingFeed,
-  getUserPosts,
   createPost,
   deletePost,
   likePost,

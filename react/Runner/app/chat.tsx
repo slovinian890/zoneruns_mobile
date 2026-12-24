@@ -9,10 +9,11 @@ import {
   Pressable,
 } from 'react-native';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Image } from 'expo-image';
 import { ThemedView } from '@/components/themed-view';
+import { RunnerAvatar, RunnerName } from '@/components/runner-look';
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { SkeletonRows } from '@/components/ui/skeleton';
 import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
 import { AuroraColors, Colors, Spacing, BorderRadius } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
@@ -166,7 +167,7 @@ export default function ChatScreen() {
       <View
         style={[
           styles.header,
-          { paddingTop: headerTopPadding, backgroundColor: isDark ? colors.card : colors.backgroundSecondary, borderBottomColor: colors.border },
+          { paddingTop: headerTopPadding, backgroundColor: AuroraColors.headerTint, borderBottomColor: AuroraColors.border },
         ]}>
         <TouchableOpacity
           onPress={() => router.back()}
@@ -180,16 +181,10 @@ export default function ChatScreen() {
           style={styles.headerCenter}
           activeOpacity={0.7}
           onPress={() => otherUserId && router.push({ pathname: '/user-profile', params: { userId: otherUserId } })}>
-          {otherProfile?.avatar_url ? (
-            <Image source={{ uri: otherProfile.avatar_url }} style={styles.headerAvatar} />
-          ) : (
-            <View style={[styles.headerAvatarPlaceholder, { backgroundColor: colors.background }]}>
-              <IconSymbol name="person.fill" size={16} color={colors.primary} />
-            </View>
-          )}
-          <ThemedText type="bodyBold" numberOfLines={1}>
+          <RunnerAvatar userId={otherUserId} uri={otherProfile?.avatar_url} size={28} />
+          <RunnerName userId={otherUserId} type="bodyBold" containerStyle={styles.headerName}>
             {otherProfile?.display_name || otherProfile?.username || 'Runner'}
-          </ThemedText>
+          </RunnerName>
         </TouchableOpacity>
         <TouchableOpacity
           onPress={() =>
@@ -213,9 +208,7 @@ export default function ChatScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
         {loading ? (
-          <View style={styles.emptyState}>
-            <ThemedText type="body" variant="secondary">Loading...</ThemedText>
-          </View>
+          <SkeletonRows />
         ) : (
           <FlatList
             ref={listRef}
@@ -274,9 +267,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   headerBtn: { padding: Spacing.xs, width: 32, alignItems: 'center' },
-  headerCenter: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.xs },
-  headerAvatar: { width: 28, height: 28, borderRadius: 14 },
-  headerAvatarPlaceholder: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  headerCenter: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.sm },
+  headerName: { flexShrink: 1 },
   messagesList: { padding: Spacing.md, flexGrow: 1 },
   bubbleRow: { marginBottom: Spacing.sm, maxWidth: '78%' },
   bubbleRowMine: { alignSelf: 'flex-end', alignItems: 'flex-end' },

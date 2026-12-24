@@ -19,6 +19,7 @@ import { deleteAccount, getCurrentUser, signOut } from '@/services/authService';
 import * as Haptics from '@/services/haptics';
 import { unregisterAttackPushNotifications } from '@/services/notificationsService';
 import { getCachedIsPremium, getCurrentProfile } from '@/services/profileService';
+import { showError } from '@/services/toast';
 
 const COUNTDOWN_SEGMENTS = COUNTDOWN_OPTIONS.map((seconds) => ({
   key: String(seconds),
@@ -101,7 +102,7 @@ export default function SettingsScreen() {
   const confirmDeleteAccount = () => {
     Alert.alert(
       'Delete account',
-      'This permanently deletes your account, runs, territory, posts, messages, coins and heroes. This cannot be undone.\n\nAn active Premium subscription is not cancelled automatically. Cancel it in Settings → Apple ID → Subscriptions.',
+      'This permanently deletes your account, runs, tiles, posts, messages, coins and heroes. This cannot be undone.\n\nAn active Premium subscription is not cancelled automatically. Cancel it in Settings → Apple ID → Subscriptions.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -111,7 +112,7 @@ export default function SettingsScreen() {
             closeSettings();
             const result = await deleteAccount();
             if (!result.success) {
-              Alert.alert('Error', result.error || 'Could not delete your account. Please try again.');
+              showError('Your account wasn’t deleted', result.error || 'Check your internet and try again.');
               return;
             }
             router.replace('/signin');
@@ -149,7 +150,7 @@ export default function SettingsScreen() {
           <SettingsSwitchRow
             icon="bell.fill"
             title="Attack alerts"
-            subtitle="When your territory is taken"
+            subtitle="When someone takes your tiles"
             value={settings.attackAlerts}
             onChange={(attackAlerts) => change({ attackAlerts })}
           />
@@ -173,7 +174,7 @@ export default function SettingsScreen() {
           <SettingsSwitchRow
             icon="iphone.radiowaves.left.and.right"
             title="Vibration"
-            subtitle="Taps, new hexes and countdowns"
+            subtitle="Taps, new tiles and countdowns"
             value={settings.haptics}
             onChange={(haptics) => change({ haptics })}
           />
@@ -193,7 +194,7 @@ export default function SettingsScreen() {
             <SettingsRow
               icon="crown.fill"
               title="Get Premium"
-              subtitle="Hex skins, hot zones, Ghost Runs"
+              subtitle="Tile skins, hot zones, Ghost Runs"
               onPress={() => router.push('/premium-paywall')}
             />
           )}

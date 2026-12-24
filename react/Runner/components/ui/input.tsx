@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
+import { StyleSheet, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
@@ -11,6 +11,8 @@ interface InputProps extends TextInputProps {
   icon?: IconSymbolName;
   /** Trailing slot — password show/hide, a unit label, etc. */
   rightElement?: ReactNode;
+  /** Sizes the whole field, e.g. `flex: 1` in a row. `style` only reaches the text inside it. */
+  containerStyle?: StyleProp<ViewStyle>;
 }
 
 /**
@@ -18,12 +20,12 @@ interface InputProps extends TextInputProps {
  * chartreuse focus ring + glow — same focus language as SearchBar, without
  * the search-specific debounce/clear behavior.
  */
-export function Input({ style, multiline, icon, rightElement, onFocus, onBlur, ...rest }: InputProps) {
+export function Input({ style, multiline, icon, rightElement, containerStyle, onFocus, onBlur, ...rest }: InputProps) {
   const [focused, setFocused] = useState(false);
   const reducedMotion = useReducedMotion();
 
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, containerStyle]}>
       <Animated.View
         pointerEvents="none"
         style={{
@@ -56,7 +58,7 @@ export function Input({ style, multiline, icon, rightElement, onFocus, onBlur, .
         )}
         <TextInput
           style={[styles.input, !icon && styles.inputNoIconPadding, multiline && styles.multiline, style]}
-          placeholderTextColor={AuroraColors.textFaint}
+          placeholderTextColor={AuroraColors.textMuted}
           multiline={multiline}
           onFocus={(e) => {
             setFocused(true);

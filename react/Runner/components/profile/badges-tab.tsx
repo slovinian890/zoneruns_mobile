@@ -6,7 +6,6 @@ import { EarnedBadges } from '@/components/profile/earned-badges';
 import { ThemedText } from '@/components/themed-text';
 import { GlassCard } from '@/components/ui/glass-card';
 import { getAchievementIconName, IconSymbol } from '@/components/ui/icon-symbol';
-import { MeltItem } from '@/components/ui/melt-scroll';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import type { ProfileCard } from '@/services/profileCardService';
 import type { RunnerTitle } from '@/services/profileLookService';
@@ -46,7 +45,7 @@ async function findNextBadges(earnedIds: Set<string>, stats: UserStats): Promise
   return closest.filter((_, i) => kinds.indexOf(kinds[i]) === i).slice(0, SHOWN_NEXT);
 }
 
-/** The cards of the Badges tab. Each melts on its own, so they belong straight in a MeltSection. */
+/** The cards of the Badges tab. */
 export function BadgesTab({ card, stats, titles, onOpenTitles, onOpenAll }: BadgesTabProps) {
   const [next, setNext] = useState<NextBadge[]>([]);
   const earnedTitles = titles.filter((title) => title.earned).length;
@@ -64,66 +63,56 @@ export function BadgesTab({ card, stats, titles, onOpenTitles, onOpenAll }: Badg
 
   return (
     <>
-      <MeltItem>
-        <GlassCard onPress={onOpenTitles}>
-          <View style={styles.row}>
-            <View style={styles.text}>
-              <ThemedText type="bodyBold">Titles</ThemedText>
-              <ThemedText type="bodySmall" variant="secondary">
-                {titles.length > 0 ? `${earnedTitles} of ${titles.length} earned` : 'A short name next to your bio'}
-              </ThemedText>
-            </View>
-            {card.title && (
-              <ThemedText type="bodySmall" numberOfLines={1} style={[styles.worn, { color: card.title.color }]}>
-                {card.title.name}
-              </ThemedText>
-            )}
-            <IconSymbol name="chevron.right" size={14} color={AuroraColors.textMuted} />
+      <GlassCard onPress={onOpenTitles}>
+        <View style={styles.row}>
+          <View style={styles.text}>
+            <ThemedText type="bodyBold">Titles</ThemedText>
+            <ThemedText type="bodySmall" variant="secondary">
+              {titles.length > 0 ? `${earnedTitles} of ${titles.length} earned` : 'A short name next to your bio'}
+            </ThemedText>
           </View>
-        </GlassCard>
-      </MeltItem>
+          {card.title && (
+            <ThemedText type="bodySmall" numberOfLines={1} style={[styles.worn, { color: card.title.color }]}>
+              {card.title.name}
+            </ThemedText>
+          )}
+          <IconSymbol name="chevron.right" size={14} color={AuroraColors.textMuted} />
+        </View>
+      </GlassCard>
 
-      {card.badges.length > 0 && (
-        <MeltItem>
-          <EarnedBadges badges={card.badges} />
-        </MeltItem>
-      )}
+      {card.badges.length > 0 && <EarnedBadges badges={card.badges} />}
 
       {next.length > 0 && (
-        <MeltItem>
-          <GlassCard>
-            <ThemedText type="bodyBold" accessibilityRole="header" style={styles.heading}>Up next</ThemedText>
-            {next.map(({ achievement, current, target, percentage }) => (
-              <View
-                key={achievement.id}
-                style={[styles.row, styles.next]}
-                accessible
-                accessibilityLabel={`${achievement.title}. ${achievement.description}. ${Math.floor(current)} of ${target}`}>
-                <BadgeIcon icon={getAchievementIconName(achievement.icon)} locked progress={percentage / 100} size={52} />
-                <View style={styles.text}>
-                  <ThemedText type="body">{achievement.title}</ThemedText>
-                  <ThemedText type="bodySmall" variant="secondary">{achievement.description}</ThemedText>
-                </View>
-                <ThemedText type="bodySmall" variant="secondary" style={styles.progress}>
-                  {Math.floor(current)} of {target}
-                </ThemedText>
+        <GlassCard>
+          <ThemedText type="bodyBold" accessibilityRole="header" style={styles.heading}>Up next</ThemedText>
+          {next.map(({ achievement, current, target, percentage }) => (
+            <View
+              key={achievement.id}
+              style={[styles.row, styles.next]}
+              accessible
+              accessibilityLabel={`${achievement.title}. ${achievement.description}. ${Math.floor(current)} of ${target}`}>
+              <BadgeIcon icon={getAchievementIconName(achievement.icon)} locked progress={percentage / 100} size={52} />
+              <View style={styles.text}>
+                <ThemedText type="body">{achievement.title}</ThemedText>
+                <ThemedText type="bodySmall" variant="secondary">{achievement.description}</ThemedText>
               </View>
-            ))}
-          </GlassCard>
-        </MeltItem>
+              <ThemedText type="bodySmall" variant="secondary" style={styles.progress}>
+                {Math.floor(current)} of {target}
+              </ThemedText>
+            </View>
+          ))}
+        </GlassCard>
       )}
 
-      <MeltItem>
-        <GlassCard padding={0}>
-          <Pressable
-            onPress={onOpenAll}
-            accessibilityRole="button"
-            style={({ pressed }) => [styles.row, styles.link, pressed && styles.pressed]}>
-            <ThemedText type="body" style={styles.text}>See all badges</ThemedText>
-            <IconSymbol name="chevron.right" size={14} color={AuroraColors.textMuted} />
-          </Pressable>
-        </GlassCard>
-      </MeltItem>
+      <GlassCard padding={0}>
+        <Pressable
+          onPress={onOpenAll}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.row, styles.link, pressed && styles.pressed]}>
+          <ThemedText type="body" style={styles.text}>See all badges</ThemedText>
+          <IconSymbol name="chevron.right" size={14} color={AuroraColors.textMuted} />
+        </Pressable>
+      </GlassCard>
     </>
   );
 }

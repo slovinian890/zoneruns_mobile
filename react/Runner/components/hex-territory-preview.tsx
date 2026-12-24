@@ -106,7 +106,7 @@ export function HexTerritoryPreview({ route, trailColor, height = 160, seed, cla
   return (
     <View style={[styles.container, { height }]}>
       <Svg width="100%" height="100%" viewBox={`0 0 ${content.W} ${content.H}`} preserveAspectRatio="xMidYMid slice">
-        <Polygon points={`0,0 ${content.W},0 ${content.W},${content.H} 0,${content.H}`} fill={AuroraColors.mapBase} />
+        <Polygon points={`0,0 ${content.W},0 ${content.W},${content.H} 0,${content.H}`} fill={AuroraColors.mapGround} />
         {content.hexPaths.map((d, i) => (
           <Path key={i} d={d} fill={AuroraColors.surface} opacity={HEX_OPACITIES[i]} stroke={AuroraColors.background} strokeWidth={1.5} />
         ))}

@@ -74,7 +74,7 @@ export function competitiveHint(
   isToday: boolean,
   groupName: string | null = null,
 ): string {
-  const effect = `Captures the zones you ran${groupName ? ` for you and ${groupName}` : ''}. Can't be undone.`;
+  const effect = `Takes the tiles you ran through${groupName ? ` for you and ${groupName}` : ''}. Can’t be undone.`;
   if (!allowance) return effect;
   if (allowance.unlimited) return `${effect} Unlimited with Premium.`;
 

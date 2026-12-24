@@ -267,7 +267,7 @@ export default function PremiumPaywallScreen() {
                 <View style={styles.active}>
                   <ThemedText type="bodyBold">
                     {premiumExpiresAt
-                      ? `Premium until ${new Date(premiumExpiresAt).toLocaleDateString()}`
+                      ? `Premium until ${new Date(premiumExpiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}`
                       : 'Premium is active'}
                   </ThemedText>
                   <Pressable onPress={store.manageSubscription} hitSlop={12} accessibilityRole="button">

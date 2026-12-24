@@ -34,6 +34,7 @@
  */
 import { Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo-modules-core';
+import { formatTiles } from './tiles';
 
 const IS_ANDROID = Platform.OS === 'android';
 const IS_IOS = Platform.OS === 'ios';
@@ -193,11 +194,11 @@ export type LiveRunStats = {
 function buildTitle(stats: LiveRunStats, opts?: { paused?: boolean; justCaptured?: boolean }): string {
   if (opts?.justCaptured) {
     return stats.hexCount > 0 && stats.hexCount % 10 === 0
-      ? `🔥 ${stats.hexCount} hexes captured! Insane!`
-      : `🆕 New hex! (${stats.hexCount} total)`;
+      ? `🔥 ${stats.hexCount} tiles! Amazing!`
+      : `🆕 New tile! ${stats.hexCount} so far`;
   }
-  if (opts?.paused) return `⏸ Paused · ${stats.hexCount} hexes`;
-  return `🔶 ${stats.hexCount} hexes · ⏱ ${stats.durationLabel}`;
+  if (opts?.paused) return `⏸ Paused · ${formatTiles(stats.hexCount)}`;
+  return `🔶 ${formatTiles(stats.hexCount)} · ⏱ ${stats.durationLabel}`;
 }
 
 /** Posts (or updates in place) the ongoing live-run media notification. */

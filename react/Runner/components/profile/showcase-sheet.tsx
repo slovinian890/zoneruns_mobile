@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -13,6 +13,7 @@ import type { ProfileCard, ShowcaseItem } from '@/services/profileCardService';
 import { MAX_SHOWCASE_ITEMS, setMyShowcase } from '@/services/profileLookService';
 import { formatKm, formatPace } from '@/services/runProgress';
 import type { MyHero, ShowcaseRef } from '@/services/supabase';
+import { showError } from '@/services/toast';
 
 interface Choice extends ShowcaseRef {
   caption: string;
@@ -159,7 +160,7 @@ export function ShowcaseSheet({ visible, card, heroes, onClose, onSaved }: Showc
     const saved = await setMyShowcase(pins.map(({ kind, id }) => ({ kind, id })));
     if (saved) await onSaved();
     setIsSaving(false);
-    if (!saved) Alert.alert('Your showcase wasn’t saved', 'Check your connection and try again.');
+    if (!saved) showError('Your showcase wasn’t saved', 'Check your internet and try again.');
   };
 
   return (

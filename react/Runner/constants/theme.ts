@@ -26,6 +26,8 @@ export const AuroraColors = {
   bg: '#0F0F0F',
   bgElevated: '#1A1A1D',
   mapBase: '#0C0C0E',
+  // The ground under the streets of the dark map (components/map/map-page.ts).
+  mapGround: '#1A1D20',
 
   // ── Surfaces ──
   // surface: translucent glass (pair with expo-blur) for GlassCard. Neutral
@@ -37,7 +39,13 @@ export const AuroraColors = {
   // surfaceSolid: an opaque fallback for places blur isn't worth the cost.
   surface: 'rgba(255, 255, 255, 0.1)',
   surfaceStrong: 'rgba(255, 255, 255, 0.18)',
+  // headerTint: dark, so grey text on it stays readable (at least 4.5 to 1) over any background.
+  headerTint: 'rgba(18, 18, 21, 0.82)',
   surfaceSolid: '#1E1E22',
+  // chrome: the tab bar and everything that floats over a map. Solid, so its
+  // writing stays readable whatever is behind it. chromeRaised: on top of it.
+  chrome: '#1C1D21',
+  chromeRaised: '#3A3B40',
   border: 'rgba(255, 255, 255, 0.12)',
   highlight: 'rgba(255, 255, 255, 0.09)', // 1px top edge on glass cards
   scrim: 'rgba(0, 0, 0, 0.85)', // full-screen modal backdrop
@@ -100,7 +108,8 @@ export const AuroraColors = {
 const auroraTheme = {
   text: AuroraColors.text,
   textSecondary: AuroraColors.textMuted,
-  textMuted: AuroraColors.textFaint,
+  // Not textFaint: usernames, dates and notes use this, and that grey is too dark to read.
+  textMuted: AuroraColors.textMuted,
   textFaint: AuroraColors.textFaint,
   background: AuroraColors.bg,
   backgroundSecondary: AuroraColors.bgElevated,
@@ -140,19 +149,21 @@ export const Colors = {
  * Typography System
  * Headline: Neue Haas Grotesk Display (fallback to SF Pro Display)
  * Body: SF Pro Text
+ * Android has no name here on purpose: naming its own font ('sans-serif')
+ * makes it draw semi-bold text as regular.
  */
 export const Typography = {
   // Headline family (for H1, H2, titles)
   headline: Platform.select({
     ios: 'SF Pro Display',
-    android: 'sans-serif',
+    android: undefined,
     web: "'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', system-ui, sans-serif",
     default: 'sans-serif',
   }),
   // Body family (for paragraphs, labels, UI text)
   body: Platform.select({
     ios: 'SF Pro Text',
-    android: 'sans-serif',
+    android: undefined,
     web: "'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif",
     default: 'sans-serif',
   }),

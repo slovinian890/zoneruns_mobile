@@ -1,227 +1,197 @@
 /**
- * Capture replay — a short animated reveal of a run's real captured
- * polygon (reuses HexTerritoryPreview, now drawing the actual shape, not
- * the old made-up hex clusters) with a share button on the same
- * ViewShot + expo-sharing path already proven in post-run-modal.tsx.
- *
- * Also where a run can still be made competitive for 24 hours, if that was
- * forgotten in the finish-run popup.
+ * One of the runner's own runs: its map, its numbers and what it took. It can be
+ * shared from here, made competitive for 24 hours, and deleted.
  */
-import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View, TouchableOpacity, Alert, ScrollView } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
-import ViewShot from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import ViewShot from 'react-native-view-shot';
 
-import { ThemedView } from '@/components/themed-view';
-import { ThemedText } from '@/components/themed-text';
-import { ScreenHeader } from '@/components/ui/screen-header';
-import { GlassCard } from '@/components/ui/glass-card';
-import { StatBlock } from '@/components/ui/stat-block';
-import { IconSymbol } from '@/components/ui/icon-symbol';
-import { HexTerritoryPreview } from '@/components/hex-territory-preview';
 import { CompetitiveToggle } from '@/components/competitive-toggle';
+import { RunPicture } from '@/components/feed/run-picture';
+import { formatDuration } from '@/components/run/run-row';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { SkeletonPage } from '@/components/ui/skeleton';
+import { StatBlock } from '@/components/ui/stat-block';
+import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { useExportResolution } from '@/hooks/use-export-resolution';
-import { AuroraColors, Spacing } from '@/constants/theme';
-import { getRun, intervalToSeconds } from '@/services/runsService';
-import { isCompetitiveRun, isWithinCompetitiveWindow } from '@/services/competitiveRunService';
-import { Run } from '@/services/supabase';
+import { useRunCards } from '@/hooks/use-run-cards';
+import { isWithinCompetitiveWindow } from '@/services/competitiveRunService';
+import { describeWhen, formatKm, formatPace, nameRun } from '@/services/runProgress';
+import { deleteRun, getRun, intervalToSeconds, localDateYmd } from '@/services/runsService';
+import type { Run } from '@/services/supabase';
+import { formatTiles } from '@/services/tiles';
+import { showError, showSuccess } from '@/services/toast';
 
-export default function ReplayScreen() {
-  const { runId } = useLocalSearchParams<{ runId: string }>();
-  const router = useRouter();
-  const insets = useSafeAreaInsets();
-  const [run, setRun] = useState<Run | null>(null);
-  const [competitive, setCompetitive] = useState(false);
-  const [nalaganje, setNalaganje] = useState(true);
-  const [deljenje, setDeljenje] = useState(false);
-  const kartcaRef = useRef<ViewShot>(null);
-  const { onLayout: onLayoutKartice, captureOptions } = useExportResolution();
+const MAP_HEIGHT = 340;
 
-  const reveal = useSharedValue(0);
-  const statsOpacity = useSharedValue(0);
+function useRun(runId: string | undefined) {
+  /** Undefined while loading, null when it couldn't be loaded. */
+  const [run, setRun] = useState<Run | null>();
 
-  useEffect(() => {
-    if (!runId) return;
-    getRun(runId).then(({ run: r }) => {
-      setRun(r ?? null);
-      setCompetitive(!!r && isCompetitiveRun(r));
-      setNalaganje(false);
-    });
+  const load = useCallback(async () => {
+    setRun(undefined);
+    const { run: found } = runId ? await getRun(runId) : { run: undefined };
+    setRun(found ?? null);
   }, [runId]);
 
   useEffect(() => {
-    if (!run) return;
-    reveal.value = withTiming(1, { duration: 900, easing: Easing.out(Easing.cubic) });
-    statsOpacity.value = withDelay(500, withTiming(1, { duration: 400 }));
-    // Runs once per loaded run.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run]);
+    void load();
+  }, [load]);
 
-  const mapStyle = useAnimatedStyle(() => ({
-    opacity: reveal.value,
-    transform: [{ scale: 0.92 + reveal.value * 0.08 }],
-  }));
-  const statsStyle = useAnimatedStyle(() => ({ opacity: statsOpacity.value }));
+  return { run, load };
+}
 
-  const deli = async () => {
-    if (!kartcaRef.current?.capture) return;
-    setDeljenje(true);
+export default function RunScreen() {
+  const { runId } = useLocalSearchParams<{ runId: string }>();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { run, load } = useRun(runId);
+  const { cards, forget } = useRunCards(useMemo(() => (runId ? [runId] : []), [runId]));
+  const [isSharing, setIsSharing] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const picture = useRef<ViewShot>(null);
+  const { onLayout: onPictureLayout, captureOptions } = useExportResolution();
+
+  const card = runId ? cards[runId] : undefined;
+  // The saved route is there right away. The tiles come with the card.
+  const drawn = useMemo(() => {
+    const route = run?.route_data?.coordinates?.map(({ longitude, latitude }): [number, number] => [longitude, latitude]);
+    if (!route || route.length < 2) return null;
+    return { route, center: null, tiles: card?.tiles ?? [] };
+  }, [run, card]);
+
+  const share = async () => {
+    setIsSharing(true);
     try {
-      const uri = await kartcaRef.current.capture();
-      const naVoljo = await Sharing.isAvailableAsync();
-      if (!naVoljo) {
-        Alert.alert('Not available', 'Sharing is not supported on this device');
-        return;
-      }
-      await Sharing.shareAsync(uri);
-    } catch (napaka) {
-      console.error('Error sharing replay:', napaka);
-      Alert.alert('Error', 'Sharing failed');
+      const uri = await picture.current?.capture?.();
+      if (uri && (await Sharing.isAvailableAsync())) await Sharing.shareAsync(uri);
+      else showError('This phone can’t share pictures');
+    } catch (error) {
+      console.error('Error sharing a run:', error);
+      showError('The run wasn’t shared', 'Try again in a moment.');
     } finally {
-      setDeljenje(false);
+      setIsSharing(false);
     }
   };
 
-  const oblikujTrajanje = (interval: string | null): string => {
-    if (!interval) return '0:00';
-    const sekunde = intervalToSeconds(interval);
-    const minute = Math.floor(sekunde / 60);
-    const sek = sekunde % 60;
-    return `${minute}:${sek.toString().padStart(2, '0')}`;
+  const remove = async () => {
+    if (!run) return;
+    setIsDeleting(true);
+    const { success, error } = await deleteRun(run.id);
+    setIsDeleting(false);
+    if (!success) {
+      showError('The run wasn’t deleted', error || 'Check your internet and try again.');
+      return;
+    }
+    showSuccess('Run deleted');
+    router.back();
   };
 
-  const coords = run?.route_data?.coordinates ?? [];
+  const askToRemove = () =>
+    Alert.alert('Delete this run?', 'You can’t get it back.', [
+      { text: 'Keep it', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => void remove() },
+    ]);
+
+  if (!run) {
+    return (
+      <ThemedView style={styles.container}>
+        <ScreenHeader title="Run" onBack={() => router.back()} />
+        {run === undefined ? (
+          <SkeletonPage start="none" />
+        ) : (
+          <EmptyState
+            icon="exclamationmark.triangle.fill"
+            title="This run couldn’t be loaded"
+            subtitle="Check your internet and try again."
+            ctaLabel="Try again"
+            onPressCta={() => void load()}
+          />
+        )}
+      </ThemedView>
+    );
+  }
+
+  const km = Number(run.distance_km) || 0;
+  const seconds = intervalToSeconds(run.duration);
+  const numbers = [
+    km > 0 && { value: km.toFixed(2), label: 'km' },
+    seconds > 0 && { value: formatDuration(seconds), label: 'time' },
+    km > 0 && seconds > 0 && { value: formatPace(seconds / km), label: 'per km' },
+  ].filter((stat) => stat !== false);
+  const took = [
+    card?.captured && `+${formatTiles(card.captured)}`,
+    card?.weakened && `${card.weakened} weakened`,
+    card?.cleared && `${card.cleared} cleared`,
+  ].filter(Boolean);
 
   return (
     <ThemedView style={styles.container}>
-      <ScreenHeader title="Replay" onBack={() => router.back()} />
+      <ScreenHeader
+        title={nameRun(run.title, run.run_date)}
+        onBack={() => router.back()}
+        actions={[{ icon: 'square.and.arrow.up', onPress: () => void share(), accessibilityLabel: 'Share this run' }]}
+      />
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.lg }]}
+        showsVerticalScrollIndicator={false}>
+        <ThemedText type="body" variant="secondary">
+          {describeWhen(run.run_date, run.run_time, localDateYmd(new Date()))}
+        </ThemedText>
 
-      {nalaganje ? (
-        <View style={styles.loadingContainer}>
-          <ThemedText type="body" variant="secondary">
-            Loading...
-          </ThemedText>
-        </View>
-      ) : !run || coords.length < 2 ? (
-        <View style={styles.loadingContainer}>
-          <ThemedText type="body" variant="secondary">
-            This run has no saved route to replay.
-          </ThemedText>
-        </View>
-      ) : (
-        <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.lg }]}
-          showsVerticalScrollIndicator={false}>
-          {isWithinCompetitiveWindow(run) && (
-            <View style={styles.competitiveWrap}>
-              <CompetitiveToggle
-                run={run}
-                onCounted={() => setCompetitive(true)}
-                onOpenPaywall={() => router.push('/premium-paywall')}
-              />
-            </View>
-          )}
-
-          <ViewShot ref={kartcaRef} options={captureOptions} onLayout={onLayoutKartice} style={styles.cardWrap}>
-            <GlassCard style={styles.card}>
-              <ThemedText type="caption" variant="muted" style={styles.title}>
-                {(run.title || 'RUN').toUpperCase()}
-              </ThemedText>
-
-              <Animated.View style={[styles.mapWrap, mapStyle]}>
-                <HexTerritoryPreview
-                  route={run.route_data!}
-                  trailColor={run.route_data?.trailColor}
-                  seed={run.id}
-                  height={320}
-                  claimed={competitive}
-                />
-              </Animated.View>
-
-              <Animated.View style={statsStyle}>
-                <StatBlock
-                  stats={[
-                    { value: run.distance_km.toFixed(2), label: 'km' },
-                    { value: oblikujTrajanje(run.duration), label: 'time' },
-                    { value: run.pace ?? '0:00', label: 'pace/km' },
-                  ]}
-                />
-              </Animated.View>
-
-              <View style={styles.brandingRow}>
-                <IconSymbol name="hexagon.fill" size={12} color={AuroraColors.primary} />
-                <ThemedText type="caption" variant="muted">
-                  ZoneRuns
-                </ThemedText>
-              </View>
-            </GlassCard>
-          </ViewShot>
-
-          <TouchableOpacity
-            style={[styles.shareButton, deljenje && { opacity: 0.6 }]}
-            onPress={deli}
-            disabled={deljenje}>
-            <IconSymbol name="square.and.arrow.up" size={18} color={AuroraColors.onPrimary} />
-            <ThemedText type="bodyBold" lightColor={AuroraColors.onPrimary} darkColor={AuroraColors.onPrimary}>
-              {deljenje ? 'Preparing...' : 'Share replay'}
+        <ViewShot ref={picture} options={captureOptions} onLayout={onPictureLayout} style={styles.card}>
+          {drawn && <RunPicture card={drawn} trailColor={run.route_data?.trailColor} height={MAP_HEIGHT} />}
+          <View style={styles.numbers}>
+            {numbers.length > 0 ? (
+              <StatBlock stats={numbers} />
+            ) : (
+              <ThemedText type="body" variant="secondary">No distance was recorded</ThemedText>
+            )}
+            {took.length > 0 && <ThemedText type="bodyBold" style={styles.took}>{took.join(' · ')}</ThemedText>}
+            <ThemedText type="caption" variant="muted" style={styles.credit}>
+              ZoneRuns{drawn && ' · © OpenFreeMap © OpenStreetMap'}
             </ThemedText>
-          </TouchableOpacity>
-        </ScrollView>
-      )}
+          </View>
+        </ViewShot>
+
+        {isWithinCompetitiveWindow(run) && km > 0 && (
+          <CompetitiveToggle
+            run={run}
+            // The run has tiles now.
+            onCounted={forget}
+            onOpenPaywall={() => router.push('/premium-paywall')}
+          />
+        )}
+
+        <Button label={isSharing ? 'Preparing…' : km > 0 ? `Share ${formatKm(km)} km` : 'Share this run'} onPress={() => void share()} loading={isSharing} />
+        <Pressable
+          onPress={askToRemove}
+          disabled={isDeleting}
+          accessibilityRole="button"
+          accessibilityState={{ busy: isDeleting }}
+          style={({ pressed }) => [styles.remove, (pressed || isDeleting) && styles.dimmed]}>
+          <ThemedText type="bodyBold" style={styles.removeText}>{isDeleting ? 'Deleting…' : 'Delete run'}</ThemedText>
+        </Pressable>
+      </ScrollView>
     </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  content: {
-    flexGrow: 1,
-    padding: Spacing.lg,
-    justifyContent: 'center',
-  },
-  cardWrap: {
-    marginBottom: Spacing.lg,
-  },
-  competitiveWrap: {
-    marginBottom: Spacing.lg,
-  },
-  card: {
-    padding: Spacing.lg,
-  },
-  title: {
-    textAlign: 'center',
-    letterSpacing: 1,
-    marginBottom: Spacing.sm,
-  },
-  mapWrap: {
-    borderRadius: 16,
-    overflow: 'hidden',
-    marginBottom: Spacing.lg,
-  },
-  brandingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    marginTop: Spacing.lg,
-  },
-  shareButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-    paddingVertical: 16,
-    borderRadius: 14,
-    backgroundColor: AuroraColors.primary,
-  },
+  container: { flex: 1, backgroundColor: 'transparent' },
+  content: { padding: Spacing.md, paddingTop: Spacing.sm, gap: Spacing.md },
+  card: { borderRadius: BorderRadius.large, overflow: 'hidden', backgroundColor: AuroraColors.bgElevated },
+  numbers: { padding: Spacing.md, gap: Spacing.sm },
+  took: { textAlign: 'center', color: AuroraColors.zoneMine },
+  credit: { textAlign: 'center' },
+  remove: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  removeText: { color: AuroraColors.danger },
+  dimmed: { opacity: 0.6 },
 });

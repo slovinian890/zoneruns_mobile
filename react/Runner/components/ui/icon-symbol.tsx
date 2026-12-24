@@ -4,12 +4,13 @@ import FontAwesome from '@expo/vector-icons/FontAwesome';
 import FontAwesome5 from '@expo/vector-icons/FontAwesome5';
 import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { ComponentProps } from 'react';
 import { OpaqueColorValue, type StyleProp, type TextStyle } from 'react-native';
 
 // Icon library type
-type IconLibrary = 'fa' | 'fa5' | 'fa6' | 'ion' | 'material';
+type IconLibrary = 'fa' | 'fa5' | 'fa6' | 'ion' | 'material' | 'mci';
 
 // Mapping from SF Symbol names to icon library + icon name
 type IconConfig = {
@@ -37,6 +38,7 @@ const ICON_MAPPING: Record<string, IconConfig> = {
   'exclamationmark.triangle.fill': { library: 'fa', name: 'exclamation-triangle' },
   'link': { library: 'fa', name: 'link' },
   'paperplane': { library: 'fa', name: 'paper-plane-o' },
+  'arrow.up.circle.fill': { library: 'fa', name: 'arrow-circle-up' },
   'music.note': { library: 'fa', name: 'music' },
   'minus': { library: 'fa', name: 'minus' },
   'pencil': { library: 'fa', name: 'pencil' },
@@ -66,6 +68,7 @@ const ICON_MAPPING: Record<string, IconConfig> = {
   'play.circle.fill': { library: 'fa', name: 'play-circle' },
   'camera.fill': { library: 'fa', name: 'camera' },
   'photo.fill': { library: 'fa', name: 'image' },
+  'trash': { library: 'fa', name: 'trash-o' },
   'trash.fill': { library: 'fa', name: 'trash' },
   'ghost.fill': { library: 'fa5', name: 'ghost' },
   
@@ -94,7 +97,10 @@ const ICON_MAPPING: Record<string, IconConfig> = {
   // Map & Location
   'location.fill': { library: 'fa', name: 'map-marker' },
   'map.fill': { library: 'fa', name: 'map' },
-  'hexagon.fill': { library: 'fa5', name: 'draw-polygon' },
+  'hexagon': { library: 'mci', name: 'hexagon-outline' },
+  'hexagon.fill': { library: 'mci', name: 'hexagon' },
+  'square.3.layers.3d': { library: 'fa5', name: 'layer-group' },
+  'location.north.fill': { library: 'fa', name: 'location-arrow' },
   
   // Lists & Navigation
   'list.bullet': { library: 'fa', name: 'list' },
@@ -113,6 +119,7 @@ const ICON_MAPPING: Record<string, IconConfig> = {
   'dot.radiowaves.left.and.right': { library: 'fa5', name: 'broadcast-tower' },
   'iphone.radiowaves.left.and.right': { library: 'material', name: 'vibration' },
   'sparkles': { library: 'ion', name: 'sparkles' },
+  'checkmark.seal.fill': { library: 'material', name: 'verified' },
   'doc.text.fill': { library: 'fa', name: 'file-text' },
 };
 
@@ -176,6 +183,15 @@ export function IconSymbol({ name, size = 24, color, style }: IconSymbolProps) {
       return (
         <MaterialIcons
           name={iconConfig.name as ComponentProps<typeof MaterialIcons>['name']}
+          size={size}
+          color={color as string}
+          style={style}
+        />
+      );
+    case 'mci':
+      return (
+        <MaterialCommunityIcons
+          name={iconConfig.name as ComponentProps<typeof MaterialCommunityIcons>['name']}
           size={size}
           color={color as string}
           style={style}

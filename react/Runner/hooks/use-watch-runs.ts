@@ -14,6 +14,7 @@ import {
 } from '@/services/healthImport/settings';
 import { syncNow } from '@/services/healthImport/sync';
 import type { PendingWatchRun } from '@/services/healthImport/types';
+import { showInfo } from '@/services/toast';
 
 /** How many runs there were when the review opened, and how many are done. */
 interface ReviewCount {
@@ -70,7 +71,7 @@ export function useWatchRuns() {
 
   const turnOn = async () => {
     if (!isAvailable()) {
-      Alert.alert('Not available', 'Apple Health isn’t available on this device.');
+      showInfo('Not available', 'Apple Health isn’t available on this device.');
       return;
     }
     const user = await getCurrentUser();
@@ -85,7 +86,7 @@ export function useWatchRuns() {
       // Apple Health never says whether reading was allowed, only that it was
       // asked. Finding nothing is the only sign, so this is a hint and not an error.
       if (ran && waiting.length === 0) {
-        Alert.alert('No runs found?', 'Check Health → Sharing → Apps → ZoneRuns to confirm access is turned on.');
+        showInfo('No runs found?', 'Check Health → Sharing → Apps → ZoneRuns to confirm access is turned on.');
       }
     } finally {
       setBusy(false);
@@ -121,7 +122,7 @@ export function useWatchRuns() {
     if (!enabled) {
       Alert.alert(
         'Apple Watch runs',
-        'ZoneRuns reads your outdoor runs and their GPS routes from Apple Health. That way runs you record on your Apple Watch, even without your phone, can be reviewed and claim territory. Nothing is saved or claimed until you choose to post each run.',
+        'ZoneRuns reads your outdoor runs and their GPS routes from Apple Health. That way runs you record on your Apple Watch, even without your phone, can be reviewed and take tiles. Nothing is saved until you choose to post each run.',
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Continue', onPress: () => void turnOn() },

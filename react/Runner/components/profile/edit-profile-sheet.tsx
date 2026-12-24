@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, View, type TextInputProps } from 'react-native';
+import { StyleSheet, View, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PillButton } from '@/components/profile/pill-button';
@@ -9,6 +9,8 @@ import { Input } from '@/components/ui/input';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import type { ProfileCard } from '@/services/profileCardService';
 import { updateProfile } from '@/services/profileService';
+import { showError } from '@/services/toast';
+import { blockedWordsMessage } from '@/services/wordFilter';
 
 export type ProfileTexts = Pick<ProfileCard, 'display_name' | 'username' | 'bio' | 'location'>;
 
@@ -90,7 +92,7 @@ export function EditProfileSheet({ visible, texts, onClose, onSaved }: EditProfi
       setUsernameError(USERNAME_TAKEN);
     } else {
       // Also for a taken username when the sheet was dragged shut meanwhile, or nobody would hear about it.
-      Alert.alert('Profile not saved', isTaken ? USERNAME_TAKEN : 'Check your connection and try again.');
+      showError('Profile not saved', isTaken ? USERNAME_TAKEN : (blockedWordsMessage(error) ?? 'Check your internet and try again.'));
     }
   };
 

@@ -92,14 +92,13 @@ export const getFeedPosts = async (
     const user = await getCurrentUser();
     console.log('[Feed] Current user:', user?.id ?? 'NOT LOGGED IN');
 
-    // 1. Posts with joined profile and run data
+    // 1. Posts with their author
     const { data, error, count } = await supabase
       .from('posts')
       .select(
         `
         *,
-        profiles:user_id (username, display_name, avatar_url),
-        runs:run_id (distance_km, duration, pace, run_date, run_time, trail_color:route_data->>trailColor)
+        profiles:user_id (username, display_name, avatar_url)
       `,
         { count: 'exact' }
       )
@@ -123,7 +122,6 @@ export const getFeedPosts = async (
         id: posts[0].id,
         type: posts[0].type,
         hasProfiles: !!posts[0].profiles,
-        hasRuns: !!posts[0].runs,
         run_id: posts[0].run_id,
       }));
     }
@@ -180,7 +178,8 @@ export const getFeedPosts = async (
       reactions: hasReactions ? (reactionCounts[post.id] ?? {}) : null,
       my_reaction: myReactions[post.id] ?? null,
       latest_comment: latestComments[post.id] ?? null,
-      run_card: post.run_id ? (runCards[post.run_id] ?? null) : null,
+      runs: runCards[post.run_id]?.run ?? null,
+      run_card: runCards[post.run_id] ?? null,
     } as PostWithAuthor));
 
     const totalCount = count ?? 0;
@@ -196,108 +195,6 @@ export const getFeedPosts = async (
     console.error('[Feed] Unexpected error:', err);
     const msg = err instanceof Error ? err.message : String(err);
     return { data: [], count: 0, page, limit, hasMore: false, error: msg };
-  }
-};
-
-/**
- * Get posts from followed users only
- */
-export const getFollowingFeed = async (
-  pagination: PaginationParams = {}
-): Promise<PaginatedResponse<PostWithAuthor>> => {
-  const { page = 1, limit = 20 } = pagination;
-  const offset = (page - 1) * limit;
-
-  try {
-    const user = await getCurrentUser();
-    if (!user) {
-      return { data: [], count: 0, page, limit, hasMore: false };
-    }
-
-    // Get list of users the current user follows
-    const { data: following } = await supabase
-      .from('followers')
-      .select('following_id')
-      .eq('follower_id', user.id);
-
-    const followingIds = following?.map(f => f.following_id) ?? [];
-    
-    // Include own posts in feed
-    followingIds.push(user.id);
-
-    if (followingIds.length === 0) {
-      return { data: [], count: 0, page, limit, hasMore: false };
-    }
-
-    // Get posts from followed users
-    const { data, error, count } = await supabase
-      .from('posts')
-      .select(`
-        *,
-        profiles:user_id (username, display_name, avatar_url),
-        runs:run_id (distance_km, duration, pace, route_data, run_date, run_time)
-      `, { count: 'exact' })
-      .in('user_id', followingIds)
-      .order('created_at', { ascending: false })
-      .range(offset, offset + limit - 1);
-
-    if (error) {
-      console.error('Get following feed error:', error);
-      return { data: [], count: 0, page, limit, hasMore: false };
-    }
-
-    const totalCount = count ?? 0;
-    return {
-      data: (data ?? []) as PostWithAuthor[],
-      count: totalCount,
-      page,
-      limit,
-      hasMore: offset + limit < totalCount,
-    };
-  } catch (error) {
-    console.error('Get following feed error:', error);
-    return { data: [], count: 0, page, limit, hasMore: false };
-  }
-};
-
-/**
- * Get a user's posts
- */
-export const getUserPosts = async (
-  userId: string,
-  pagination: PaginationParams = {}
-): Promise<PaginatedResponse<PostWithAuthor>> => {
-  const { page = 1, limit = 20 } = pagination;
-  const offset = (page - 1) * limit;
-
-  try {
-    const { data, error, count } = await supabase
-      .from('posts')
-      .select(`
-        *,
-        profiles:user_id (username, display_name, avatar_url),
-        runs:run_id (distance_km, duration, pace, route_data, run_date, run_time)
-      `, { count: 'exact' })
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false })
-      .range(offset, offset + limit - 1);
-
-    if (error) {
-      console.error('Get user posts error:', error);
-      return { data: [], count: 0, page, limit, hasMore: false };
-    }
-
-    const totalCount = count ?? 0;
-    return {
-      data: (data ?? []) as PostWithAuthor[],
-      count: totalCount,
-      page,
-      limit,
-      hasMore: offset + limit < totalCount,
-    };
-  } catch (error) {
-    console.error('Get user posts error:', error);
-    return { data: [], count: 0, page, limit, hasMore: false };
   }
 };
 

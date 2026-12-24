@@ -32,6 +32,7 @@ import {
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { getCachedCoins, getCurrentUserStats } from '@/services/statsService';
 import { MyHero } from '@/services/supabase';
+import { showError } from '@/services/toast';
 
 const RARITY_LABELS: Record<string, string> = {
   common: 'Common',
@@ -158,7 +159,7 @@ export default function HeroesScreen() {
       ponudiObjavo({ kind: 'unlocked', hero: junak });
     } else {
       oderRef.current?.calm();
-      Alert.alert(`${junak.name} wasn’t unlocked`, sporociloZaRazlog(rez.reason, rez.cost, rez.coins));
+      showError(`${junak.name} wasn’t unlocked`, sporociloZaRazlog(rez.reason, rez.cost, rez.coins));
     }
     setZaseden(false);
   };
@@ -185,7 +186,7 @@ export default function HeroesScreen() {
       if (novNivo >= HERO_TIER_COUNT) ponudiObjavo({ kind: 'maxed', hero: junak });
     } else {
       oderRef.current?.calm();
-      Alert.alert(`${junak.name} didn’t level up`, sporociloZaRazlog(rez.reason, rez.cost, rez.coins));
+      showError(`${junak.name} didn’t level up`, sporociloZaRazlog(rez.reason, rez.cost, rez.coins));
     }
     setZaseden(false);
   };
@@ -198,7 +199,7 @@ export default function HeroesScreen() {
     const rez = await setActiveHero(junak.hero_id);
     if (!rez.success) {
       setJunaki(prejsnji);
-      Alert.alert(`Couldn’t switch to ${junak.name}`, sporociloZaRazlog(rez.reason));
+      showError(`Couldn’t switch to ${junak.name}`, sporociloZaRazlog(rez.reason));
     }
   };
 

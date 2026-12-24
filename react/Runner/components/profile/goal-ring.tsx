@@ -10,7 +10,6 @@ import { formatKm } from '@/services/runProgress';
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 const FILL_TIMING = { duration: 400, easing: Easing.bezier(0.23, 1, 0.32, 1) };
-const MIN_LABEL_SIZE = 9;
 
 interface GoalRingProps {
   km: number;
@@ -47,8 +46,7 @@ export function GoalRing({ km, goalKm, size, strokeWidth }: GoalRingProps) {
   }));
 
   const hasGoal = goalKm > 0;
-  const numberSize = size * 0.24;
-  const labelSize = Math.max(MIN_LABEL_SIZE, size * 0.1);
+  const numberSize = size * 0.27;
   const circle = { cx: size / 2, cy: size / 2, r: radius, stroke: AuroraColors.zoneMine, strokeWidth, fill: 'none' };
 
   return (
@@ -73,14 +71,6 @@ export function GoalRing({ km, goalKm, size, strokeWidth }: GoalRingProps) {
           adjustsFontSizeToFit
           style={[styles.number, { fontSize: numberSize, lineHeight: numberSize * 1.15 }]}>
           {formatKm(km)}
-        </ThemedText>
-        <ThemedText
-          variant="secondary"
-          allowFontScaling={false}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          style={{ fontSize: labelSize, lineHeight: labelSize * 1.25 }}>
-          {hasGoal ? `of ${formatKm(goalKm)} km` : 'km'}
         </ThemedText>
       </View>
     </View>

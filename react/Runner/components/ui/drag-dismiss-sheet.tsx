@@ -13,6 +13,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { ToastHost } from '@/components/ui/toast-host';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { useAndroidKeyboardOverlap } from '@/hooks/use-android-keyboard-overlap';
 
@@ -177,6 +178,7 @@ function SheetContent({ onClose, header, children, contentContainerStyle }: Omit
           </GestureDetector>
         </Animated.View>
       </GestureDetector>
+      <ToastHost />
     </GestureHandlerRootView>
   );
 }

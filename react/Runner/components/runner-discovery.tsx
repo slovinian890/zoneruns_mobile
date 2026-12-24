@@ -4,13 +4,14 @@
  */
 import { ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 
+import { RunnerAvatar, RunnerName } from '@/components/runner-look';
 import { ThemedText } from '@/components/themed-text';
-import { Avatar } from '@/components/ui/avatar';
 import { GlassCard } from '@/components/ui/glass-card';
-import { ListRow } from '@/components/ui/list-row';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { formatTimeAgo } from '@/services/formatTimeAgo';
-import type { RunnerSummary, SuggestedRunner, TopRunner } from '@/services/runnerDiscoveryService';
+import type { TileBoardEntry } from '@/services/leaderboardService';
+import type { RunnerSummary, SuggestedRunner } from '@/services/runnerDiscoveryService';
+import { formatTileChange, formatTiles } from '@/services/tiles';
 
 const nameOf = (runner: RunnerSummary) => runner.display_name || runner.username;
 
@@ -30,8 +31,8 @@ export function SuggestedRunnersCard({ runners, followedIds, onPressRunner, onFo
           const followed = followedIds.has(runner.id);
           return (
             <TouchableOpacity key={runner.id} style={styles.tile} activeOpacity={0.8} onPress={() => onPressRunner(runner.id)}>
-              <Avatar uri={runner.avatar_url} size={56} />
-              <ThemedText type="bodyBold" numberOfLines={1} style={styles.tileName}>{nameOf(runner)}</ThemedText>
+              <RunnerAvatar userId={runner.id} uri={runner.avatar_url} size={56} />
+              <RunnerName userId={runner.id} type="bodyBold" containerStyle={styles.tileName}>{nameOf(runner)}</RunnerName>
               <ThemedText type="caption" variant="muted" numberOfLines={1}>Ran {formatTimeAgo(runner.lastRunAt)}</ThemedText>
               <TouchableOpacity
                 style={[styles.followButton, followed && styles.followButtonDone]}
@@ -58,32 +59,40 @@ export function SuggestedRunnersCard({ runners, followedIds, onPressRunner, onFo
 }
 
 interface TopRunnersCardProps {
-  runners: TopRunner[];
+  runners: TileBoardEntry[];
+  myId: string | null;
   period: 'week' | 'all-time';
   onPressRunner: (userId: string) => void;
   onSeeAll: () => void;
 }
 
-export function TopRunnersCard({ runners, period, onPressRunner, onSeeAll }: TopRunnersCardProps) {
+export function TopRunnersCard({ runners, myId, period, onPressRunner, onSeeAll }: TopRunnersCardProps) {
   return (
-    <GlassCard style={styles.card}>
+    <GlassCard>
       <View style={styles.titleRow}>
-        <ThemedText type="h3" style={styles.title}>
-          {period === 'week' ? 'Top runners this week' : 'Top runners'}
+        <ThemedText type="bodyBold" style={styles.title} accessibilityRole="header">
+          {period === 'week' ? 'This week' : 'Most tiles'}
         </ThemedText>
-        <TouchableOpacity onPress={onSeeAll} hitSlop={12} accessibilityRole="button" accessibilityLabel="See full leaderboard">
+        <TouchableOpacity onPress={onSeeAll} hitSlop={12} accessibilityRole="button" accessibilityLabel="See all ranks">
           <ThemedText type="bodySmall" variant="secondary">See all</ThemedText>
         </TouchableOpacity>
       </View>
       {runners.map((runner) => (
-        <ListRow
+        <TouchableOpacity
           key={runner.id}
-          avatarUri={runner.avatar_url}
-          title={`${runner.rank}. ${nameOf(runner)}`}
-          subtitle={`@${runner.username}`}
-          trailing={<ThemedText type="bodySmall">{runner.area}</ThemedText>}
+          style={styles.topRow}
+          activeOpacity={0.7}
           onPress={() => onPressRunner(runner.id)}
-        />
+          accessibilityRole="button">
+          <ThemedText type="body" variant="secondary" style={styles.place}>{runner.rank}</ThemedText>
+          <RunnerAvatar userId={runner.id} uri={runner.avatarUrl} size={32} />
+          <RunnerName userId={runner.id} type="body" containerStyle={styles.title}>
+            {runner.id === myId ? 'You' : runner.name}
+          </RunnerName>
+          <ThemedText type="bodyBold" style={styles.tiles}>
+            {period === 'week' ? formatTileChange(runner.tiles) : formatTiles(runner.tiles)}
+          </ThemedText>
+        </TouchableOpacity>
       ))}
     </GlassCard>
   );
@@ -99,6 +108,9 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.xs,
   },
   title: { flex: 1 },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, minHeight: 46 },
+  place: { minWidth: 16, fontVariant: ['tabular-nums'] },
+  tiles: { fontVariant: ['tabular-nums'] },
   carouselTitle: { paddingHorizontal: Spacing.md, paddingTop: Spacing.md },
   carousel: { padding: Spacing.md, gap: Spacing.sm },
   tile: {

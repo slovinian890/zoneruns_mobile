@@ -9,6 +9,7 @@ import {
   blockUser,
   reportContent,
 } from '@/services/moderationService';
+import { showError, showSuccess } from '@/services/toast';
 
 type ReportTarget = {
   contentType: ReportedContentType;
@@ -31,12 +32,8 @@ export const showReportDialog = (target: ReportTarget): void => {
       text: reason,
       onPress: async () => {
         const result = await reportContent({ ...target, reason });
-        Alert.alert(
-          result.success ? 'Thanks for reporting' : 'Report failed',
-          result.success
-            ? 'We will review it and remove anything that breaks our rules.'
-            : result.error || 'Please try again.'
-        );
+        if (result.success) showSuccess('Thanks for reporting', 'We will review it and remove anything that breaks our rules.');
+        else showError('Your report wasn’t sent', result.error || 'Check your internet and try again.');
       },
     })),
     { text: 'Cancel', style: 'cancel' as const },
@@ -56,7 +53,7 @@ export const showBlockDialog = (userId: string, name: string, onBlocked?: () => 
         onPress: async () => {
           const result = await blockUser(userId);
           if (!result.success) {
-            Alert.alert('Block failed', result.error || 'Please try again.');
+            showError('They aren’t blocked yet', result.error || 'Check your internet and try again.');
             return;
           }
           onBlocked?.();

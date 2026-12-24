@@ -10,9 +10,11 @@ import {
 } from 'react-native';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { ThemedView } from '@/components/themed-view';
+import { RunnerName } from '@/components/runner-look';
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { SkeletonRows } from '@/components/ui/skeleton';
 import { AuroraColors, Colors, Spacing, BorderRadius } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -24,12 +26,12 @@ import {
 } from '@/services/groupMessagesService';
 import { getGroup } from '@/services/groupsService';
 import { getCurrentUser } from '@/services/authService';
+import { markGroupChatSeen } from '@/services/notificationCountsService';
 import { Group, GroupMessage, GroupMessageWithAuthor } from '@/services/supabase';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { showModerationMenu } from '@/components/moderation-actions';
 
 export default function GroupChatScreen() {
-  const headerTopPadding = useHeaderTopPadding();
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'light'];
   const isDark = colorScheme === 'dark';
@@ -87,6 +89,11 @@ export default function GroupChatScreen() {
     };
   }, [groupId, pomakniNaKonec]);
 
+  // Every message that's on the screen now has been seen.
+  useEffect(() => {
+    if (!nalaganje && groupId && trenutniUporabnikId) void markGroupChatSeen(trenutniUporabnikId, groupId);
+  }, [nalaganje, groupId, trenutniUporabnikId, sporocila]);
+
   useEffect(() => {
     if (!nalaganje) pomakniNaKonec();
   }, [nalaganje, pomakniNaKonec]);
@@ -139,9 +146,9 @@ export default function GroupChatScreen() {
         }
         style={[styles.bubbleRow, jeMoje ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
         {!jeMoje && (
-          <ThemedText type="caption" variant="muted" style={styles.senderName}>
+          <RunnerName userId={item.sender_id} type="caption" variant="muted" containerStyle={styles.senderName}>
             {imePosiljatelja}
-          </ThemedText>
+          </RunnerName>
         )}
         <View
           style={[
@@ -163,27 +170,11 @@ export default function GroupChatScreen() {
 
   return (
     <ThemedView style={styles.container}>
-      <View style={[styles.header, { paddingTop: headerTopPadding, backgroundColor: isDark ? colors.card : colors.backgroundSecondary, borderBottomColor: colors.border }]}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.headerBtn}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Go back">
-          <IconSymbol name="chevron.left" size={22} color={colors.text} />
-        </TouchableOpacity>
-        <View style={styles.headerCenter}>
-          {skupina && <View style={[styles.colorDot, { backgroundColor: skupina.color }]} />}
-          <ThemedText type="bodyBold" numberOfLines={1}>{skupina?.name || 'Group'}</ThemedText>
-        </View>
-        <View style={styles.headerBtn} />
-      </View>
+      <ScreenHeader title={skupina?.name || 'Group'} onBack={() => router.back()} />
 
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
         {nalaganje ? (
-          <View style={styles.emptyState}>
-            <ThemedText type="body" variant="secondary">Loading...</ThemedText>
-          </View>
+          <SkeletonRows />
         ) : (
           <FlatList
             ref={listRef}

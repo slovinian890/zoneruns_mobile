@@ -6,139 +6,71 @@ function result(overrides: Partial<ClaimTerritoryResult> = {}): ClaimTerritoryRe
 }
 
 describe('territoryResultMessage', () => {
-  it('returns null for a path-mode claim that added zero new hexes', () => {
+  it('says nothing when the run changed nothing', () => {
     expect(territoryResultMessage(result({ claim_mode: 'path', claimed_hex_count: 0 }), false)).toBeNull();
   });
 
-  it('reports a path-mode claim with hexes gained', () => {
-    const r = territoryResultMessage(result({ claim_mode: 'path', claimed_hex_count: 4 }), false);
-    expect(r?.title).toBe('Territory claimed! 🏴');
-    expect(r?.message).toBe('Claimed 4 zones along your path!');
+  it('says how many tiles a run took, along its path or inside a loop', () => {
+    expect(territoryResultMessage(result({ claim_mode: 'path', claimed_hex_count: 4 }), false)).toEqual({ title: 'You took 4 tiles', message: '' });
+    expect(territoryResultMessage(result({ claimed_area_m2: 7020, claimed_hex_count: 1 }), false)?.title).toBe('You took 1 tile');
   });
 
-  it('singularizes "zone" for exactly one path-mode hex', () => {
-    const r = territoryResultMessage(result({ claim_mode: 'path', claimed_hex_count: 1 }), false);
-    expect(r?.message).toContain('1 zone ');
-    expect(r?.message).not.toContain('1 zones');
+  it('works the tiles out of the area when the server sends no count', () => {
+    expect(territoryResultMessage(result({ claimed_area_m2: 7020 }), false)?.title).toBe('You took 3 tiles');
   });
 
-  it('appends the night-bonus line for a path-mode claim', () => {
-    const r = territoryResultMessage(result({ claim_mode: 'path', claimed_hex_count: 2, night_bonus: true }), false);
-    expect(r?.message).toContain('🌙 Night run bonus — captured at +2 levels!');
+  it('still reports a run that only weakened, cleared or raised tiles', () => {
+    const weakened = territoryResultMessage(result({ claim_mode: 'path', claimed_hex_count: 0, weakened_count: 1 }), false);
+    expect(weakened).toEqual({ title: 'Your run counted', message: 'You weakened 1 tile of other runners.' });
+    const cleared = territoryResultMessage(result({ claimed_hex_count: 0, stolen: [{ user_id: 'v1', area_m2: 150, zones_lost: 1 }] }), false);
+    expect(cleared?.message).toBe('You cleared 1 tile from another runner. Nobody owns it now.');
+    expect(territoryResultMessage(result({ claimed_hex_count: 0, leveled_up_hex_count: 2 }), false)?.message).toBe('2 tiles of yours went up a level.');
   });
 
-  // 031_path_mode_contests_enemy_hexes.sql: a path claim can now weaken or
-  // neutralize an enemy hex it crosses, not just a closed loop — the message
-  // must surface that instead of going silent just because no new ground
-  // was gained.
-  it('reports a path-mode claim that only weakened an enemy hex (no new ground gained)', () => {
-    const r = territoryResultMessage(result({ claim_mode: 'path', claimed_hex_count: 0, weakened_count: 1 }), false);
-    expect(r).not.toBeNull();
-    expect(r?.message).toBe('⚔️ Weakened 1 enemy zone!');
-  });
-
-  it('pluralizes "enemy zones" for a path-mode claim that weakened more than one', () => {
-    const r = territoryResultMessage(result({ claim_mode: 'path', claimed_hex_count: 0, weakened_count: 3 }), false);
-    expect(r?.message).toContain('⚔️ Weakened 3 enemy zones!');
-  });
-
-  it('reports a path-mode claim that neutralized an enemy hex down to unclaimed', () => {
-    const r = territoryResultMessage(
-      result({ claim_mode: 'path', claimed_hex_count: 0, stolen: [{ user_id: 'victim-1', area_m2: 150, zones_lost: 1 }] }),
-      false,
-    );
-    expect(r?.message).toBe('💥 Cleared 1 zone from an opponent — now unclaimed.');
-  });
-
-  it('combines gained, weakened, and bounty lines on a single path-mode claim', () => {
-    const r = territoryResultMessage(
-      result({ claim_mode: 'path', claimed_hex_count: 2, weakened_count: 1, bounty_earned: 10 }),
-      false,
-    );
-    expect(r?.message).toBe('Claimed 2 zones along your path!\n⚔️ Weakened 1 enemy zone!\n+10 bounty coins for hexes cleared! 🎯');
-  });
-
-  it('reports a plain loop claim with no stolen territory', () => {
-    const r = territoryResultMessage(result({ claimed_area_m2: 450 }), false);
-    expect(r?.message).toBe('Claimed 450 m² of territory!');
-  });
-
-  it('counts the zones captured and weakened by a loop claim', () => {
-    const r = territoryResultMessage(result({ claimed_area_m2: 450, claimed_hex_count: 3, weakened_count: 2 }), false);
-    expect(r?.message).toBe('Claimed 450 m² of territory (3 zones)!\n⚔️ Weakened 2 enemy zones!');
-  });
-
-  it('describes territory stolen from a single opponent', () => {
-    const r = territoryResultMessage(
-      result({ claimed_area_m2: 900, stolen: [{ user_id: 'victim-1', area_m2: 300, zones_lost: 2 }] }),
-      false,
-    );
-    expect(r?.message).toBe('Claimed 900 m² of territory!\n💥 Cleared 300 m² (2 zones) from an opponent — now unclaimed.');
-  });
-
-  it('describes territory stolen from multiple opponents', () => {
+  it('puts everything that happened on its own line', () => {
     const r = territoryResultMessage(
       result({
-        claimed_area_m2: 900,
+        claimed_hex_count: 2,
+        weakened_count: 3,
+        bounty_earned: 10,
+        night_bonus: true,
         stolen: [
-          { user_id: 'victim-1', area_m2: 300, zones_lost: 2 },
-          { user_id: 'victim-2', area_m2: 150, zones_lost: 1 },
+          { user_id: 'v1', area_m2: 300, zones_lost: 2 },
+          { user_id: 'v2', area_m2: 150, zones_lost: 1 },
         ],
       }),
       false,
     );
-    expect(r?.message).toContain('💥 Cleared 450 m² (3 zones) from 2 opponents — now unclaimed.');
+    expect(r?.title).toBe('You took 2 tiles');
+    expect(r?.message.split('\n')).toEqual([
+      'You weakened 3 tiles of other runners.',
+      'You cleared 3 tiles from 2 runners. Nobody owns them now.',
+      '+10 coins from a bounty.',
+      'Night run: your new tiles start 2 levels higher.',
+    ]);
   });
 
-  it('appends the bounty-earned line when present', () => {
-    const r = territoryResultMessage(result({ claimed_area_m2: 300, bounty_earned: 25 }), false);
-    expect(r?.message).toContain('+25 bounty coins for hexes cleared! 🎯');
+  it('leaves the bounty out when nothing was earned', () => {
+    expect(territoryResultMessage(result({ claimed_hex_count: 2, bounty_earned: 0 }), false)?.message).toBe('');
   });
 
-  it('omits the bounty line when bounty_earned is 0 or absent', () => {
-    expect(territoryResultMessage(result({ claimed_area_m2: 300, bounty_earned: 0 }), false)?.message).not.toContain('bounty coins');
-    expect(territoryResultMessage(result({ claimed_area_m2: 300 }), false)?.message).not.toContain('bounty coins');
+  it('warns about a used-up ghost run only when one was asked for and refused', () => {
+    const message = (ghostActive: boolean, requested: boolean) =>
+      territoryResultMessage(result({ claimed_hex_count: 2, ghost_active: ghostActive }), requested)?.message;
+    expect(message(false, true)).toContain('already used today’s ghost run');
+    expect(message(false, false)).toBe('');
+    expect(message(true, true)).toBe('');
   });
 
-  it('appends the night-bonus line for a loop claim', () => {
-    const r = territoryResultMessage(result({ claimed_area_m2: 300, night_bonus: true }), false);
-    expect(r?.message).toContain('🌙 Night run bonus — new cells captured at +2 levels!');
+  it('explains the reasons a runner can do something about', () => {
+    expect(territoryResultMessage(result({ success: false, reason: 'daily_limit_reached' }), false)?.title).toBe('No competitive runs left');
+    expect(territoryResultMessage(result({ success: false, reason: 'too_few_points' }), false)?.title).toBe('This run can’t take tiles');
   });
 
-  it('warns that an already-used ghost run was visible, only when ghost was requested but not active', () => {
-    const r = territoryResultMessage(result({ claimed_area_m2: 300, ghost_active: false }), true);
-    expect(r?.message).toContain('Ghost run was already used today');
-  });
-
-  it('does not warn about ghost visibility when ghost was not requested', () => {
-    const r = territoryResultMessage(result({ claimed_area_m2: 300, ghost_active: false }), false);
-    expect(r?.message).not.toContain('Ghost run was already used today');
-  });
-
-  it('does not warn about ghost visibility when the ghost run was actually active', () => {
-    const r = territoryResultMessage(result({ claimed_area_m2: 300, ghost_active: true }), true);
-    expect(r?.message).not.toContain('Ghost run was already used today');
-  });
-
-  it('reports the daily-limit-reached reason', () => {
-    const r = territoryResultMessage(result({ success: false, reason: 'daily_limit_reached' }), false);
-    expect(r?.title).toBe('No competitive runs left');
-  });
-
-  it('reports the too-few-points reason', () => {
-    const r = territoryResultMessage(result({ success: false, reason: 'too_few_points' }), false);
-    expect(r?.title).toBe("Couldn't claim that run");
-  });
-
-  it('returns null for internal-guard reasons that should never surface to the user', () => {
-    expect(territoryResultMessage(result({ success: false, reason: 'already_claimed' }), false)).toBeNull();
-    expect(territoryResultMessage(result({ success: false, reason: 'run_not_found' }), false)).toBeNull();
-    expect(territoryResultMessage(result({ success: false, reason: 'not_owner' }), false)).toBeNull();
-    expect(territoryResultMessage(result({ success: false }), false)).toBeNull();
-  });
-
-  it('returns null for the newer imported-run-only reasons (handled by the review popup itself before Post)', () => {
-    expect(territoryResultMessage(result({ success: false, reason: 'too_old' }), false)).toBeNull();
+  it('says nothing for internal checks and for reasons the watch popup explains itself', () => {
+    for (const reason of ['already_claimed', 'run_not_found', 'not_owner', 'too_old', undefined] as const) {
+      expect(territoryResultMessage(result({ success: false, reason }), false)).toBeNull();
+    }
   });
 });
 

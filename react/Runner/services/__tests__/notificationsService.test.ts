@@ -13,7 +13,7 @@ jest.mock('expo-location', () => ({}));
 jest.mock('expo-constants', () => ({ expoConfig: null }));
 jest.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
 jest.mock('../supabase', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }));
-jest.mock('../territoryService', () => ({ formatArea: (m2: number) => `${m2} m²` }));
+
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn(async () => null),
   setItem: jest.fn(async () => undefined),
@@ -63,13 +63,13 @@ describe('registerForAttackPushNotifications', () => {
 describe('formatMissedAttacks', () => {
   it('words a single attack like the live alert', () => {
     expect(formatMissedAttacks([attack({ place_label: 'Tivoli Park' })])).toBe(
-      "Marko just took 100 m² near Tivoli Park from you — and they're not stopping!",
+      "Marko just took 1 tile near Tivoli Park from you",
     );
   });
 
   it('adds several up and names the latest attacker', () => {
     expect(formatMissedAttacks([attack({ attacker_display_name: 'Ana' }), attack({ area_m2: 250 })])).toBe(
-      'You lost 350 m² in 2 attacks while you were away. The latest was by Ana.',
+      'You lost 1 tile in 2 attacks while you were away. The latest was by Ana.',
     );
   });
 });

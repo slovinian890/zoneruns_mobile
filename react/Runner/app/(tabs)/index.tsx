@@ -1,77 +1,36 @@
-import {
-  StyleSheet,
-  View,
-  ActivityIndicator,
-  TouchableOpacity,
-  Alert,
-  Linking,
-  Image,
-  Platform,
-} from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { ActivityIndicator, Alert, Linking, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useIsFocused } from '@react-navigation/native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as Location from 'expo-location';
-import * as Haptics from '@/services/haptics';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
-import { BlurView } from 'expo-blur';
-import { ThemedView } from '@/components/themed-view';
-import { ThemedText } from '@/components/themed-text';
+
 import { useAmbientVariant } from '@/components/ambient-background';
-import { Spacing, AuroraColors, Shadows, Colors } from '@/constants/theme';
-import { IconSymbol } from '@/components/ui/icon-symbol';
-import { GradientButton } from '@/components/ui/gradient-button';
-import { SegmentedControl } from '@/components/ui/segmented-control';
-import { StatBlock } from '@/components/ui/stat-block';
-import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
-import RunningMap from '@/components/running-map';
-import RunCountdown from '@/components/run-countdown';
-import HexBattleMap from '@/components/hex-battle-map';
-import { MapSpot, parseMapSpot, type MapJumpParams } from '@/components/profile/map-spot';
-import HexActionModal from '@/components/hex-action-modal';
-import BountyAmountModal from '@/components/bounty-amount-modal';
-import BountySelectionBar from '@/components/bounty-selection-bar';
-import { createRun, secondsToInterval, calculatePace, localDateYmd } from '@/services/runsService';
-import { updateUserStatsAfterRun, checkAndAwardAchievements, getCurrentUserStats, getCachedCoins } from '@/services/statsService';
-import { getCurrentUser } from '@/services/authService';
-import { Run, RouteData, HexCell, HexHeatCell, ClaimTerritoryResult, MyActiveGroup } from '@/services/supabase';
-import { getMyActiveGroup } from '@/services/groupsService';
-import { getCurrentProfile, getCachedIsPremium } from '@/services/profileService';
+import { MapSheet } from '@/components/map/map-sheet';
+import { RunMap } from '@/components/map/run-map';
+import { toTilesMessage } from '@/components/map/tile-data';
 import PostRunModal from '@/components/post-run-modal';
-import { getTrailColor, DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
-import { startTrackingRunning, stopTrackingRunning, updateRunningTrack } from '@/services/presenceService';
-import { isSpotifyConnected, getCurrentlyPlayingTrack, SpotifyTrack } from '@/services/spotifyService';
-import {
-  getHexesInBounds,
-  getHexHeatInBounds,
-  getMyTerritoryStats,
-  isLoopReady,
-  fortifyHex,
-  placeBounty,
-  cancelMyBounty,
-  hexCellKey,
-  toggleBountyHex,
-  latLngToHexCell,
-  isHexAlly,
-  distanceMeters,
-  MAX_HEX_LEVEL,
-  MAX_BOUNTY_HEXES,
-  HexCellId,
-} from '@/services/territoryService';
-import { coinsForDistance } from '@/services/coinsService';
+import { GroupPicker } from '@/components/run/group-picker';
+import { RunIdle } from '@/components/run/run-idle';
+import { RunLive } from '@/components/run/run-live';
+import RunCountdown from '@/components/run-countdown';
+import { ThemedText } from '@/components/themed-text';
+import { Button } from '@/components/ui/button';
+import { IconSymbol } from '@/components/ui/icon-symbol';
+import { AuroraColors, Spacing } from '@/constants/theme';
+import { useMapTiles } from '@/hooks/use-map-tiles';
+import { useMyProgress } from '@/hooks/use-my-progress';
 import { getAppSettings } from '@/services/appSettings';
-import { getCachedJSON, setCachedJSON } from '@/services/localCache';
-import {
-  startBackgroundLocationTracking,
-  stopBackgroundLocationTracking,
-  setBackgroundLocationListener,
-  getCachedLocation,
-  cacheLocation,
-} from '@/services/locationTask';
-import { watchLiveLocation } from '@/services/liveLocation';
+import { getCurrentUser } from '@/services/authService';
+import { getMyWeek } from '@/services/myProgress';
+import { coinsForDistance } from '@/services/coinsService';
 import { watchConnection } from '@/services/connectionWatch';
+import { setCurrentLocation } from '@/services/currentLocation';
 import { startTrack, resumeTrack, trackFix, shouldDisplayFix, TrackState } from '@/services/gpsTracking';
+import { getMyActiveGroup } from '@/services/groupsService';
+import * as Haptics from '@/services/haptics';
+import { watchLiveLocation } from '@/services/liveLocation';
 import {
   showLiveRunNotification,
   dismissLiveRunNotification,
@@ -80,7 +39,23 @@ import {
   addResumeRunActionListener,
   setLiveRunPlaybackState,
 } from '@/services/liveRunNotificationService';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import {
+  startBackgroundLocationTracking,
+  stopBackgroundLocationTracking,
+  setBackgroundLocationListener,
+  getCachedLocation,
+  cacheLocation,
+} from '@/services/locationTask';
+import { startTrackingRunning, stopTrackingRunning, updateRunningTrack } from '@/services/presenceService';
+import { getCurrentProfile, getCachedIsPremium } from '@/services/profileService';
+import { setRunActive } from '@/services/runActivity';
+import { createRun, secondsToInterval, calculatePace, localDateYmd } from '@/services/runsService';
+import { isSpotifyConnected, getCurrentlyPlayingTrack, SpotifyTrack } from '@/services/spotifyService';
+import { updateUserStatsAfterRun, checkAndAwardAchievements, getCurrentUserStats, getCachedCoins } from '@/services/statsService';
+import type { ClaimTerritoryResult, MyActiveGroup, RouteData, Run } from '@/services/supabase';
+import { distanceMeters, hexCellKey, isLoopReady, latLngToHexCell } from '@/services/territoryService';
+import { showInfo, showError, showSuccess } from '@/services/toast';
+import { getTrailColor, DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
 
 // Ignore position changes smaller than this (meters) on the map, so a phone
 // lying still doesn't re-render the whole screen every second.
@@ -90,48 +65,16 @@ const MIN_PREMIK_PRIKAZA_M = 1;
 // Older than this it still paints the map, but can't unlock Start run.
 const NAJVECJA_STAROST_PRVE_LOKACIJE_MS = 15_000;
 
-// Last-known hex grid for the Compete screen — painted immediately on entry
-// (stale by however long since the last visit) while the real fetch below
-// corrects it a moment later. Without this, every entry into Compete sits
-// on a neutral-looking map until get_hexes_in_bounds round-trips, which
-// reads as "my/others' tiles take forever to show up" even though the data
-// itself was already loaded a minute ago.
-const HEX_CELLS_CACHE_KEY = 'compete_hex_cells';
-
-function sporociloZaNapakoPolja(reason?: string): string {
-  switch (reason) {
-    case 'not_owner':
-      return "This hex isn't yours.";
-    case 'max_level':
-      return 'This hex is already fully fortified.';
-    case 'insufficient_coins':
-      return "You don't have enough coins.";
-    default:
-      return 'Something went wrong.';
-  }
-}
-
-function sporociloZaNapakoNagrade(reason?: string): string {
-  switch (reason) {
-    case 'invalid_target':
-      return 'You can only place a bounty on hexes claimed by opponents.';
-    case 'insufficient_coins':
-      return "You don't have enough coins.";
-    case 'amount_too_small':
-      return 'The amount is too small for the number of hexes selected.';
-    case 'invalid_hex_count':
-      return `You can pick between 1 and ${MAX_BOUNTY_HEXES} hexes.`;
-    default:
-      return 'Something went wrong. Check your internet connection and try again.';
-  }
-}
+// The map moves every second during a run. Tiles that far old are still fine
+// then: new ones come as soon as the runner leaves the loaded area.
+const STAROST_POLJ_MS = 10 * 60_000;
 
 // ── View modes ──
-type Nacin = 'idle' | 'running' | 'compete';
+type Nacin = 'idle' | 'running';
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
-  const headerTopPadding = useHeaderTopPadding();
+  const jeNaZaslonu = useIsFocused();
   const usmerjevalnik = useRouter();
 
   // ── GPS & permissions ──
@@ -224,42 +167,22 @@ export default function HomeScreen() {
   // ── Trail color ──
   const [barvaSled, setBarvaSled] = useState<string>(DEFAULT_TRAIL_COLOR);
 
-  // ── Competition state ──
-  // Same hex grid backs both the Solo and Groups views on the Compete screen
-  // — get_hexes_in_bounds already carries each cell's clan ownership (see
-  // migrations/017_clan_hex_warfare.sql), so there's no separate
-  // group-territory fetch anymore; HexBattleMap's viewMode just changes how
-  // it's colored (see hex-battle-map.tsx).
-  const [hexCelice, setHexCelice] = useState<HexCell[]>([]);
-  const [mojihPolj, setMojihPolj] = useState(0);
+  // ── Tiles on the map ──
+  const { tiles, showArea, reload: osveziPolja } = useMapTiles({ maxAgeMs: STAROST_POLJ_MS });
   const [uporabnikId, setUporabnikId] = useState<string>('');
-  const [pogledOzemlja, setPogledOzemlja] = useState<'posamezniki' | 'skupine'>('posamezniki');
-  // The clan (if any) your runs currently claim/heal hexes for — see
-  // set_active_group / migrations/017_clan_hex_warfare.sql. Null = solo.
-  const [mojKlan, setMojKlan] = useState<MyActiveGroup | null>(null);
-  // Someone's territory to open the map on ("Show on the map" on a profile).
-  // Null = the map opens around the runner, as usual.
-  const [zarisceKarte, setZarisceKarte] = useState<MapSpot | null>(null);
-  const zadnjiOkvirRef = useRef<{ minLat: number; maxLat: number; minLng: number; maxLng: number } | null>(null);
-  // ── Premium ──
-  // Gates: unlimited Ghost Run, the hot-zones heat overlay below, and (server-side
-  // only, see groupsService.ts) a bigger clan cap. See migrations/023_premium_subscription.sql.
-  const [jePremium, setJePremium] = useState(false);
-  const [pokaziVroceObmocje, setPokaziVroceObmocje] = useState(false);
-  const [hexVroceObmocje, setHexVroceObmocje] = useState<HexHeatCell[]>([]);
+  // The group (if any) your runs currently take and heal tiles for — see
+  // set_active_group / migrations/017_clan_hex_warfare.sql. Null = yourself.
+  const [mojaSkupina, setMojaSkupina] = useState<MyActiveGroup | null>(null);
+  const [izbiraSkupine, setIzbiraSkupine] = useState(false);
 
-  // ── Fortify & bounty on the competition map ──
+  // ── Around the map ──
+  const { progress: napredek, reload: osveziNapredek } = useMyProgress();
   const [mojiKovanci, setMojiKovanci] = useState(0);
-  const [nacinIzbire, setNacinIzbire] = useState(false);
-  const [izbranaPoljaNagrade, setIzbranaPoljaNagrade] = useState<HexCellId[]>([]);
-  const [tezavaIzbire, setTezavaIzbire] = useState<string | null>(null);
-  // What the amount popup is for: the hexes picked on the map, or the single one tapped.
-  const [poljaZaNagrado, setPoljaZaNagrado] = useState<HexCellId[]>([]);
-  const nagradaPoZaprtjuRef = useRef(false);
-  const [aktivnoPolje, setAktivnoPolje] = useState<HexCell | null>(null);
-  const [prikaziModalPolja, setPrikaziModalPolja] = useState(false);
-  const [prikaziModalNagrade, setPrikaziModalNagrade] = useState(false);
-  const [obdelavaPolja, setObdelavaPolja] = useState(false);
+  // Premium: unlimited Ghost Runs. See migrations/023_premium_subscription.sql.
+  const [jePremium, setJePremium] = useState(false);
+  const [visinaZgoraj, setVisinaZgoraj] = useState(0);
+  const [visinaSpodaj, setVisinaSpodaj] = useState(0);
+  const [dotikiLociraj, setDotikiLociraj] = useState(0);
 
   // ── Load user data & trail color on focus ──
   useFocusEffect(
@@ -275,34 +198,23 @@ export default function HomeScreen() {
       getCurrentUser().then((u) => {
         if (u) setUporabnikId(u.id);
       });
-      getMyActiveGroup().then(setMojKlan);
+      getMyActiveGroup().then(setMojaSkupina);
       getCurrentUserStats().then((rezultat) => {
         const danes = new Date().toISOString().split('T')[0];
         setDuhTekZeUporabljenDanes(!!rezultat.success && rezultat.stats?.last_ghost_run_date === danes);
         if (rezultat.success && rezultat.stats) setMojiKovanci(rezultat.stats.coins ?? 0);
       });
       getCurrentProfile().then((rezultat) => setJePremium(!!rezultat.profile?.is_premium));
-    }, []),
+      // The Map tab, a new skin or a rival may have changed the tiles meanwhile.
+      void osveziPolja();
+    }, [osveziPolja]),
   );
 
-  // ── Breathing animation for the active timer ──
-  const dihalniPulz = useSharedValue(1);
-
+  // Nothing outside this tab may get in the way of a run (see FloatingTabBar).
   useEffect(() => {
-    if (nacin === 'running' && !pavzirano) {
-      dihalniPulz.value = withRepeat(
-        withTiming(1.05, { duration: 1500, easing: Easing.inOut(Easing.ease) }),
-        -1,
-        true,
-      );
-    } else {
-      dihalniPulz.value = withTiming(1, { duration: 200 });
-    }
-  }, [nacin, pavzirano, dihalniPulz]);
-
-  const statsBarAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: dihalniPulz.value }],
-  }));
+    setRunActive(nacin === 'running');
+    return () => setRunActive(false);
+  }, [nacin]);
 
   // ── Every GPS fix enters here ──
   // The foreground watch and the background task both report during a run, so
@@ -317,6 +229,7 @@ export default function HomeScreen() {
         prej && distanceMeters(prej.coords, lok.coords) < MIN_PREMIK_PRIKAZA_M ? prej : lok,
       );
       cacheLocation(lok.coords.latitude, lok.coords.longitude);
+      setCurrentLocation(lok.coords);
     }
 
     obdelajFixTekaRef.current?.(lok);
@@ -576,7 +489,7 @@ export default function HomeScreen() {
     zadnjaSkladbaRef.current = null;
 
     if (trajanje < 5) {
-      Alert.alert('Run too short', 'Run for at least a few seconds to save it.');
+      showInfo('Run too short', 'Run for at least a few seconds to save it.');
       setRazdalja(0); setTrajanje(0); setPot([]); setZacetniCas(null);
       sledRef.current = startTrack(null);
       pavziranoRef.current = false;
@@ -594,7 +507,7 @@ export default function HomeScreen() {
     try {
       const uporabnik = await getCurrentUser();
       if (!uporabnik) {
-        Alert.alert('Error', 'Please sign in to save your run');
+        showError('Your run wasn’t saved', 'Sign in and try again.');
         setShranjevanje(false);
         return;
       }
@@ -651,20 +564,20 @@ export default function HomeScreen() {
             rezultatStatistike.success && rezultatStatistike.stats
               ? await checkAndAwardAchievements(koncniTek, rezultatStatistike.stats)
               : [];
+          odpriModalObjave();
           if (noveDosezki.length > 0) {
-            // iOS can't open the popup while an alert is on screen, so it waits for OK.
-            Alert.alert('Achievement unlocked! 🏆', noveDosezki.map((d) => d.title).join(', '), [
-              { text: 'OK', onPress: odpriModalObjave },
-            ]);
-          } else {
-            odpriModalObjave();
+            showSuccess(
+              noveDosezki.length === 1 ? 'New badge' : `${noveDosezki.length} new badges`,
+              noveDosezki.map((d) => d.title).join(', '),
+            );
           }
+          void osveziNapredek();
         }
 
         if (rezultat.queued) {
-          Alert.alert(
-            'Saved offline',
-            "Your run will sync once you're back online. You can then make it competitive in the Runs tab, up to 24 hours after the run.",
+          showInfo(
+            'Saved on your phone',
+            'It uploads when you’re back online. You can then make it competitive in your runs, up to 24 hours after the run.',
           );
         }
 
@@ -678,15 +591,15 @@ export default function HomeScreen() {
         steviloPrecrtanihPoljRef.current = 0;
         setSteviloPrecrtanihPolj(0);
       } else {
-        Alert.alert('Error', rezultat.error || 'Failed to save run');
+        Alert.alert('Your run wasn’t saved', rezultat.error || 'Something went wrong.');
       }
     } catch (napaka) {
       console.error('Error stopping run:', napaka);
-      Alert.alert('Error', 'Something went wrong while saving your run.');
+      Alert.alert('Your run wasn’t saved', 'Something went wrong.');
     } finally {
       setShranjevanje(false);
     }
-  }, [trajanje, razdalja, pot, barvaSled, duhTek]);
+  }, [trajanje, razdalja, pot, barvaSled, duhTek, zacetniCas, osveziNapredek]);
 
   // ── Pause & resume run ──
   // Pausing only stops the timer/GPS processing (via pavziranoRef) — background
@@ -764,243 +677,6 @@ export default function HomeScreen() {
     nadaljujTekRef.current = nadaljujTek;
   }, [ustaviTek, prekiniTek, nadaljujTek, obSpremembiPovezave]);
 
-  // ── Load hexes for the current map view ──
-  // Remembers the last bounds so other actions (fortify/bounty, switching
-  // Solo/Groups) can reload the same viewport without waiting for the user
-  // to pan the map again.
-  const naloziOzemljaVOkviru = useCallback(
-    async (minLat: number, maxLat: number, minLng: number, maxLng: number) => {
-      const okvir = { minLat, maxLat, minLng, maxLng };
-      zadnjiOkvirRef.current = okvir;
-      const podatki = await getHexesInBounds(minLat, minLng, maxLat, maxLng);
-      if (zadnjiOkvirRef.current !== okvir) return; // the map moved on while this was loading
-      setHexCelice(podatki);
-      setCachedJSON(HEX_CELLS_CACHE_KEY, podatki);
-      if (pokaziVroceObmocje) {
-        getHexHeatInBounds(minLat, minLng, maxLat, maxLng).then(setHexVroceObmocje);
-      }
-    },
-    [pokaziVroceObmocje],
-  );
-
-  // ── Premium "hot zones" heat overlay — see hex-battle-map.tsx ──
-  // Gated: non-premium taps get an upsell instead of ever fetching (the RPC
-  // would just hand back an empty array anyway, but no reason to ask).
-  const preklopiVroceObmocje = useCallback(() => {
-    if (!jePremium) {
-      usmerjevalnik.push({ pathname: '/premium-paywall', params: { feature: 'Hot zones heat map' } });
-      return;
-    }
-    setPokaziVroceObmocje((prejsnje) => {
-      const naslednje = !prejsnje;
-      const okvir = zadnjiOkvirRef.current;
-      if (naslednje && okvir) {
-        getHexHeatInBounds(okvir.minLat, okvir.minLng, okvir.maxLat, okvir.maxLng).then(setHexVroceObmocje);
-      }
-      return naslednje;
-    });
-  }, [jePremium]);
-
-  // Reload hexes for the current bounds — called after fortify/bounty, since
-  // the level/bounty on the map change without the map being panned.
-  const osveziHexCelice = useCallback(async () => {
-    const okvir = zadnjiOkvirRef.current;
-    if (!okvir) return;
-    const podatki = await getHexesInBounds(okvir.minLat, okvir.minLng, okvir.maxLat, okvir.maxLng);
-    if (zadnjiOkvirRef.current !== okvir) return;
-    setHexCelice(podatki);
-  }, []);
-
-  // get_hexes_in_bounds joins each hex's owner trail_color/premium_hex_skin
-  // live from profiles, so the data is never stale server-side — but
-  // hexCelice itself is only fetched on bounds-change/mode-entry, so picking
-  // a new premium hex skin on the Profile tab and switching straight back
-  // here (same tab instance, nacin still 'compete') showed the old skin
-  // until the map was panned. Refetch on refocus so it's immediate.
-  useFocusEffect(
-    useCallback(() => {
-      if (nacin === 'compete') {
-        osveziHexCelice();
-      }
-    }, [nacin, osveziHexCelice]),
-  );
-
-  const osveziMojeKovance = useCallback(async () => {
-    const rezultat = await getCurrentUserStats();
-    if (rezultat.success && rezultat.stats) setMojiKovanci(rezultat.stats.coins ?? 0);
-  }, []);
-
-  // ── Toggle between "solo" and "groups" view on the hex battle map ──
-  // Both views share the same already-loaded hexCelice — only how
-  // HexBattleMap colors them changes (see its viewMode prop) — so this is
-  // just a state flip, no refetch needed.
-  const preklopiPogledOzemlja = useCallback((novPogled: 'posamezniki' | 'skupine') => {
-    setPogledOzemlja(novPogled);
-  }, []);
-
-  // ── Enter competition mode ──
-  const odpriTekmovanje = useCallback(async (zarisce: MapSpot | null) => {
-    setNacin('compete');
-    setZarisceKarte(zarisce);
-    setPogledOzemlja('posamezniki');
-    setNacinIzbire(false);
-    setIzbranaPoljaNagrade([]);
-    setTezavaIzbire(null);
-
-    // Paint whatever we last saw instantly. The map reports its bounds as soon
-    // as it opens, which loads the real hexes (see onBoundsChanged). Don't
-    // fetch a wider area here: the API returns at most 1000 rows, so it would
-    // come back cut off and hide every hex on the right.
-    getCachedJSON<HexCell[]>(HEX_CELLS_CACHE_KEY).then((cached) => {
-      if (cached) setHexCelice(cached);
-    });
-
-    const { hexCount } = await getMyTerritoryStats();
-    setMojihPolj(hexCount);
-    void osveziMojeKovance();
-  }, [osveziMojeKovance]);
-
-  const obdelajTekmovanje = useCallback(() => odpriTekmovanje(null), [odpriTekmovanje]);
-
-  // ── "Show on the map" from a profile ──
-  // The params stay on this tab after they're used, so each jump has its own
-  // id and only a new one moves the map.
-  const { mapLat, mapLng, mapJump } = useLocalSearchParams<MapJumpParams>();
-  const zadnjiSkokRef = useRef<string | undefined>(undefined);
-  // Also while a run is being saved: its popup lives in the run view, and Compete would close it.
-  const tekPoteka = nacin === 'running' || odstevanje > 0 || shranjevanje || prikaziModalObjave;
-
-  useEffect(() => {
-    if (!mapJump || mapJump === zadnjiSkokRef.current) return;
-    zadnjiSkokRef.current = mapJump;
-    const zarisce = parseMapSpot(mapLat, mapLng);
-    if (!zarisce) return;
-    if (tekPoteka) {
-      Alert.alert('Finish your run first.');
-      return;
-    }
-    void odpriTekmovanje(zarisce);
-  }, [mapLat, mapLng, mapJump, tekPoteka, odpriTekmovanje]);
-
-  // ── Hex tap on the battle map ──
-  // While picking hexes for a bounty, a tap only ever picks (or says why it
-  // can't). Otherwise it opens the hex's popup, except on a neutral hex, which
-  // can't be fortified or have a bounty.
-  const obdelajDotikPolja = useCallback(
-    (celica: HexCell) => {
-      if (nacinIzbire) {
-        const polje = { col: celica.hexCol, row: celica.hexRow };
-        const jeSovraznik =
-          !!celica.userId && !isHexAlly(celica.userId, celica.ownerGroupId, uporabnikId, mojKlan?.group_id ?? null);
-        const zeIzbrano = izbranaPoljaNagrade.some((h) => hexCellKey(h) === hexCellKey(polje));
-        const jePolno = !zeIzbrano && izbranaPoljaNagrade.length >= MAX_BOUNTY_HEXES;
-        if (!jeSovraznik || jePolno) {
-          setTezavaIzbire(
-            jePolno ? `You can pick up to ${MAX_BOUNTY_HEXES} hexes at once.` : "Only opponents' hexes can have a bounty.",
-          );
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-          return;
-        }
-        setTezavaIzbire(null);
-        setIzbranaPoljaNagrade((prej) => toggleBountyHex(prej, polje));
-        Haptics.selectionAsync();
-        return;
-      }
-      if (!celica.userId) return;
-      setAktivnoPolje(celica);
-      setPrikaziModalPolja(true);
-    },
-    [nacinIzbire, izbranaPoljaNagrade, uporabnikId, mojKlan],
-  );
-
-  const preklopiNacinIzbire = useCallback(() => {
-    setNacinIzbire(!nacinIzbire);
-    setIzbranaPoljaNagrade([]);
-    setTezavaIzbire(null);
-  }, [nacinIzbire]);
-
-  const obdelajUtrditev = useCallback(async () => {
-    if (!aktivnoPolje) return;
-    setObdelavaPolja(true);
-    const rezultat = await fortifyHex(aktivnoPolje.hexCol, aktivnoPolje.hexRow);
-    setObdelavaPolja(false);
-    if (rezultat.success) {
-      setPrikaziModalPolja(false);
-      setAktivnoPolje(null);
-      Alert.alert('Hex fortified! 🛡️', `Defense level now ${rezultat.new_level}/${MAX_HEX_LEVEL} (−${rezultat.cost} coins).`);
-      await Promise.all([osveziHexCelice(), osveziMojeKovance()]);
-    } else {
-      Alert.alert('Fortify failed', sporociloZaNapakoPolja(rezultat.reason));
-    }
-  }, [aktivnoPolje, osveziHexCelice, osveziMojeKovance]);
-
-  const obdelajPreklicNagrade = useCallback(async () => {
-    if (!aktivnoPolje) return;
-    setObdelavaPolja(true);
-    const rezultat = await cancelMyBounty(aktivnoPolje.hexCol, aktivnoPolje.hexRow);
-    setObdelavaPolja(false);
-    if (rezultat.success) {
-      setPrikaziModalPolja(false);
-      setAktivnoPolje(null);
-      Alert.alert('Bounty canceled', `Refunded ${rezultat.refunded} coins.`);
-      await Promise.all([osveziHexCelice(), osveziMojeKovance()]);
-    } else {
-      Alert.alert('Error', 'Failed to cancel bounty.');
-    }
-  }, [aktivnoPolje, osveziHexCelice, osveziMojeKovance]);
-
-  const obdelajZacetekNagrade = useCallback(() => {
-    if (!aktivnoPolje) return;
-    setPoljaZaNagrado([{ col: aktivnoPolje.hexCol, row: aktivnoPolje.hexRow }]);
-    setPrikaziModalPolja(false);
-    // iOS refuses to open a popup while another is still sliding away, so there
-    // it waits for obdelajZaprtModalPolja. Android never reports that moment.
-    if (Platform.OS === 'ios') nagradaPoZaprtjuRef.current = true;
-    else setPrikaziModalNagrade(true);
-  }, [aktivnoPolje]);
-
-  const obdelajZaprtModalPolja = useCallback(() => {
-    if (!nagradaPoZaprtjuRef.current) return;
-    nagradaPoZaprtjuRef.current = false;
-    setPrikaziModalNagrade(true);
-  }, []);
-
-  const obdelajIzbiroVecPolj = useCallback(() => {
-    if (!aktivnoPolje) return;
-    setIzbranaPoljaNagrade([{ col: aktivnoPolje.hexCol, row: aktivnoPolje.hexRow }]);
-    setTezavaIzbire(null);
-    setNacinIzbire(true);
-    setPrikaziModalPolja(false);
-  }, [aktivnoPolje]);
-
-  const obdelajNagradoZaIzbrana = useCallback(() => {
-    setPoljaZaNagrado(izbranaPoljaNagrade);
-    setPrikaziModalNagrade(true);
-  }, [izbranaPoljaNagrade]);
-
-  const obdelajPotrditevNagrade = useCallback(
-    async (znesek: number) => {
-      setObdelavaPolja(true);
-      const rezultat = await placeBounty(poljaZaNagrado, znesek);
-      setObdelavaPolja(false);
-      if (rezultat.success) {
-        setPrikaziModalNagrade(false);
-        setIzbranaPoljaNagrade([]);
-        setNacinIzbire(false);
-        Alert.alert(
-          'Bounty placed! 🎯',
-          rezultat.hex_count === 1
-            ? `${rezultat.total_charged} coins on 1 hex.`
-            : `${rezultat.per_hex_amount} coins on each of ${rezultat.hex_count} hexes (${rezultat.total_charged} total).`,
-        );
-        await Promise.all([osveziHexCelice(), osveziMojeKovance()]);
-      } else {
-        Alert.alert('Bounty failed', sporociloZaNapakoNagrade(rezultat.reason));
-      }
-    },
-    [poljaZaNagrado, osveziHexCelice, osveziMojeKovance],
-  );
-
   // ── Formatters ──
   const oblikujTrajanje = (sekunde: number): string => {
     const ure = Math.floor(sekunde / 3600);
@@ -1016,367 +692,114 @@ export default function HomeScreen() {
     return `${Math.floor(sekNaKm / 60)}:${Math.floor(sekNaKm % 60).toString().padStart(2, '0')}`;
   };
 
-  const tempo = oblikujTempo(razdalja, trajanje);
-  const zankaPripravljena = nacin === 'running' && isLoopReady(pot);
+  const poljaNaKarti = useMemo(
+    () => toTilesMessage(tiles, { userId: uporabnikId || null, groupId: mojaSkupina?.group_id ?? null }),
+    [tiles, uporabnikId, mojaSkupina],
+  );
 
-  // Someone's territory can be shown before (or without) a location of our own.
-  const kartaNaZariscu = nacin === 'compete' && !!zarisceKarte;
+  const preklopiDuha = () => {
+    if (duhTekZeUporabljenDanes && !jePremium) {
+      usmerjevalnik.push({ pathname: '/premium-paywall', params: { feature: 'Unlimited Ghost Runs' } });
+      return;
+    }
+    if (!duhTek) showInfo('Ghost run is on', 'Rivals won’t get an alert when you take their tiles.');
+    setDuhTek(!duhTek);
+  };
 
   // ── Loading / error states ──
-  if (nalaganje && !kartaNaZariscu) {
+  if (nalaganje) {
     return (
-      <ThemedView style={styles.container}>
-        <View style={styles.centeredContainer}>
-          <ActivityIndicator size="large" color={AuroraColors.primary} />
-          <ThemedText type="body" variant="secondary" style={{ marginTop: Spacing.md }}>
-            Getting your location...
-          </ThemedText>
-        </View>
-      </ThemedView>
+      <View style={styles.centeredContainer}>
+        <ActivityIndicator size="large" color={AuroraColors.primary} />
+        <ThemedText type="body" variant="secondary" style={styles.centeredText}>
+          Finding out where you are…
+        </ThemedText>
+      </View>
     );
   }
 
-  if (sporocilNapake && !kartaNaZariscu) {
+  if (sporocilNapake) {
     return (
-      <ThemedView style={styles.container}>
-        <View style={styles.centeredContainer}>
-          <IconSymbol name="exclamationmark.triangle.fill" size={48} color={AuroraColors.primary} />
-          <ThemedText type="body" variant="secondary" style={{ textAlign: 'center', marginTop: Spacing.md }}>
-            {sporocilNapake}
-          </ThemedText>
-          <TouchableOpacity
-            onPress={() => Linking.openSettings()}
-            style={styles.openSettingsBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Open Settings">
-            <ThemedText type="bodyBold" lightColor={AuroraColors.primary} darkColor={AuroraColors.primary}>
-              Open Settings
-            </ThemedText>
-          </TouchableOpacity>
-        </View>
-      </ThemedView>
+      <View style={styles.centeredContainer}>
+        <IconSymbol name="location.fill" size={44} color={AuroraColors.primary} />
+        <ThemedText type="body" variant="secondary" style={styles.centeredText}>
+          {sporocilNapake}
+        </ThemedText>
+        <Button label="Open settings" onPress={() => Linking.openSettings()} />
+      </View>
     );
   }
 
-  if (!lokacija && !kartaNaZariscu) return null;
-
-  // ══════════════════════════════════════════════════════════
-  // ── COMPETITION VIEW ──
-  // ══════════════════════════════════════════════════════════
-  if (nacin === 'compete') {
-    return (
-      <ThemedView style={styles.container}>
-        <View style={[styles.header, Shadows.card, styles.competeHeaderCompact, { paddingTop: headerTopPadding }]}>
-          <BlurView intensity={24} tint="dark" style={StyleSheet.absoluteFillObject} />
-          <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.headerTint]} />
-          <View style={styles.headerContent}>
-            <View style={[styles.headerTitleRow, styles.spaceBetween]}>
-              <View style={styles.headerTitleLeft}>
-                <TouchableOpacity
-                  onPress={() => setNacin('idle')}
-                  style={styles.backBtn}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Go back">
-                  <IconSymbol name="chevron.left" size={22} color={AuroraColors.primary} />
-                </TouchableOpacity>
-                <IconSymbol name="hexagon.fill" size={22} color={AuroraColors.primary} />
-                <ThemedText type="h3">Territory</ThemedText>
-              </View>
-              <View style={styles.competeStatsPill}>
-                <View style={[styles.colorDotSmall, { backgroundColor: barvaSled }]} />
-                <ThemedText type="bodySmall" variant="muted">{mojihPolj.toLocaleString()}</ThemedText>
-                <IconSymbol name="coins.fill" size={13} color={AuroraColors.accentAmber} />
-                <ThemedText type="bodySmall">{mojiKovanci}</ThemedText>
-              </View>
-            </View>
-            {!!mojKlan && (
-              <TouchableOpacity onPress={() => usmerjevalnik.push('/groups')} style={styles.clanRowCompact} activeOpacity={0.7}>
-                <View style={[styles.clanDot, { backgroundColor: mojKlan.color }]} />
-                <ThemedText type="caption" variant="muted">running for {mojKlan.name}</ThemedText>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          <View style={styles.segmentedWrap}>
-            <SegmentedControl
-              segments={[
-                { key: 'posamezniki', label: 'Solo' },
-                { key: 'skupine', label: 'Groups' },
-              ]}
-              value={pogledOzemlja}
-              onChange={(key) => preklopiPogledOzemlja(key as 'posamezniki' | 'skupine')}
-            />
-          </View>
-
-          <View style={styles.togglesRow}>
-            <TouchableOpacity
-              onPress={preklopiVroceObmocje}
-              style={[
-                styles.ghostToggle,
-                styles.ghostToggleCompact,
-                pokaziVroceObmocje ? styles.ghostToggleActive : styles.ghostToggleInactive,
-              ]}>
-              <IconSymbol
-                name={jePremium ? 'flame.fill' : 'lock.fill'}
-                size={14}
-                color={pokaziVroceObmocje ? AuroraColors.onPrimary : AuroraColors.textMuted}
-              />
-              <ThemedText
-                type="caption"
-                lightColor={pokaziVroceObmocje ? AuroraColors.onPrimary : undefined}
-                darkColor={pokaziVroceObmocje ? AuroraColors.onPrimary : undefined}
-                variant={pokaziVroceObmocje ? undefined : 'muted'}
-                numberOfLines={1}>
-                Hot zones
-              </ThemedText>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={preklopiNacinIzbire}
-              style={[
-                styles.ghostToggle,
-                styles.ghostToggleCompact,
-                nacinIzbire ? styles.ghostToggleActive : styles.ghostToggleInactive,
-              ]}>
-              <IconSymbol name="bounty.fill" size={14} color={nacinIzbire ? AuroraColors.onPrimary : AuroraColors.textMuted} />
-              <ThemedText
-                type="caption"
-                lightColor={nacinIzbire ? AuroraColors.onPrimary : undefined}
-                darkColor={nacinIzbire ? AuroraColors.onPrimary : undefined}
-                variant={nacinIzbire ? undefined : 'muted'}
-                numberOfLines={1}>
-                {nacinIzbire ? 'Cancel selection' : 'Select for bounty'}
-              </ThemedText>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        <HexBattleMap
-          location={lokacija?.coords ?? null}
-          focus={zarisceKarte}
-          colors={Colors.dark}
-          myUserId={uporabnikId}
-          myGroupId={mojKlan?.group_id ?? null}
-          viewMode={pogledOzemlja === 'skupine' ? 'group' : 'individual'}
-          cells={hexCelice}
-          selected={izbranaPoljaNagrade}
-          heatMode={pokaziVroceObmocje}
-          heatCells={hexVroceObmocje}
-          onBoundsChanged={naloziOzemljaVOkviru}
-          onHexTap={obdelajDotikPolja}
-        />
-
-        {nacinIzbire && (
-          <BountySelectionBar
-            count={izbranaPoljaNagrade.length}
-            problem={tezavaIzbire}
-            onSetBounty={obdelajNagradoZaIzbrana}
-          />
-        )}
-
-        <HexActionModal
-          visible={prikaziModalPolja}
-          cell={aktivnoPolje}
-          myUserId={uporabnikId}
-          myGroupId={mojKlan?.group_id ?? null}
-          myCoins={mojiKovanci}
-          busy={obdelavaPolja}
-          onClose={() => { setPrikaziModalPolja(false); setAktivnoPolje(null); }}
-          onDismiss={obdelajZaprtModalPolja}
-          onFortify={obdelajUtrditev}
-          onStartBounty={obdelajZacetekNagrade}
-          onSelectMore={obdelajIzbiroVecPolj}
-          onCancelBounty={obdelajPreklicNagrade}
-        />
-
-        <BountyAmountModal
-          visible={prikaziModalNagrade}
-          hexes={poljaZaNagrado}
-          myCoins={mojiKovanci}
-          busy={obdelavaPolja}
-          onClose={() => setPrikaziModalNagrade(false)}
-          onConfirm={obdelajPotrditevNagrade}
-        />
-      </ThemedView>
-    );
-  }
-
-  // ══════════════════════════════════════════════════════════
-  // ── IDLE + RUN VIEW ──
-  // ══════════════════════════════════════════════════════════
   if (!lokacija) return null;
   const { latitude, longitude } = lokacija.coords;
+  const teka = nacin === 'running';
 
   return (
-    <ThemedView style={styles.container}>
-      <View style={[styles.header, Shadows.card, { paddingTop: headerTopPadding }]}>
-        <BlurView intensity={24} tint="dark" style={StyleSheet.absoluteFillObject} />
-        <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.headerTint]} />
-        <View style={styles.headerContent}>
-          <View style={[styles.headerTitleRow, styles.spaceBetween]}>
-            <View style={styles.headerTitleLeft}>
-              <Image
-                source={require('@/assets/images/icon.png')}
-                style={styles.headerLogo}
-                resizeMode="contain"
-              />
-              <ThemedText type="h3">ZoneRuns</ThemedText>
-            </View>
-            <TouchableOpacity
-              onPress={() => usmerjevalnik.push('/store')}
-              style={styles.coinPill}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel={`${mojiKovanci} coins — open store`}>
-              <IconSymbol name="coins.fill" size={14} color={AuroraColors.accentAmber} />
-              <ThemedText type="bodySmall">{mojiKovanci}</ThemedText>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {nacin === 'running' && (
-          <Animated.View style={[styles.statsBar, Shadows.glowPrimary, statsBarAnimatedStyle]}>
-            <StatBlock
-              stats={[
-                { value: razdalja.toFixed(2), label: 'km' },
-                { value: oblikujTrajanje(trajanje), label: 'time' },
-                { value: tempo, label: 'pace/km' },
-                { value: String(steviloPrecrtanihPolj), label: 'hexes' },
-              ]}
-            />
-          </Animated.View>
-        )}
-
-        {nacin === 'running' && brezPovezave && (
-          <View style={[styles.loopHint, styles.loopHintWaiting]}>
-            <IconSymbol name="exclamationmark.triangle.fill" size={14} color={AuroraColors.accentAmber} />
-            <ThemedText type="caption">No internet. Your run is paused until it&apos;s back.</ThemedText>
-          </View>
-        )}
-
-        {nacin === 'running' && !brezPovezave && (
-          <View
-            style={[
-              styles.loopHint,
-              zankaPripravljena ? styles.loopHintReady : styles.loopHintWaiting,
-            ]}>
-            <IconSymbol
-              name={zankaPripravljena ? 'checkmark.circle.fill' : 'link'}
-              size={14}
-              color={zankaPripravljena ? AuroraColors.onPrimary : AuroraColors.textMuted}
-            />
-            <ThemedText
-              type="caption"
-              lightColor={zankaPripravljena ? AuroraColors.onPrimary : undefined}
-              darkColor={zankaPripravljena ? AuroraColors.onPrimary : undefined}
-              variant={zankaPripravljena ? undefined : 'muted'}>
-              {zankaPripravljena
-                ? 'Loop closed! Go competitive to capture it'
-                : 'Run back toward your start to close the loop'}
-            </ThemedText>
-          </View>
-        )}
-      </View>
-
-      <RunningMap
-        latitude={latitude}
-        longitude={longitude}
-        colors={Colors.dark}
+    <View style={styles.container}>
+      <RunMap
+        location={{ latitude, longitude }}
+        tiles={poljaNaKarti}
         route={pot}
-        isRunning={nacin === 'running'}
+        isRunning={teka}
         trailColor={barvaSled}
+        isOnScreen={jeNaZaslonu}
+        coveredTop={teka ? visinaZgoraj : insets.top}
+        coveredBottom={visinaSpodaj}
+        locateTaps={dotikiLociraj}
+        onMove={showArea}
       />
 
-      <View
-        style={[
-          styles.controlPanel,
-          {
-            // Floating tab bar sits on top of content rather than reserving its
-            // own layout space — clear it so Start/Stop never sit underneath it.
-            paddingBottom: TAB_BAR_HEIGHT + insets.bottom + Spacing.lg,
-          },
-        ]}>
-        <BlurView intensity={24} tint="dark" style={StyleSheet.absoluteFillObject} />
-        <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.headerTint]} />
-        {nacin === 'idle' ? (
-          <>
-            {!!mojKlan && (
-              <TouchableOpacity onPress={() => usmerjevalnik.push('/groups')} style={styles.clanRunningForRow} activeOpacity={0.7}>
-                <View style={[styles.clanDot, { backgroundColor: mojKlan.color }]} />
-                <ThemedText type="caption" variant="muted">Running for {mojKlan.name} — tap to switch</ThemedText>
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity
-              onPress={() => {
-                if (duhTekZeUporabljenDanes && !jePremium) {
-                  usmerjevalnik.push({ pathname: '/premium-paywall', params: { feature: 'Unlimited Ghost Runs' } });
-                  return;
-                }
-                setDuhTek((v) => !v);
-              }}
-              style={[
-                styles.ghostToggle,
-                duhTek ? styles.ghostToggleActive : styles.ghostToggleInactive,
-                duhTekZeUporabljenDanes && !jePremium && styles.ghostToggleDisabled,
-              ]}>
-              <IconSymbol
-                name={duhTekZeUporabljenDanes && !jePremium ? 'lock.fill' : 'ghost.fill'}
-                size={16}
-                color={duhTek ? AuroraColors.onPrimary : AuroraColors.textMuted}
-              />
-              <ThemedText
-                type="caption"
-                lightColor={duhTek ? AuroraColors.onPrimary : undefined}
-                darkColor={duhTek ? AuroraColors.onPrimary : undefined}
-                variant={duhTek ? undefined : 'muted'}>
-                {duhTekZeUporabljenDanes && !jePremium
-                  ? 'Ghost run already used today'
-                  : duhTek
-                    ? jePremium
-                      ? 'Ghost run — unlimited with premium'
-                      : "Ghost run — victims won't be notified"
-                    : 'Ghost run'}
-              </ThemedText>
-            </TouchableOpacity>
-            <View style={styles.buttonRow}>
-              <GradientButton
-                label={lokacijaSveza ? 'Start run' : 'Locating…'}
-                icon="play.fill"
-                onPress={pritisniStart}
-                variant="primary"
-                disabled={!lokacijaSveza}
-                style={{ flex: 1 }}
-              />
-              <GradientButton
-                label="Compete"
-                icon="hexagon.fill"
-                onPress={obdelajTekmovanje}
-                variant="outline"
-              />
-            </View>
-          </>
-        ) : (
-          <View style={styles.buttonRow}>
-            <GradientButton
-              label={brezPovezave ? 'No internet' : pavzirano ? 'Resume' : 'Pause'}
-              icon={pavzirano ? 'play.fill' : 'pause.fill'}
-              onPress={pavzirano ? nadaljujTek : prekiniTek}
-              variant="primary"
-              disabled={shranjevanje || brezPovezave}
-              style={{ flex: 1 }}
-            />
-            <GradientButton
-              label={shranjevanje ? 'Saving...' : 'Stop & save'}
-              icon="stop.fill"
-              onPress={ustaviTek}
-              variant="danger"
-              disabled={shranjevanje}
-              style={{ flex: 1 }}
-            />
-          </View>
-        )}
-      </View>
+      {teka ? (
+        <RunLive
+          km={razdalja}
+          time={oblikujTrajanje(trajanje)}
+          pace={oblikujTempo(razdalja, trajanje)}
+          tilesCrossed={steviloPrecrtanihPolj}
+          metersToStart={pot[0] ? distanceMeters(lokacija.coords, pot[0]) : 0}
+          isLoopClosed={isLoopReady(pot)}
+          isPaused={pavzirano}
+          isOffline={brezPovezave}
+          isSaving={shranjevanje}
+          onPause={prekiniTek}
+          onResume={nadaljujTek}
+          onStop={ustaviTek}
+          onTopHeight={setVisinaZgoraj}
+          onBottomHeight={setVisinaSpodaj}
+        />
+      ) : (
+        <RunIdle
+          week={napredek && getMyWeek(napredek, localDateYmd(new Date()))}
+          coins={mojiKovanci}
+          group={mojaSkupina}
+          isGhost={duhTek}
+          isGhostLocked={duhTekZeUporabljenDanes && !jePremium}
+          isLocated={lokacijaSveza}
+          isSaving={shranjevanje}
+          onOpenWeek={() => usmerjevalnik.navigate('/(tabs)/profile')}
+          onOpenStore={() => usmerjevalnik.push('/store')}
+          onLocate={() => setDotikiLociraj((dotiki) => dotiki + 1)}
+          onChooseGroup={() => setIzbiraSkupine(true)}
+          onGhost={preklopiDuha}
+          onStart={pritisniStart}
+          onBottomHeight={setVisinaSpodaj}
+        />
+      )}
+
+      {izbiraSkupine && !teka && (
+        <MapSheet onClose={() => setIzbiraSkupine(false)}>
+          <GroupPicker
+            active={mojaSkupina}
+            onPicked={(skupina) => {
+              setMojaSkupina(skupina);
+              setIzbiraSkupine(false);
+            }}
+            onOpenGroups={() => {
+              setIzbiraSkupine(false);
+              usmerjevalnik.push('/groups');
+            }}
+          />
+        </MapSheet>
+      )}
 
       {odstevanje > 0 && (
         <RunCountdown
@@ -1403,173 +826,17 @@ export default function HomeScreen() {
           setShranjenTek(null);
           setZadnjiRezultatOzemlja(null);
           setZasluzeniKovanci(0);
+          // It may have taken tiles.
+          void osveziPolja();
         }}
         onPost={() => {}}
       />
-    </ThemedView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: 'transparent' },
-  centeredContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.md,
-  },
-  openSettingsBtn: {
-    marginTop: Spacing.lg,
-    minHeight: 44,
-    paddingHorizontal: Spacing.lg,
-    justifyContent: 'center',
-  },
-  header: {
-    paddingBottom: Spacing.md,
-    paddingHorizontal: Spacing.md,
-    overflow: 'hidden',
-    borderBottomWidth: 1,
-    borderBottomColor: AuroraColors.border,
-  },
-  headerTint: {
-    backgroundColor: AuroraColors.surface,
-  },
-  headerContent: { marginBottom: Spacing.sm },
-  headerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  spaceBetween: {
-    justifyContent: 'space-between',
-  },
-  headerTitleLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  headerLogo: {
-    width: 28,
-    height: 28,
-    borderRadius: 7,
-  },
-  coinPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 9999,
-    backgroundColor: AuroraColors.surfaceSolid,
-    borderWidth: 1,
-    borderColor: AuroraColors.border,
-  },
-  backBtn: {
-    padding: 4,
-    marginRight: 2,
-  },
-  segmentedWrap: {
-    marginTop: Spacing.sm,
-  },
-  statsBar: {
-    borderRadius: 16,
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.sm,
-    marginTop: Spacing.sm,
-    backgroundColor: AuroraColors.surfaceSolid,
-    borderWidth: 1,
-    borderColor: AuroraColors.primary,
-  },
-  loopHint: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.xs,
-    borderRadius: 9999,
-    paddingVertical: 6,
-    paddingHorizontal: Spacing.sm,
-    marginTop: Spacing.sm,
-  },
-  loopHintReady: {
-    backgroundColor: AuroraColors.primary,
-  },
-  loopHintWaiting: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: AuroraColors.border,
-  },
-  // Compete header is a floating control strip over the map, not a card
-  // that pushes it down — most of the screen should read as map.
-  competeHeaderCompact: {
-    paddingBottom: Spacing.sm,
-  },
-  competeStatsPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  colorDotSmall: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-  },
-  clanRowCompact: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
-  },
-  togglesRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    marginTop: Spacing.sm,
-  },
-  ghostToggleCompact: {
-    flex: 1,
-    paddingVertical: 8,
-    marginBottom: 0,
-  },
-  clanDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  clanRunningForRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    marginBottom: Spacing.sm,
-  },
-  controlPanel: {
-    paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.md,
-    overflow: 'hidden',
-    borderTopWidth: 1,
-    borderTopColor: AuroraColors.border,
-  },
-  buttonRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  ghostToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.xs,
-    borderRadius: 9999,
-    paddingVertical: 10,
-    marginBottom: Spacing.sm,
-  },
-  ghostToggleActive: {
-    backgroundColor: AuroraColors.textMuted,
-  },
-  ghostToggleInactive: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: AuroraColors.border,
-  },
-  ghostToggleDisabled: {
-    opacity: 0.5,
-  },
+  container: { flex: 1, backgroundColor: AuroraColors.mapGround },
+  centeredContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: Spacing.md, padding: Spacing.xl },
+  centeredText: { textAlign: 'center' },
 });

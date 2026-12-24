@@ -21,16 +21,6 @@ export interface Streak {
   ranToday: boolean;
 }
 
-export type DayState = 'ran' | 'missed' | 'open' | 'ahead';
-
-export interface WeekDay {
-  date: string;
-  /** "Mon" to "Sun", or "Today". */
-  label: string;
-  /** 'open' is today without a run yet, 'ahead' is a day still to come. */
-  state: DayState;
-}
-
 export interface TrainingWeek {
   /** The week's Monday. */
   start: string;
@@ -38,7 +28,6 @@ export interface TrainingWeek {
   runs: RunSummary[];
 }
 
-const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Counted in whole UTC days, so the night the clocks change is never 23 or 25 hours long.
@@ -78,27 +67,6 @@ export function getStreak(runs: RunSummary[], today: string): Streak {
   return { days, ranToday };
 }
 
-export function getWeekDays(runs: RunSummary[], today: string): WeekDay[] {
-  const runDays = new Set(runs.map((run) => run.run_date));
-  const todayNumber = toDayNumber(today);
-  const monday = mondayOf(todayNumber);
-
-  return DAY_NAMES.map((name, i) => {
-    const date = toDate(monday + i);
-    const stateWithoutRun = monday + i < todayNumber ? 'missed' : date === today ? 'open' : 'ahead';
-    return {
-      date,
-      label: date === today ? 'Today' : name,
-      state: runDays.has(date) ? 'ran' : stateWithoutRun,
-    };
-  });
-}
-
-/** How many days this week still has, today included. */
-export function getDaysLeftInWeek(today: string): number {
-  return 7 - weekdayOf(toDayNumber(today));
-}
-
 /** One decimal at most, and none when it's zero: 7, 6.4, 25. */
 export function formatKm(km: number): string {
   return String(Number(km.toFixed(1)));
@@ -110,18 +78,18 @@ export function formatPace(secondsPerKm: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/** "7 km to your weekly goal" */
+/** "7 km to your goal" */
 export function describeGoal(km: number, goalKm: number): string {
   if (goalKm <= 0) return 'Set a weekly goal';
   const left = goalKm - km;
-  // Rounding must never say "0 km to your weekly goal" while it isn't reached.
-  return left <= 0 ? 'Weekly goal reached' : `${formatKm(Math.max(0.1, left))} km to your weekly goal`;
+  // Rounding must never say "0 km to your goal" while it isn't reached.
+  return left <= 0 ? 'Weekly goal reached' : `${formatKm(Math.max(0.1, left))} km to your goal`;
 }
 
-/** "5-day streak. Run today to keep it." */
+/** "5 days in a row", "5 days in a row. Run today to keep it." For a streak of at least a day. */
 export function describeStreak({ days, ranToday }: Streak): string {
-  if (days === 0) return 'Run today to start a streak.';
-  return `${days}-day streak. ${ranToday ? 'Today is done.' : 'Run today to keep it.'}`;
+  const streak = `${days} ${days === 1 ? 'day' : 'days'} in a row`;
+  return ranToday ? streak : `${streak}. Run today to keep it.`;
 }
 
 const formatDay = (dayNumber: number, options: Intl.DateTimeFormatOptions): string =>
@@ -143,6 +111,58 @@ export function describeWeek(start: string, today: string): string {
 /** "Mon, Dec 21" */
 export function describeDay(date: string): string {
   return formatDay(toDayNumber(date), { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+/** "Today, 18:05", "Yesterday, 7:40" or "Mon, Dec 21, 18:05". `time` is HH:MM, with or without seconds. */
+export function describeWhen(date: string, time: string | null | undefined, today: string): string {
+  const daysAgo = toDayNumber(today) - toDayNumber(date);
+  const day = daysAgo === 0 ? 'Today' : daysAgo === 1 ? 'Yesterday' : describeDay(date);
+  return [day, time?.slice(0, 5).replace(/^0/, '')].filter(Boolean).join(', ');
+}
+
+export interface RunWeek {
+  /** "This week", "Last week" or "Dec 1 to 7" */
+  title: string;
+  /** Newest first. */
+  data: RunSummary[];
+}
+
+/** Weeks that have a run in them, the latest first. */
+export function groupByWeek(runs: RunSummary[], today: string): RunWeek[] {
+  const weeks: RunWeek[] = [];
+  let monday = NaN;
+  for (const run of runs) {
+    const runMonday = mondayOf(toDayNumber(run.run_date));
+    if (runMonday !== monday) {
+      monday = runMonday;
+      weeks.push({ title: describeWeek(toDate(monday), today), data: [] });
+    }
+    weeks[weeks.length - 1].data.push(run);
+  }
+  return weeks;
+}
+
+export interface MonthSoFar {
+  km: number;
+  runs: RunSummary[];
+  /** Up to the same day of the month before. */
+  lastMonthKm: number;
+}
+
+export function getMonthSoFar(runs: RunSummary[], today: string): MonthSoFar {
+  const lastMonth = firstDayOfLastMonth(today).slice(0, 7);
+  const day = today.slice(8);
+  const thisMonthRuns = runs.filter((run) => run.run_date.slice(0, 7) === today.slice(0, 7));
+  const lastMonthRuns = runs.filter((run) => run.run_date.slice(0, 7) === lastMonth && run.run_date.slice(8) <= day);
+  return { km: sumKm(thisMonthRuns), runs: thisMonthRuns, lastMonthKm: sumKm(lastMonthRuns) };
+}
+
+/** "12 km more than at this point in November" */
+export function compareWithLastMonth({ km, lastMonthKm }: MonthSoFar, today: string): string {
+  const month = monthName(firstDayOfLastMonth(today));
+  const difference = Number((km - lastMonthKm).toFixed(1));
+  if (difference === 0) return `Just as much as at this point in ${month}`;
+  return `${formatKm(Math.abs(difference))} km ${difference > 0 ? 'more' : 'less'} than at this point in ${month}`;
 }
 
 /** What to call a run. One without a name of its own is saved as "Run – Mon, Dec 21", which would say the day twice next to its date. */

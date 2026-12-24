@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,11 +14,13 @@ import { PROFILE_AVATAR_SIZE, ProfileIdentity } from '@/components/profile/profi
 import { RivalryCard } from '@/components/profile/rivalry-card';
 import { ShowcaseCard } from '@/components/profile/showcase-card';
 import { TileBanner } from '@/components/profile/tile-banner';
+import { RunnerName } from '@/components/runner-look';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { HeaderIconButton } from '@/components/ui/screen-header';
+import { SkeletonProfile } from '@/components/ui/skeleton';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { getCurrentUser } from '@/services/authService';
 import * as Haptics from '@/services/haptics';
@@ -26,10 +28,11 @@ import { hasBlocked, unblockUser } from '@/services/moderationService';
 import { getProfileCard, getRivalry, type ProfileCard, type Rivalry } from '@/services/profileCardService';
 import { localDateYmd } from '@/services/runsService';
 import { followUser, unfollowUser } from '@/services/socialService';
+import { showError } from '@/services/toast';
 import { DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
 
 /** Banner under the status bar. The hero stands on it. */
-const BANNER_HEIGHT = 215;
+const BANNER_HEIGHT = 172;
 const HERO_BOTTOM = 6;
 /** The small bar that takes over the buttons once the banner has scrolled away. */
 const COMPACT_BAR_HEIGHT = 54;
@@ -122,7 +125,7 @@ export default function UserProfileScreen() {
     setIsSavingFollow(false);
     if (result.success) return;
     setFollowing(!isFollowing);
-    Alert.alert('Error', result.error || `Failed to ${isFollowing ? 'follow' : 'unfollow'}`);
+    showError(isFollowing ? 'You don’t follow them yet' : 'You still follow them', result.error || 'Check your internet and try again.');
   };
 
   const pressFollow = (card: ProfileCard) => {
@@ -142,7 +145,7 @@ export default function UserProfileScreen() {
   const unblock = async () => {
     const result = await unblockUser(userId);
     if (result.success) reload();
-    else Alert.alert('Unblock failed', result.error || 'Please try again.');
+    else showError('They’re still blocked', result.error || 'Check your internet and try again.');
   };
 
   const report = { text: 'Report this runner', onPress: () => showReportDialog({ contentType: 'user', reportedUserId: userId }) };
@@ -173,9 +176,7 @@ export default function UserProfileScreen() {
     return (
       <ThemedView style={styles.container}>
         {state.status === 'loading' && (
-          <View style={styles.message}>
-            <ActivityIndicator size="large" color={AuroraColors.primary} accessibilityLabel="Loading profile" />
-          </View>
+          <SkeletonProfile />
         )}
         {state.status === 'failed' && (
           <Message text="Couldn't load this profile">
@@ -228,7 +229,7 @@ export default function UserProfileScreen() {
         <View style={styles.content}>
           <ProfileIdentity
             card={card}
-            avatar={<Avatar uri={card.avatar_url} size={PROFILE_AVATAR_SIZE} />}
+            avatar={<Avatar uri={card.avatar_url} size={PROFILE_AVATAR_SIZE} frame={card.frame} animatedFrame />}
             action={
               !isMe && (
                 <View style={styles.actions}>
@@ -258,9 +259,9 @@ export default function UserProfileScreen() {
         <Animated.View entering={FadeIn.duration(BAR_FADE_MS)} exiting={FadeOut.duration(BAR_FADE_MS)} style={styles.compactBar}>
           <ThemedView style={[styles.compactRow, { height: insets.top + COMPACT_BAR_HEIGHT, paddingTop: insets.top }]}>
             <HeaderIconButton icon="chevron.left" onPress={() => router.back()} accessibilityLabel="Go back" />
-            <ThemedText type="bodyBold" numberOfLines={1} style={styles.compactName}>
+            <RunnerName userId={card.id} type="bodyBold" containerStyle={styles.compactName}>
               {name}
-            </ThemedText>
+            </RunnerName>
             {isMe ? (
               <View style={styles.noButton} />
             ) : (
@@ -303,7 +304,7 @@ const styles = StyleSheet.create({
   },
   compactName: {
     flex: 1,
-    textAlign: 'center',
+    justifyContent: 'center',
   },
   // As wide as the button on the other side, so the name stays in the middle.
   noButton: {

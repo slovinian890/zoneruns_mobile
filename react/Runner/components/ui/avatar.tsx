@@ -3,17 +3,21 @@ import { StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
+import { AvatarFrame } from '@/components/ui/avatar-frame';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { AuroraColors } from '@/constants/theme';
 
-interface AvatarProps {
+export interface AvatarProps {
   uri?: string | null;
   size?: number;
   /** Thin chartreuse ring, pulsing — for someone live-running right now. */
   active?: boolean;
+  /** Slug of the photo frame. In lists, use RunnerAvatar, which looks it up. */
+  frame?: string | null;
+  animatedFrame?: boolean;
 }
 
-export function Avatar({ uri, size = 44, active }: AvatarProps) {
+export function Avatar({ uri, size = 44, active, frame, animatedFrame }: AvatarProps) {
   const inner = active ? size - 4 : size;
 
   const pulse = useSharedValue(0);
@@ -54,6 +58,7 @@ export function Avatar({ uri, size = 44, active }: AvatarProps) {
           <IconSymbol name="person.fill" size={inner * 0.5} color={AuroraColors.primary} />
         </View>
       )}
+      {frame && <AvatarFrame slug={frame} size={inner} animated={animatedFrame} />}
     </Animated.View>
   );
 }

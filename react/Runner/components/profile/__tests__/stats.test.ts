@@ -5,8 +5,6 @@ import { getGoalFraction } from '../goal-ring';
 import { compareWithMonthBefore, formatTime, getMonthPages } from '../month-review-pages';
 import { getPersonalBestRows } from '../personal-bests';
 import { getHeatOpacity, getHomeTiles, HEAT_STEPS } from '../run-heat-map';
-import { describeDaysLeft } from '../stats-tab';
-import { getDayLabel } from '../streak-week';
 import { getBarHeight, getMonthLabels, getWeekLabel } from '../weeks-chart';
 
 jest.mock('react-native-webview', () => ({ WebView: 'WebView' }));
@@ -28,17 +26,6 @@ describe('getGoalFraction', () => {
     expect(getGoalFraction(12, 0)).toBe(0);
     expect(getGoalFraction(5, 20)).toBe(0.25);
     expect(getGoalFraction(30, 20)).toBe(1);
-  });
-});
-
-describe('weekly goal and streak labels', () => {
-  it('counts the days left', () => {
-    expect(describeDaysLeft(TODAY)).toBe('5 days left this week');
-    expect(describeDaysLeft('2026-12-27')).toBe('Last day of the week');
-  });
-
-  it('says the state of a day in words', () => {
-    expect(getDayLabel({ date: TODAY, label: 'Today', state: 'open' })).toBe('Wed, Dec 23, no run yet');
   });
 });
 

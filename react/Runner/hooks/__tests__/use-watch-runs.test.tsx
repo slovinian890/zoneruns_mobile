@@ -13,7 +13,9 @@ import { syncNow } from '@/services/healthImport/sync';
 import type { PendingWatchRun } from '@/services/healthImport/types';
 
 import { useWatchRuns, type WatchRuns } from '../use-watch-runs';
+import { showInfo } from '@/services/toast';
 
+jest.mock('@/services/toast', () => ({ showError: jest.fn(), showInfo: jest.fn(), showSuccess: jest.fn(), getToast: () => null, subscribeToToasts: () => () => {} }));
 // Comes with jest-expo, which doesn't bring its types along.
 const { act, create } = jest.requireActual('react-test-renderer');
 
@@ -129,7 +131,7 @@ describe('turning on', () => {
     await openScreen();
     await openOptions();
     await choose('Continue');
-    expect(lastAlert()[0]).toBe('No runs found?');
+    expect(showInfo).toHaveBeenCalledWith('No runs found?', expect.any(String));
   });
 
   it('stays off without Apple Health', async () => {
@@ -137,7 +139,7 @@ describe('turning on', () => {
     await openScreen();
     await openOptions();
     await choose('Continue');
-    expect(lastAlert()[0]).toBe('Not available');
+    expect(showInfo).toHaveBeenCalledWith('Not available', expect.any(String));
     expect(requestReadAccess).not.toHaveBeenCalled();
     expect(hook.enabled).toBe(false);
   });

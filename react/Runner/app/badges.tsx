@@ -1,4 +1,4 @@
-import { StyleSheet, View, TouchableOpacity, Alert, ScrollView, RefreshControl } from 'react-native';
+import { StyleSheet, View, TouchableOpacity, ScrollView, RefreshControl } from 'react-native';
 import { useCallback, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -8,6 +8,9 @@ import { ThemedText } from '@/components/themed-text';
 import { useAmbientVariant } from '@/components/ambient-background';
 import { GlassCard } from '@/components/ui/glass-card';
 import { ScreenHeader } from '@/components/ui/screen-header';
+import { SkeletonPage } from '@/components/ui/skeleton';
+import { describeDay, describeWhen } from '@/services/runProgress';
+import { localDateYmd } from '@/services/runsService';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import { IconSymbol, getAchievementIconName } from '@/components/ui/icon-symbol';
 import { BadgeIcon, tierForRunnerRank, type BadgeTier } from '@/components/badge-icon';
@@ -20,6 +23,7 @@ import {
 } from '@/services/statsService';
 import { getMyCoinHistory, labelForCoinTransaction } from '@/services/coinsService';
 import { Achievement, CoinTransaction, UserStats } from '@/services/supabase';
+import { showInfo, showSuccess } from '@/services/toast';
 
 const FEATURED_CATEGORY = 'Runner Rank';
 
@@ -110,31 +114,29 @@ export default function BadgesScreen() {
   const prikaziPodrobnosti = (vrstica: Row) => {
     const { achievement, earnedAt, progressPct } = vrstica;
     if (earnedAt) {
-      Alert.alert(achievement.title, `${achievement.description}\n\nUnlocked ${new Date(earnedAt).toLocaleDateString('en-US')}`);
+      showSuccess(achievement.title, `${achievement.description}. Yours since ${describeDay(earnedAt.slice(0, 10))}.`);
     } else {
       const napredek = achievement.requirement_type && achievement.requirement_value
-        ? `\n\nProgress: ${Math.round(progressPct * 100)}%`
+        ? `. You’re ${Math.round(progressPct * 100)}% of the way there.`
         : '';
-      Alert.alert(`🔒 ${achievement.title}`, `${achievement.description}${napredek}`);
+      showInfo(achievement.title, `${achievement.description}${napredek}`);
     }
   };
 
   return (
     <ThemedView style={styles.container}>
       <ScreenHeader
-        title="Achievements"
-        subtitle={vrstice.length > 0 ? `${stevilOdklenjenih}/${vrstice.length} unlocked` : undefined}
+        title="Badges"
+        subtitle={vrstice.length > 0 ? `${stevilOdklenjenih} of ${vrstice.length} earned` : undefined}
         onBack={() => usmerjevalnik.back()}
-        actions={[{ icon: 'chart.line.uptrend.xyaxis', onPress: () => usmerjevalnik.push('/leaderboard'), accessibilityLabel: 'Leaderboard' }]}
+        actions={[{ icon: 'chart.line.uptrend.xyaxis', onPress: () => usmerjevalnik.push('/leaderboard'), accessibilityLabel: 'Ranks' }]}
       />
 
       {nalaganje ? (
-        <View style={styles.loadingContainer}>
-          <ThemedText type="body" variant="secondary">Loading...</ThemedText>
-        </View>
+        <SkeletonPage start="circle" />
       ) : (
         <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_HEIGHT + insets.bottom + Spacing.lg }]}
+          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.lg }]}
           refreshControl={<RefreshControl refreshing={osvezevanje} onRefresh={osveziPodatke} tintColor={AuroraColors.primary} />}
           showsVerticalScrollIndicator={false}>
           <GlassCard style={styles.coinCard}>
@@ -150,7 +152,7 @@ export default function BadgesScreen() {
                 {zgodovinaKovancev.slice(0, 3).map((tx) => (
                   <View key={tx.id} style={styles.coinHistoryRow}>
                     <ThemedText type="bodySmall" variant="muted">
-                      {new Date(tx.created_at).toLocaleDateString('en-US')} · {labelForCoinTransaction(tx)}
+                      {describeWhen(localDateYmd(new Date(tx.created_at)), null, localDateYmd(new Date()))} · {labelForCoinTransaction(tx)}
                     </ThemedText>
                     <ThemedText
                       type="bodySmall"
@@ -212,7 +214,6 @@ export default function BadgesScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: 'transparent' },
-  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   content: { padding: Spacing.md },
   coinCard: { marginBottom: Spacing.lg },
   coinRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },

@@ -3,12 +3,14 @@ import Svg, { Path } from 'react-native-svg';
 
 import { HeroSprite } from '@/components/hero-sprite';
 import { TileBanner } from '@/components/profile/tile-banner';
+import { Avatar } from '@/components/ui/avatar';
 import { AuroraColors } from '@/constants/theme';
 import type { ProfileCard } from '@/services/profileCardService';
 import { DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
 
 const HEIGHT = 190;
 const HERO_SIZE = 116;
+const PHOTO_SIZE = 104;
 const TRAIL_LOOP = 'M40 150 C70 60 120 40 160 70 S230 110 215 150 S120 175 40 150';
 
 /** Moves a #rrggbb colour 35% of the way to white, so the trail stands out from tiles of the same colour. */
@@ -20,8 +22,15 @@ function lighter(hex: string): string {
   return `rgb(${channels.join(', ')})`;
 }
 
+interface CustomizePreviewProps {
+  card: ProfileCard;
+  width: number;
+  /** Shows the photo in its frame instead of the hero and the trail. */
+  showPhoto?: boolean;
+}
+
 /** The runner's own tiles, trail and hero in the look they're trying on. */
-export function CustomizePreview({ card, width }: { card: ProfileCard; width: number }) {
+export function CustomizePreview({ card, width, showPhoto }: CustomizePreviewProps) {
   const color = card.trail_color ?? DEFAULT_TRAIL_COLOR;
   return (
     <View
@@ -38,11 +47,17 @@ export function CustomizePreview({ card, width }: { card: ProfileCard; width: nu
         height={HEIGHT}
         fadeFrom={1}
       />
-      <Svg width={width} height={HEIGHT} viewBox="0 0 270 190" style={StyleSheet.absoluteFill}>
-        <Path d={TRAIL_LOOP} fill="none" stroke={lighter(color)} strokeWidth={5} strokeLinejoin="round" strokeLinecap="round" />
-      </Svg>
-      {card.hero && (
-        <View style={styles.hero}>
+      {showPhoto ? (
+        <View style={styles.center}>
+          <Avatar uri={card.avatar_url} size={PHOTO_SIZE} frame={card.frame} animatedFrame />
+        </View>
+      ) : (
+        <Svg width={width} height={HEIGHT} viewBox="0 0 270 190" style={StyleSheet.absoluteFill}>
+          <Path d={TRAIL_LOOP} fill="none" stroke={lighter(color)} strokeWidth={5} strokeLinejoin="round" strokeLinecap="round" />
+        </Svg>
+      )}
+      {!showPhoto && card.hero && (
+        <View style={styles.center}>
           <HeroSprite slug={card.hero.slug} tier={card.hero.tier} size={HERO_SIZE} />
         </View>
       )}
@@ -52,5 +67,5 @@ export function CustomizePreview({ card, width }: { card: ProfileCard; width: nu
 
 const styles = StyleSheet.create({
   preview: { height: HEIGHT, borderRadius: 20, overflow: 'hidden', backgroundColor: AuroraColors.mapBase },
-  hero: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  center: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
 });

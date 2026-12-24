@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BlurView } from 'expo-blur';
 import * as Haptics from '@/services/haptics';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
@@ -10,6 +9,9 @@ import { ThemedText } from '@/components/themed-text';
 import { NotificationBadge } from '@/components/ui/notification-badge';
 import { AuroraColors, Shadows, Spacing } from '@/constants/theme';
 
+const TAB_COLOR = '#B4B4BA';
+const SELECTED_TAB_COLOR = '#FFFFFF';
+
 /** Height of the bar itself, not counting the safe-area inset below it — screens pad their scroll content by this + inset. */
 export const TAB_BAR_HEIGHT = 64;
 
@@ -17,13 +19,15 @@ function TabButton({
   label,
   icon,
   badge,
-  focused,
+  color,
+  isSelected,
   onPress,
 }: {
   label: string;
   icon: React.ReactNode;
   badge?: number | string;
-  focused: boolean;
+  color: string;
+  isSelected: boolean;
   onPress: () => void;
 }) {
   const [pressed, setPressed] = useState(false);
@@ -37,11 +41,14 @@ function TabButton({
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}
       style={styles.button}
-      hitSlop={4}>
+      hitSlop={4}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: isSelected }}
+      accessibilityLabel={badge ? `${label}, ${badge} new` : label}>
       <Animated.View
         style={{
           alignItems: 'center',
-          gap: 2,
+          gap: 4,
           transform: [{ scale: pressed ? 0.9 : 1 }],
           transitionProperty: 'transform',
           transitionDuration: '120ms',
@@ -51,11 +58,7 @@ function TabButton({
           {icon}
           <NotificationBadge count={badge ?? 0} style={styles.badge} />
         </View>
-        <ThemedText
-          type="caption"
-          style={styles.label}
-          lightColor={focused ? AuroraColors.primary : AuroraColors.textFaint}
-          darkColor={focused ? AuroraColors.primary : AuroraColors.textFaint}>
+        <ThemedText type="caption" style={[styles.label, isSelected && styles.selectedLabel]} lightColor={color} darkColor={color}>
           {label}
         </ThemedText>
       </Animated.View>
@@ -63,26 +66,27 @@ function TabButton({
   );
 }
 
-const INDICATOR_SIZE = 40;
+const PILL_WIDTH = 58;
+const PILL_HEIGHT = 32;
 /** Centre of the tab icons, measured from the top of the bar. */
-const INDICATOR_CENTER_Y = 24;
+const PILL_CENTER_Y = 23;
 
 /**
- * The highlight behind the selected icon. Its two edges move at different
+ * The light pill behind the selected icon. Its two edges move at different
  * speeds, so it stretches like a drop of liquid towards the new tab and then
- * pulls itself back into a circle.
+ * pulls itself back into shape.
  */
-function LiquidIndicator({ slotWidth, index }: { slotWidth: number; index: number }) {
+function LiquidPill({ slotWidth, index }: { slotWidth: number; index: number }) {
   const center = slotWidth * (index + 0.5);
-  const left = useSharedValue(center - INDICATOR_SIZE / 2);
-  const right = useSharedValue(center + INDICATOR_SIZE / 2);
+  const left = useSharedValue(center - PILL_WIDTH / 2);
+  const right = useSharedValue(center + PILL_WIDTH / 2);
   const previous = useRef({ index, slotWidth });
 
   useEffect(() => {
     const from = previous.current;
     previous.current = { index, slotWidth };
-    const nextLeft = center - INDICATOR_SIZE / 2;
-    const nextRight = center + INDICATOR_SIZE / 2;
+    const nextLeft = center - PILL_WIDTH / 2;
+    const nextRight = center + PILL_WIDTH / 2;
 
     if (from.slotWidth !== slotWidth) {
       left.set(nextLeft);
@@ -99,18 +103,18 @@ function LiquidIndicator({ slotWidth, index }: { slotWidth: number; index: numbe
   }, [center, index, left, right, slotWidth]);
 
   const style = useAnimatedStyle(() => {
-    const width = Math.max(INDICATOR_SIZE * 0.7, right.get() - left.get());
+    const width = Math.max(PILL_WIDTH * 0.7, right.get() - left.get());
     // Same amount of liquid: the further it stretches, the thinner it gets.
-    const stretch = Math.max(0, width - INDICATOR_SIZE);
-    const height = INDICATOR_SIZE * (1 - Math.min(0.5, stretch / 220));
-    return { left: left.get(), width, height, top: INDICATOR_CENTER_Y - height / 2 };
+    const stretch = Math.max(0, width - PILL_WIDTH);
+    const height = PILL_HEIGHT * (1 - Math.min(0.5, stretch / 220));
+    return { left: left.get(), width, height, top: PILL_CENTER_Y - height / 2 };
   });
 
-  return <Animated.View pointerEvents="none" style={[styles.indicator, style]} />;
+  return <Animated.View pointerEvents="none" style={[styles.pill, style]} />;
 }
 
 /**
- * Floating glass tab bar — replaces React Navigation's stock bottom bar.
+ * Floating tab bar — replaces React Navigation's stock bottom bar.
  * Screens scroll behind it (TAB_BAR_HEIGHT + bottom inset of clearance is
  * their job to add to contentContainerStyle).
  */
@@ -127,23 +131,24 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
     return itemStyle?.display !== 'none';
   });
   const activeKey = state.routes[state.index].key;
+  const barStyle = StyleSheet.flatten(descriptors[activeKey].options.tabBarStyle) as { display?: string } | undefined;
   const activeIndex = visibleRoutes.findIndex((route) => route.key === activeKey);
+
+  if (barStyle?.display === 'none') return null;
 
   return (
     <View style={[styles.wrap, { bottom: insets.bottom + Spacing.sm }]} pointerEvents="box-none">
       <View
         style={[styles.bar, Shadows.floating]}
         onLayout={(event) => setBarWidth(event.nativeEvent.layout.width - BAR_BORDER * 2)}>
-        <BlurView intensity={45} tint="dark" style={StyleSheet.absoluteFillObject} />
-        <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.tint]} />
         {barWidth > 0 && activeIndex >= 0 && (
-          <LiquidIndicator slotWidth={barWidth / visibleRoutes.length} index={activeIndex} />
+          <LiquidPill slotWidth={barWidth / visibleRoutes.length} index={activeIndex} />
         )}
         {visibleRoutes.map((route) => {
           const { options } = descriptors[route.key];
           const focused = route.key === activeKey;
           const label = (options.title ?? route.name) as string;
-          const color = focused ? AuroraColors.primary : AuroraColors.textFaint;
+          const color = focused ? SELECTED_TAB_COLOR : TAB_COLOR;
           const icon = options.tabBarIcon?.({ focused, color, size: 24 });
 
           return (
@@ -152,7 +157,8 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
               label={label}
               icon={icon}
               badge={options.tabBarBadge}
-              focused={focused}
+              color={color}
+              isSelected={focused}
               onPress={() => {
                 const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
                 if (!focused && !event.defaultPrevented) {
@@ -183,9 +189,8 @@ const styles = StyleSheet.create({
     borderWidth: BAR_BORDER,
     borderColor: AuroraColors.border,
     borderTopColor: AuroraColors.highlight,
-  },
-  tint: {
-    backgroundColor: AuroraColors.surfaceStrong,
+    // Solid, so the writing stays readable whatever scrolls behind the bar.
+    backgroundColor: AuroraColors.chrome,
   },
   button: {
     flex: 1,
@@ -201,13 +206,17 @@ const styles = StyleSheet.create({
     top: -2,
     right: -10,
   },
-  indicator: {
+  pill: {
     position: 'absolute',
-    borderRadius: INDICATOR_SIZE / 2,
-    backgroundColor: AuroraColors.primarySoft,
+    borderRadius: PILL_HEIGHT / 2,
+    backgroundColor: AuroraColors.chromeRaised,
   },
   label: {
-    fontSize: 10,
-    fontWeight: '600',
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '500',
+  },
+  selectedLabel: {
+    fontWeight: '700',
   },
 });

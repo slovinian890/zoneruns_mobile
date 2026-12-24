@@ -79,6 +79,17 @@ const TRAVEL_LOADING = { drift: 18, sweep: 3.2, photo: 8 };
 // in Settings. With the system's reduced motion on, withTiming jumps there.
 const SETTLE = { duration: 600, easing: Easing.out(Easing.cubic) };
 
+/**
+ * How long the background stands still after a touch. Scrolling needs the whole
+ * phone, and nobody looks at the background meanwhile. Long enough for a flick
+ * to run out: a scroll takes the touch away from here, so its end isn't seen.
+ */
+const REST_AFTER_TOUCH_MS = 3000;
+let lastTouchAt = 0;
+const noteTouch = () => {
+  lastTouchAt = Date.now();
+};
+
 /** How many one-way trips each layer has made so far. */
 type Trips = typeof TRAVEL;
 
@@ -111,6 +122,7 @@ function useTrips(moving: boolean, loading: boolean): SharedValue<Trips> {
       // Capped, so a busy moment pauses the background instead of making it jump.
       const seconds = Math.min(now - last, STEP_MS * 2) / 1000;
       last = now;
+      if (now - lastTouchAt < REST_AFTER_TOUCH_MS) return;
       const { drift, sweep, photo } = latest.current;
       latest.current = {
         drift: drift + seconds / travel.drift,
@@ -269,6 +281,8 @@ function AmbientBackground({ variant }: AmbientBackgroundProps) {
   );
 }
 
+const styles = StyleSheet.create({ app: { flex: 1 } });
+
 interface AmbientContextValue {
   setVariant: (variant: AmbientVariant) => void;
 }
@@ -283,7 +297,9 @@ export function AmbientBackgroundProvider({ children }: PropsWithChildren) {
   return (
     <AmbientContext.Provider value={value}>
       <AmbientBackground variant={variant} />
-      {children}
+      <View style={styles.app} onTouchStart={noteTouch} onTouchMove={noteTouch} onTouchEnd={noteTouch}>
+        {children}
+      </View>
     </AmbientContext.Provider>
   );
 }

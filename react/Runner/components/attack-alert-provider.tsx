@@ -57,8 +57,8 @@ export function AttackAlertProvider({ children }: PropsWithChildren) {
     setQueue((q) => [...q, { id: ids[0], message: formatMissedAttacks(fresh) }]);
   }, []);
 
-  const goToCompete = useCallback(() => {
-    router.push('/(tabs)');
+  const goToMap = useCallback(() => {
+    router.navigate('/(tabs)/map');
   }, [router]);
 
   useEffect(() => {
@@ -72,13 +72,13 @@ export function AttackAlertProvider({ children }: PropsWithChildren) {
       setUserId(session?.user?.id ?? null);
     });
 
-    const tapSub = addAttackNotificationResponseListener(goToCompete);
+    const tapSub = addAttackNotificationResponseListener(goToMap);
 
     return () => {
       tapSub.remove();
       authListener.subscription.unsubscribe();
     };
-  }, [goToCompete]);
+  }, [goToMap]);
 
   // Both delivery paths follow the "Attack alerts" switch in Settings.
   useEffect(() => {
@@ -134,7 +134,7 @@ export function AttackAlertProvider({ children }: PropsWithChildren) {
           onDismiss={dismissTop}
           onPress={() => {
             dismissTop();
-            goToCompete();
+            goToMap();
           }}
         />
       )}

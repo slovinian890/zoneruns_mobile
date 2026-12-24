@@ -5,6 +5,7 @@ import { getCurrentUser } from '@/services/authService';
 import { hasBlocked, unblockUser } from '@/services/moderationService';
 import { getProfileCard, getRivalry, type ProfileCard } from '@/services/profileCardService';
 import { followUser, unfollowUser } from '@/services/socialService';
+import { showError } from '@/services/toast';
 
 const { act, create } = jest.requireActual('react-test-renderer');
 type ReactTestRenderer = ReturnType<typeof create>;
@@ -21,6 +22,7 @@ jest.mock('@/services/authService', () => ({ getCurrentUser: jest.fn() }));
 jest.mock('@/services/moderationService', () => ({ hasBlocked: jest.fn(), unblockUser: jest.fn(), REPORT_REASONS: [] }));
 jest.mock('@/services/profileCardService', () => ({ getProfileCard: jest.fn(), getRivalry: jest.fn() }));
 jest.mock('@/services/socialService', () => ({ followUser: jest.fn(), unfollowUser: jest.fn() }));
+jest.mock('@/services/toast', () => ({ showError: jest.fn() }));
 jest.mock('@/components/profile/map-spot', () => ({ useOpenTerritoryOnMap: () => mockOpenOnMap }));
 // Only drawing, and the icon fonts don't load in Jest.
 jest.mock('@/components/ui/icon-symbol', () => ({ IconSymbol: () => null, getAchievementIconName: (icon: string) => icon }));
@@ -36,6 +38,7 @@ const luka: ProfileCard = {
   avatar_url: null,
   trail_color: null,
   is_premium: false,
+  frame: null,
   hex_skin: 'solid',
   banner_theme: 'plain',
   title: null,
@@ -111,7 +114,7 @@ describe('following', () => {
 
     expect(buttons(screen, 'Follow Luka').length).toBeGreaterThan(0);
     expect(textOf(screen)).toContain('91 followers');
-    expect(alert).toHaveBeenCalledWith('Error', 'No');
+    expect(showError).toHaveBeenCalledWith('You don’t follow them yet', 'No');
   });
 
   it('asks before unfollowing', async () => {

@@ -14,6 +14,7 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import { signIn, signUp, signInWithApple, signInWithGoogle } from '@/services/authService';
 import { updateProfile } from '@/services/profileService';
 import { PRIVACY_URL, TERMS_URL } from '@/constants/store-products';
+import { showError } from '@/services/toast';
 
 type NacinAvtentikacije = 'signin' | 'signup';
 
@@ -64,17 +65,17 @@ export default function SignInScreen() {
 
   const obdelajPrijavo = async () => {
     if (!eposta.trim()) {
-      Alert.alert('Error', 'Please enter your email address');
+      showError('Enter your email address');
       return;
     }
 
     if (!preveriEposto(eposta)) {
-      Alert.alert('Error', 'Please enter a valid email address');
+      showError('That email address isn’t right');
       return;
     }
 
     if (!geslo) {
-      Alert.alert('Error', 'Please enter your password');
+      showError('Enter your password');
       return;
     }
 
@@ -85,33 +86,33 @@ export default function SignInScreen() {
     if (rezultat.success) {
       router.replace('/(tabs)');
     } else {
-      Alert.alert('Sign in failed', rezultat.error || 'Invalid credentials');
+      showError('Sign in failed', rezultat.error || 'Invalid credentials');
     }
   };
 
   const obdelajRegistracijo = async () => {
     if (!eposta.trim()) {
-      Alert.alert('Error', 'Please enter your email address');
+      showError('Enter your email address');
       return;
     }
 
     if (!preveriEposto(eposta)) {
-      Alert.alert('Error', 'Please enter a valid email address');
+      showError('That email address isn’t right');
       return;
     }
 
     if (!uporabniskoIme.trim()) {
-      Alert.alert('Error', 'Please enter a username');
+      showError('Choose a username');
       return;
     }
 
     if (uporabniskoIme.trim().length < 3) {
-      Alert.alert('Error', 'Username must be at least 3 characters');
+      showError('Your username needs at least 3 letters');
       return;
     }
 
     if (!preveriGeslo(geslo)) {
-      Alert.alert('Error', 'Password must be at least 6 characters');
+      showError('Your password needs at least 6 characters');
       return;
     }
 
@@ -135,7 +136,7 @@ export default function SignInScreen() {
         router.replace('/(tabs)');
       }
     } else {
-      Alert.alert('Sign up failed', rezultat.error || 'Could not create account');
+      showError('Sign up failed', rezultat.error || 'Could not create account');
     }
   };
 
@@ -154,7 +155,7 @@ export default function SignInScreen() {
       }
       router.replace('/(tabs)');
     } else if (rezultat.error !== 'canceled') {
-      Alert.alert('Sign in failed', rezultat.error || 'Could not sign in with Apple');
+      showError('Sign in failed', rezultat.error || 'Could not sign in with Apple');
     }
   };
 
@@ -166,7 +167,7 @@ export default function SignInScreen() {
     if (rezultat.success) {
       router.replace('/(tabs)');
     } else if (rezultat.error !== 'canceled') {
-      Alert.alert('Sign in failed', rezultat.error || 'Could not sign in with Google');
+      showError('Sign in failed', rezultat.error || 'Could not sign in with Google');
     }
   };
 

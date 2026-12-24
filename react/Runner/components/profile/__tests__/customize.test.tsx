@@ -1,12 +1,14 @@
-import { Alert } from 'react-native';
 
 import CustomizeScreen from '@/app/customize';
 import { getMyHeroes } from '@/services/heroesService';
 import { cacheMyCard, getCachedMyCard, getMyProfileCard, type ProfileCard } from '@/services/profileCardService';
-import { buyBanner, getBannerThemes, saveProfileLook } from '@/services/profileLookService';
+import { buyBanner, buyFrame, getBannerThemes, getPhotoFrames, saveProfileLook } from '@/services/profileLookService';
 import { getCurrentUserStats } from '@/services/statsService';
 import { setTrailColor } from '@/services/trailColorService';
+import { Alert } from 'react-native';
+import { showError } from '@/services/toast';
 
+jest.mock('@/services/toast', () => ({ showError: jest.fn(), showInfo: jest.fn(), showSuccess: jest.fn(), getToast: () => null, subscribeToToasts: () => () => {} }));
 const { act, create } = jest.requireActual('react-test-renderer');
 type ReactTestRenderer = ReturnType<typeof create>;
 
@@ -33,7 +35,13 @@ jest.mock('@/services/haptics', () => ({
 }));
 jest.mock('@/services/heroesService', () => ({ getMyHeroes: jest.fn() }));
 jest.mock('@/services/profileCardService', () => ({ cacheMyCard: jest.fn(), getCachedMyCard: jest.fn(), getMyProfileCard: jest.fn() }));
-jest.mock('@/services/profileLookService', () => ({ buyBanner: jest.fn(), getBannerThemes: jest.fn(), saveProfileLook: jest.fn() }));
+jest.mock('@/services/profileLookService', () => ({
+  buyBanner: jest.fn(),
+  buyFrame: jest.fn(),
+  getBannerThemes: jest.fn(),
+  getPhotoFrames: jest.fn(),
+  saveProfileLook: jest.fn(),
+}));
 jest.mock('@/services/runsService', () => ({ localDateYmd: () => '2026-12-23' }));
 jest.mock('@/services/statsService', () => ({ getCurrentUserStats: jest.fn() }));
 jest.mock('@/services/trailColorService', () => ({
@@ -48,6 +56,7 @@ const card = {
   is_premium: false,
   hex_skin: 'solid',
   banner_theme: 'plain',
+  frame: null,
   hero: { id: 'h1', slug: 'angel', name: 'Angel', rarity: 'common', tier: 2 },
   cells: [],
 } as unknown as ProfileCard;
@@ -64,8 +73,15 @@ const themes = [
   { slug: 'night', name: 'Night', coinCost: 0, premiumOnly: true, owned: false },
 ];
 
+const frames = [
+  { slug: 'aurora', name: 'Aurora', coinCost: 0, owned: true },
+  { slug: 'frost', name: 'Frost', coinCost: 150, owned: false },
+  { slug: 'royal', name: 'Royal', coinCost: 300, owned: true },
+];
+
 const mockSave = jest.mocked(saveProfileLook);
 const mockBuy = jest.mocked(buyBanner);
+const mockBuyFrame = jest.mocked(buyFrame);
 const mockCard = jest.mocked(getMyProfileCard);
 const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 
@@ -88,8 +104,10 @@ beforeEach(() => {
   mockCard.mockResolvedValue(card);
   jest.mocked(getMyHeroes).mockResolvedValue(heroes);
   jest.mocked(getBannerThemes).mockResolvedValue(themes);
+  jest.mocked(getPhotoFrames).mockResolvedValue(frames);
   mockSave.mockResolvedValue({ success: true });
   mockBuy.mockResolvedValue({ success: true, coins: 50 });
+  mockBuyFrame.mockResolvedValue({ success: true, coins: 0 });
   haveCoins(150);
 });
 
@@ -137,7 +155,7 @@ describe('saving', () => {
     await open();
     await press('Hot Pink');
     await applyLook();
-    expect(alert).toHaveBeenCalled();
+    expect(showError).toHaveBeenCalled();
     expect(mockRouter.back).not.toHaveBeenCalled();
     expect(cacheMyCard).not.toHaveBeenCalled();
     expect(previewed().trail_color).toBe('#E91E63');
@@ -151,7 +169,7 @@ describe('Premium looks', () => {
     await press('Gold, Premium');
     expect(previewed().hex_skin).toBe('gold');
     await applyLook();
-    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/premium-paywall', params: { feature: 'Animated hex skins' } });
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/premium-paywall', params: { feature: 'Animated tile skins' } });
     expect(mockSave).not.toHaveBeenCalled();
   });
 
@@ -233,6 +251,115 @@ describe('buying a banner', () => {
     await applyLook();
     expect(mockBuy).toHaveBeenCalledTimes(1);
     expect(mockSave).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('photo frames', () => {
+  const premiumCard = { ...card, is_premium: true };
+  const openFrames = async () => {
+    await open();
+    await openTab('frame');
+  };
+
+  it('shows the photo instead of the hero while a frame is chosen', async () => {
+    await open();
+    expect(screen.root.findByType('CustomizePreview').props.showPhoto).toBe(false);
+    await openTab('frame');
+    expect(screen.root.findByType('CustomizePreview').props.showPhoto).toBe(true);
+  });
+
+  it('says what each one takes without Premium, and saving opens the paywall', async () => {
+    await openFrames();
+    // Bought before Premium ran out, so it only takes Premium.
+    expect(find('Royal, Premium')).toBeDefined();
+    expect(find('Aurora, Premium')).toBeDefined();
+    await press('Frost, Premium + 150 coins');
+    expect(previewed().frame).toBe('frost');
+    await applyLook();
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/premium-paywall', params: { feature: 'Animated photo frames' } });
+    expect(alert).not.toHaveBeenCalled();
+    expect(mockBuyFrame).not.toHaveBeenCalled();
+    expect(mockSave).not.toHaveBeenCalled();
+  });
+
+  it('come with Premium when they cost nothing', async () => {
+    mockCard.mockResolvedValue(premiumCard);
+    await openFrames();
+    await press('Aurora');
+    await applyLook();
+    expect(mockBuyFrame).not.toHaveBeenCalled();
+    expect(mockSave).toHaveBeenCalledWith({ frame: 'aurora' });
+    expect(cacheMyCard).toHaveBeenCalledWith({ ...premiumCard, frame: 'aurora' });
+  });
+
+  it('are bought with coins, after saying that they need Premium to show', async () => {
+    mockCard.mockResolvedValue(premiumCard);
+    await openFrames();
+    await press('Frost, 150 coins');
+    await applyLook();
+    expect(alert).toHaveBeenCalledWith(
+      'Buy Frost for 150 coins?',
+      'You have 150 coins. Photo frames only show while you have Premium.',
+      expect.anything(),
+    );
+    expect(mockBuyFrame).not.toHaveBeenCalled();
+    await pressInAlert('Buy');
+    expect(mockBuyFrame).toHaveBeenCalledWith('frost');
+    expect(mockBuy).not.toHaveBeenCalled();
+    expect(mockSave).toHaveBeenCalledWith({ frame: 'frost' });
+  });
+
+  it('open the paywall when Premium turns out to have ended', async () => {
+    mockCard.mockResolvedValue(premiumCard);
+    mockBuyFrame.mockResolvedValue({ success: false, reason: 'premium_only' });
+    await openFrames();
+    await press('Frost, 150 coins');
+    await applyLook();
+    await pressInAlert('Buy');
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/premium-paywall', params: { feature: 'Animated photo frames' } });
+    expect(mockSave).not.toHaveBeenCalled();
+  });
+
+  it('can be taken off, and there is nothing to save without one', async () => {
+    mockCard.mockResolvedValue({ ...premiumCard, frame: 'royal' });
+    await openFrames();
+    await press('No frame');
+    expect(previewed().frame).toBeNull();
+    await applyLook();
+    expect(mockSave).toHaveBeenCalledWith({ frame: 'none' });
+  });
+
+  it('are bought together with a banner for one price', async () => {
+    haveCoins(300);
+    mockCard.mockResolvedValue(premiumCard);
+    await openFrames();
+    await press('Frost, 150 coins');
+    await openTab('banner');
+    await press('Dawn, 100 coins');
+    await applyLook();
+    expect(alert).toHaveBeenCalledWith('Buy Dawn and Frost for 250 coins?', expect.stringContaining('You have 300 coins.'), expect.anything());
+    await pressInAlert('Buy');
+    expect(mockBuy).toHaveBeenCalledWith('dawn');
+    expect(mockBuyFrame).toHaveBeenCalledWith('frost');
+    expect(mockSave).toHaveBeenCalledWith({ banner: 'dawn', frame: 'frost' });
+  });
+
+  it('are not saved when only the banner could be bought, which is not charged twice', async () => {
+    haveCoins(300);
+    mockCard.mockResolvedValue(premiumCard);
+    mockBuyFrame.mockResolvedValueOnce({ success: false });
+    await openFrames();
+    await press('Frost, 150 coins');
+    await openTab('banner');
+    await press('Dawn, 100 coins');
+    await applyLook();
+    await pressInAlert('Buy');
+    expect(mockSave).not.toHaveBeenCalled();
+    await applyLook();
+    expect(alert).toHaveBeenLastCalledWith('Buy Frost for 150 coins?', expect.anything(), expect.anything());
+    await pressInAlert('Buy');
+    expect(mockBuy).toHaveBeenCalledTimes(1);
+    expect(mockSave).toHaveBeenCalledWith({ banner: 'dawn', frame: 'frost' });
   });
 });
 

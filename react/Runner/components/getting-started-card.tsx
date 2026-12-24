@@ -18,9 +18,9 @@ interface GettingStartedCardProps {
 /** The new-user checklist at the top of the feed. */
 export function GettingStartedCard({ steps, onStartRun, onFindRunners, onJoinGroup, onDismiss }: GettingStartedCardProps) {
   const rows: { icon: IconSymbolName; title: string; subtitle: string; done: boolean; onPress: () => void }[] = [
-    { icon: 'figure.run', title: 'Go for your first run', subtitle: 'Claim the map hexes you run through', done: steps.hasRun, onPress: onStartRun },
-    { icon: 'person.2.fill', title: 'Follow a runner', subtitle: 'See their runs and race them for territory', done: steps.hasFollowed, onPress: onFindRunners },
-    { icon: 'flag.fill', title: 'Join a group', subtitle: 'Hold territory together as a clan', done: steps.hasGroup, onPress: onJoinGroup },
+    { icon: 'figure.run', title: 'Go for your first run', subtitle: 'Take the tiles you run through', done: steps.hasRun, onPress: onStartRun },
+    { icon: 'person.2.fill', title: 'Follow a runner', subtitle: 'See their runs and race them for tiles', done: steps.hasFollowed, onPress: onFindRunners },
+    { icon: 'flag.fill', title: 'Join a group', subtitle: 'Hold tiles together', done: steps.hasGroup, onPress: onJoinGroup },
   ];
 
   return (

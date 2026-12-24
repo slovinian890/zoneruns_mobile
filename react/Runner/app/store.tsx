@@ -46,6 +46,7 @@ import { getMyHeroes, unlockHero, RARITY_COLORS } from '@/services/heroesService
 import { getCurrentUserStats } from '@/services/statsService';
 import { getCurrentProfile } from '@/services/profileService';
 import { MyHero } from '@/services/supabase';
+import { showError, showInfo } from '@/services/toast';
 
 export default function StoreScreen() {
   useAmbientVariant('default');
@@ -93,7 +94,7 @@ export default function StoreScreen() {
 
   const unlockWithCoins = (hero: MyHero) => {
     if (coins < hero.unlock_cost) {
-      Alert.alert('Not enough coins', `${hero.name} costs ${hero.unlock_cost} coins and you have ${coins}.`);
+      showInfo('Not enough coins', `${hero.name} costs ${hero.unlock_cost} coins and you have ${coins}.`);
       return;
     }
     Alert.alert(hero.name, `Unlock for ${hero.unlock_cost} coins?`, [
@@ -108,7 +109,7 @@ export default function StoreScreen() {
             setHeroMoment({ kind: 'unlocked', hero });
             load();
           } else {
-            Alert.alert('Error', res.reason === 'not_enough_coins' ? 'Not enough coins.' : 'Something went wrong.');
+            showError(`${hero.name} wasn’t unlocked`, res.reason === 'not_enough_coins' ? 'You need more coins.' : 'Check your internet and try again.');
           }
         },
       },
@@ -176,7 +177,7 @@ export default function StoreScreen() {
                   <IconSymbol name="crown.fill" size={18} color={AuroraColors.accentAmber} />
                   <ThemedText type="bodyBold">
                     {premiumExpiresAt
-                      ? `Premium until ${new Date(premiumExpiresAt).toLocaleDateString()}`
+                      ? `Premium until ${new Date(premiumExpiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}`
                       : 'Premium is active'}
                   </ThemedText>
                 </View>

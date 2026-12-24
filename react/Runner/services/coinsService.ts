@@ -19,7 +19,7 @@ export function labelForCoinTransaction(tx: CoinTransaction): string {
     case 'login':
       return 'daily reward';
     case 'fortify':
-      return 'hex fortify';
+      return 'raised a tile';
     case 'bounty_place':
       return 'bounty placed';
     case 'bounty_payout':
@@ -32,6 +32,8 @@ export function labelForCoinTransaction(tx: CoinTransaction): string {
       return 'store refund';
     case 'banner':
       return 'profile banner';
+    case 'frame':
+      return 'photo frame';
     default:
       return `${tx.distance_km.toFixed(1)} km run`;
   }

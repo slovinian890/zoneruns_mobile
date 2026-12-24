@@ -2,13 +2,16 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
-import { RunMap } from '@/components/feed/run-map';
+import { RunPicture } from '@/components/feed/run-picture';
+import { RunnerName } from '@/components/runner-look';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar } from '@/components/ui/avatar';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
+import { useRunnerLook } from '@/hooks/use-runner-look';
 import { formatTimeAgo } from '@/services/formatTimeAgo';
 import type { PostWithAuthor, ReactionKind } from '@/services/supabase';
+import { formatTileChange } from '@/services/tiles';
 import { DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
 
 const MAP_HEIGHT = 300;
@@ -24,6 +27,7 @@ const REACTIONS: { kind: ReactionKind; emoji: string; label: string }[] = [
 
 interface RunPostCardProps {
   post: PostWithAuthor;
+  /** Empty when it wasn't recorded. */
   duration: string;
   /** Your own posts show the uncut route, which nobody else gets. */
   isOwn: boolean;
@@ -38,8 +42,6 @@ interface RunPostCardProps {
   children?: ReactNode;
 }
 
-const tileWord = (count: number) => (count === 1 ? 'tile' : 'tiles');
-
 export function RunPostCard({
   post,
   duration,
@@ -52,10 +54,12 @@ export function RunPostCard({
   onOpenMenu,
   children,
 }: RunPostCardProps) {
+  const frame = useRunnerLook(post.user_id)?.frame;
   const { runs: run, run_card: card, profiles: author, latest_comment: comment } = post;
   if (!run) return null;
 
   const trailColor = run.trail_color || DEFAULT_TRAIL_COLOR;
+  const km = Number(run.distance_km || 0);
   const hasMap = !!(card?.route || card?.center);
   const commentCount = post.comments_count ?? 0;
   const chips = [
@@ -63,8 +67,8 @@ export function RunPostCard({
     card?.cleared ? `${card.cleared} cleared` : null,
   ].filter((label) => label !== null);
   const mapNote =
-    Number(run.distance_km || 0) === 0
-      ? 'No trail, no distance recorded'
+    km === 0
+      ? 'No distance recorded'
       : !card?.route
         ? 'Short run, trail hidden'
         : isOwn
@@ -78,7 +82,7 @@ export function RunPostCard({
       <View style={hasMap ? styles.hero : styles.heroWithoutMap}>
         {hasMap && card && (
           <View style={StyleSheet.absoluteFill}>
-            <RunMap card={card} trailColor={trailColor} coveredTop={HEADER_COVER} coveredBottom={STATS_COVER} />
+            <RunPicture card={card} trailColor={trailColor} height={MAP_HEIGHT} coveredTop={HEADER_COVER} coveredBottom={STATS_COVER} />
           </View>
         )}
         <LinearGradient colors={['rgba(12,12,14,0.85)', 'rgba(12,12,14,0)']} style={styles.topFade} pointerEvents="none" />
@@ -98,14 +102,15 @@ export function RunPostCard({
 
         <View style={styles.header} pointerEvents="box-none">
           <Pressable style={styles.author} onPress={onOpenAuthor} accessibilityRole="button">
-            <View style={[styles.avatarRing, { borderColor: trailColor }]}>
-              <Avatar uri={author?.avatar_url} size={36} />
+            {/* A photo frame takes the place of the ring. */}
+            <View style={[styles.avatarRing, { borderColor: frame ? 'transparent' : trailColor }]}>
+              <Avatar uri={author?.avatar_url} size={36} frame={frame} />
             </View>
             <View style={styles.authorText}>
               <View style={styles.nameRow}>
-                <ThemedText type="bodyBold" numberOfLines={1} style={styles.name}>
+                <RunnerName userId={post.user_id} type="bodyBold" containerStyle={styles.name}>
                   {author?.display_name || author?.username || 'Unknown'}
-                </ThemedText>
+                </RunnerName>
                 {card?.groupName && (
                   <ThemedText type="bodySmall" variant="secondary" numberOfLines={1} style={styles.group}>
                     [{card.groupName}]
@@ -132,14 +137,14 @@ export function RunPostCard({
 
         <View style={styles.stats} pointerEvents="none">
           <View>
-            <ThemedText style={styles.distance}>{Number(run.distance_km || 0).toFixed(2)} km</ThemedText>
+            {km > 0 && <ThemedText style={styles.distance}>{km.toFixed(2)} km</ThemedText>}
             <ThemedText type="bodySmall" variant="secondary" style={styles.tabular}>
-              {duration} · {run.pace ?? '0:00'} /km
+              {[duration, km > 0 && run.pace && `${run.pace} /km`].filter(Boolean).join(' · ')}
             </ThemedText>
           </View>
           {hasMap && (
             <ThemedText style={styles.mapNote}>
-              {mapNote && `${mapNote}\n`}© OpenStreetMap
+              {mapNote && `${mapNote}\n`}© OpenFreeMap © OpenStreetMap
             </ThemedText>
           )}
         </View>
@@ -151,7 +156,7 @@ export function RunPostCard({
             {!!card?.captured && (
               <View style={[styles.chip, styles.capturedChip]}>
                 <ThemedText type="bodySmall" style={styles.capturedText}>
-                  +{card.captured} {tileWord(card.captured)}
+                  {formatTileChange(card.captured)}
                 </ThemedText>
               </View>
             )}

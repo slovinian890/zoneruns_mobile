@@ -5,8 +5,8 @@ import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAmbientVariant } from '@/components/ambient-background';
-import { bannerToBuy, changesIn, lookOf, premiumFeatureIn, withLook } from '@/components/profile/customize-look';
-import { BannerOptions, HeroOptions, SkinOptions, TrailOptions } from '@/components/profile/customize-options';
+import { changesIn, lookOf, premiumFeatureIn, purchasesIn, withLook, type Purchase } from '@/components/profile/customize-look';
+import { BannerOptions, FrameOptions, HeroOptions, SkinOptions, TrailOptions } from '@/components/profile/customize-options';
 import { CustomizePreview } from '@/components/profile/customize-preview';
 import { PillButton } from '@/components/profile/pill-button';
 import { ThemedText } from '@/components/themed-text';
@@ -17,32 +17,48 @@ import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import * as Haptics from '@/services/haptics';
 import { getMyHeroes } from '@/services/heroesService';
 import { cacheMyCard, getCachedMyCard, getMyProfileCard, type ProfileCard } from '@/services/profileCardService';
-import { buyBanner, getBannerThemes, saveProfileLook, type BannerTheme, type LookChanges } from '@/services/profileLookService';
+import {
+  buyBanner,
+  buyFrame,
+  getBannerThemes,
+  getPhotoFrames,
+  saveProfileLook,
+  type BannerTheme,
+  type LookChanges,
+  type PhotoFrame,
+} from '@/services/profileLookService';
 import { localDateYmd } from '@/services/runsService';
 import { getCurrentUserStats } from '@/services/statsService';
 import type { MyHero } from '@/services/supabase';
 import { setTrailColor } from '@/services/trailColorService';
+import { showError } from '@/services/toast';
 
 const TABS = [
   { key: 'trail', label: 'Trail' },
   { key: 'tiles', label: 'Tiles' },
   { key: 'banner', label: 'Banner' },
+  { key: 'frame', label: 'Frame' },
   { key: 'hero', label: 'Hero' },
 ];
 
 interface Loaded {
   card: ProfileCard | null;
   themes: BannerTheme[] | null;
+  frames: PhotoFrame[] | null;
   heroes: MyHero[];
 }
 
+const namesOf = (purchases: Purchase[]) => purchases.map(({ name }) => name).join(' and ');
+const costOf = (purchases: Purchase[]) => purchases.reduce((sum, { coinCost }) => sum + coinCost, 0);
+
 async function loadEverything(): Promise<Loaded> {
-  const [card, themes, heroes] = await Promise.all([
+  const [card, themes, frames, heroes] = await Promise.all([
     getMyProfileCard(localDateYmd(new Date())).catch(() => null),
     getBannerThemes(),
+    getPhotoFrames(),
     getMyHeroes(),
   ]);
-  return { card, themes, heroes };
+  return { card, themes, frames, heroes };
 }
 
 function LoadFailed({ onRetry }: { onRetry: () => void }) {
@@ -94,6 +110,7 @@ export default function CustomizeScreen() {
 
   const [card, setCard] = useState<ProfileCard | null>(null);
   const [themes, setThemes] = useState<BannerTheme[] | null>(null);
+  const [frames, setFrames] = useState<PhotoFrame[] | null>(null);
   const [heroes, setHeroes] = useState<MyHero[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [tab, setTab] = useState('trail');
@@ -113,6 +130,7 @@ export default function CustomizeScreen() {
     // Whatever failed to load keeps what was there before.
     if (loaded.card) setCard(loaded.card);
     if (loaded.themes) setThemes(loaded.themes);
+    if (loaded.frames) setFrames(loaded.frames);
     if (loaded.heroes.length > 0) setHeroes(loaded.heroes);
     setIsLoading(false);
   }, []);
@@ -133,7 +151,7 @@ export default function CustomizeScreen() {
     if (!result.success) {
       const feature = result.reason === 'premium_only' && premiumFeatureIn(changes, currentThemes);
       if (feature) openPaywall(feature);
-      else Alert.alert('Your look wasn’t saved', 'Check your connection and try again.');
+      else showError('Your look wasn’t saved', 'Check your internet and try again.');
       return;
     }
     if (changes.trailColor) await setTrailColor(changes.trailColor);
@@ -142,26 +160,41 @@ export default function CustomizeScreen() {
     router.back();
   };
 
-  const tellMissingCoins = ({ name, coinCost }: BannerTheme, coins: number) =>
-    Alert.alert(`${name} costs ${coinCost} coins`, `You have ${coins}, so you need ${coinCost - coins} more.`, [
+  const tellMissingCoins = (purchases: Purchase[], coins: number) => {
+    const cost = costOf(purchases);
+    Alert.alert(`${namesOf(purchases)} ${purchases.length > 1 ? 'cost' : 'costs'} ${cost} coins`, `You have ${coins}, so you need ${cost - coins} more.`, [
       { text: 'Not now', style: 'cancel' },
       { text: 'Get coins', onPress: () => router.push('/store') },
     ]);
+  };
 
-  const buyThenSave = async (banner: BannerTheme, save: () => Promise<void>) => {
+  /** Bought even if something after it fails, so trying again must not ask for coins twice. */
+  const markOwned = ({ kind, slug }: Purchase) => {
+    const own = <T extends { slug: string; owned: boolean }>(all: T[] | null) =>
+      all && all.map((item) => (item.slug === slug ? { ...item, owned: true } : item));
+    if (kind === 'banner') setThemes(own);
+    else setFrames(own);
+  };
+
+  const buyThenSave = async (purchases: Purchase[], save: () => Promise<void>) => {
     setIsSaving(true);
     try {
-      const result = await buyBanner(banner.slug);
-      if (result.reason === 'not_enough_coins' && result.coins !== undefined) {
-        tellMissingCoins(banner, result.coins);
-        return;
+      for (const purchase of purchases) {
+        const result = await (purchase.kind === 'banner' ? buyBanner : buyFrame)(purchase.slug);
+        if (result.reason === 'not_enough_coins' && result.coins !== undefined) {
+          tellMissingCoins([purchase], result.coins);
+          return;
+        }
+        if (result.reason === 'premium_only') {
+          openPaywall('Animated photo frames');
+          return;
+        }
+        if (!result.success && result.reason !== 'already_owned') {
+          showError(`${purchase.name} wasn’t bought`, 'Check your internet and try again.');
+          return;
+        }
+        markOwned(purchase);
       }
-      if (!result.success && result.reason !== 'already_owned') {
-        Alert.alert(`${banner.name} wasn’t bought`, 'Check your connection and try again.');
-        return;
-      }
-      // Bought even if saving fails next, so trying again must not ask for coins twice.
-      setThemes((all) => all && all.map((theme) => (theme.slug === banner.slug ? { ...theme, owned: true } : theme)));
       await save();
     } finally {
       setIsSaving(false);
@@ -176,6 +209,7 @@ export default function CustomizeScreen() {
       const latest = isLoading ? await loading.current : null;
       const current = latest?.card ?? card;
       const currentThemes = latest?.themes ?? themes ?? [];
+      const currentFrames = latest?.frames ?? frames ?? [];
       const ownedHeroes = latest?.heroes.length ? latest.heroes : heroes;
 
       const changes = changesIn(picks, current);
@@ -187,21 +221,22 @@ export default function CustomizeScreen() {
       }
 
       const save = () => saveLook(changes, current, currentThemes, ownedHeroes);
-      const banner = bannerToBuy(changes, currentThemes);
-      if (!banner) {
+      const purchases = purchasesIn(changes, currentThemes, currentFrames);
+      if (purchases.length === 0) {
         await save();
         return;
       }
 
       const coins = (await getCurrentUserStats()).stats?.coins;
       if (coins === undefined) {
-        Alert.alert('Your coins couldn’t be loaded', 'Check your connection and try again.');
-      } else if (coins < banner.coinCost) {
-        tellMissingCoins(banner, coins);
+        showError('Your coins couldn’t be loaded', 'Check your internet and try again.');
+      } else if (coins < costOf(purchases)) {
+        tellMissingCoins(purchases, coins);
       } else {
-        Alert.alert(`Buy ${banner.name} for ${banner.coinCost} coins?`, `You have ${coins} coins.`, [
+        const frameNote = purchases.some(({ kind }) => kind === 'frame') ? ' Photo frames only show while you have Premium.' : '';
+        Alert.alert(`Buy ${namesOf(purchases)} for ${costOf(purchases)} coins?`, `You have ${coins} coins.${frameNote}`, [
           { text: 'Not now', style: 'cancel' },
-          { text: 'Buy', onPress: () => buyThenSave(banner, save) },
+          { text: 'Buy', onPress: () => buyThenSave(purchases, save) },
         ]);
       }
     } finally {
@@ -214,6 +249,9 @@ export default function CustomizeScreen() {
     if (tab === 'trail') return <TrailOptions {...options} />;
     if (tab === 'tiles') return <SkinOptions {...options} isPremium={shown.is_premium} />;
     if (tab === 'banner' && themes) return <BannerOptions {...options} themes={themes} isPremium={shown.is_premium} />;
+    if (tab === 'frame' && frames) {
+      return <FrameOptions {...options} frames={frames} photo={shown.avatar_url} isPremium={shown.is_premium} />;
+    }
     // Everyone owns at least one hero, so an empty list means it wasn't loaded.
     if (tab === 'hero' && heroes.length > 0) {
       return <HeroOptions {...options} heroes={heroes} onMore={() => router.push('/heroes')} />;
@@ -230,7 +268,7 @@ export default function CustomizeScreen() {
       {shown ? (
         <>
           <View style={styles.top}>
-            <CustomizePreview card={shown} width={windowWidth - Spacing.md * 2} />
+            <CustomizePreview card={shown} width={windowWidth - Spacing.md * 2} showPhoto={tab === 'frame'} />
             <SegmentedControl segments={TABS} value={tab} onChange={setTab} />
           </View>
           <ScrollView

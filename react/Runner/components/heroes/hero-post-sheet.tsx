@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Keyboard, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ViewShot from 'react-native-view-shot';
 
@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { useExportResolution } from '@/hooks/use-export-resolution';
 import { createPost, uploadPostImage } from '@/services/socialService';
+import { showError, showSuccess } from '@/services/toast';
 
 const MAX_CARD_WIDTH = 420;
 
@@ -60,10 +61,10 @@ export function HeroPostSheet({ moment, onClose }: HeroPostSheetProps) {
       if (!pictureUri) throw new Error('The card could not be captured');
       await postPicture(pictureUri, headline(shown), caption);
       onClose();
-      Alert.alert('Posted', `${shown.hero.name} is on the feed.`);
+      showSuccess('Posted to Feed');
     } catch (error) {
       console.error('Error posting hero:', error);
-      Alert.alert(`${shown.hero.name} wasn’t posted`, 'Check your connection and try again.');
+      showError(`${shown.hero.name} wasn’t posted`, 'Check your internet and try again.');
     } finally {
       setIsPosting(false);
     }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,6 +10,7 @@ import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import * as Haptics from '@/services/haptics';
 import { updateWeeklyGoal } from '@/services/statsService';
+import { showError } from '@/services/toast';
 
 const MIN_GOAL_KM = 1;
 const MAX_GOAL_KM = 200;
@@ -51,7 +52,7 @@ export function GoalSheet({ visible, goalKm, onClose, onSaved }: GoalSheetProps)
     const result = await updateWeeklyGoal(km);
     setSavingKm(null);
     if (!result.success) {
-      Alert.alert("Couldn't save your goal", 'Check your connection and try again.');
+      showError('Your goal wasn’t saved', 'Check your internet and try again.');
       return;
     }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

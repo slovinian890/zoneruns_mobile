@@ -1,9 +1,10 @@
-import { Alert } from 'react-native';
 
 import { updateProfile } from '@/services/profileService';
 
 import { EditProfileSheet, type ProfileTexts } from '../edit-profile-sheet';
+import { showError } from '@/services/toast';
 
+jest.mock('@/services/toast', () => ({ showError: jest.fn(), showInfo: jest.fn(), showSuccess: jest.fn(), getToast: () => null, subscribeToToasts: () => () => {} }));
 // Comes with jest-expo, which doesn't bring its types along.
 const { act, create } = jest.requireActual('react-test-renderer');
 type ReactTestRenderer = ReturnType<typeof create>;
@@ -47,7 +48,6 @@ const says = (renderer: ReactTestRenderer, message: string) =>
 beforeEach(() => {
   jest.clearAllMocks();
   saveProfile.mockResolvedValue({ success: true });
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 
 it('starts from the profile, with an empty field for a missing text', async () => {
@@ -106,7 +106,7 @@ it('says under the field that a username is taken, until it changes', async () =
   const renderer = await open();
   await save(renderer);
   expect(says(renderer, 'Someone already has this username.')).toBe(true);
-  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(showError).not.toHaveBeenCalled();
   expect(onSaved).not.toHaveBeenCalled();
 
   await type(renderer, 'Username', 'ana3');
@@ -121,7 +121,7 @@ it('still tells that a username is taken when the sheet was closed meanwhile', a
   await act(async () => void renderer.root.findByType('PillButton').props.onPress());
   await act(async () => renderer.update(sheet(false)));
   await act(async () => answer({ success: false, error: 'duplicate key value violates "profiles_username_key"' }));
-  expect(Alert.alert).toHaveBeenCalledWith('Profile not saved', 'Someone already has this username.');
+  expect(showError).toHaveBeenCalledWith('Profile not saved', 'Someone already has this username.');
 });
 
 it('stays open with the typed texts when saving fails', async () => {
@@ -129,9 +129,16 @@ it('stays open with the typed texts when saving fails', async () => {
   const renderer = await open();
   await type(renderer, 'Bio', 'Early runs');
   await save(renderer);
-  expect(Alert.alert).toHaveBeenCalledTimes(1);
+  expect(showError).toHaveBeenCalledTimes(1);
   expect(onSaved).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
   expect(field(renderer, 'Bio').props.value).toBe('Early runs');
   expect(renderer.root.findByType('PillButton').props.busy).toBe(false);
+});
+
+it('says so when a text has a blocked word', async () => {
+  const answer = 'Some of those words aren’t allowed here. Try other ones.';
+  saveProfile.mockResolvedValue({ success: false, error: answer });
+  await save(await open());
+  expect(showError).toHaveBeenCalledWith('Profile not saved', answer);
 });

@@ -2,9 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 
-import { getCurrentUser } from '@/services/authService';
 import { getMyHeroes } from '@/services/heroesService';
-import { getCachedJSON, setCachedJSON } from '@/services/localCache';
+import { cacheProgress, getCachedProgress } from '@/services/myProgress';
 import {
   cacheMyCard,
   getCachedMyCard,
@@ -29,20 +28,7 @@ interface MyProfile {
   titles: RunnerTitle[];
 }
 
-interface CachedProgress {
-  userId: string;
-  runs: RunSummary[];
-  stats: UserStats;
-}
-
-const PROGRESS_CACHE_KEY = 'my_progress';
 const NOTHING_YET: MyProfile = { card: null, runs: null, stats: null, heroes: [], titles: [] };
-
-async function getCachedProgress(): Promise<CachedProgress | null> {
-  const [cached, user] = await Promise.all([getCachedJSON<CachedProgress>(PROGRESS_CACHE_KEY), getCurrentUser()]);
-  // Another account may have used this phone since.
-  return cached && cached.userId === user?.id ? cached : null;
-}
 
 /**
  * Everything the own Profile shows. Starts with what the phone remembers, and
@@ -139,7 +125,7 @@ export function useMyProfile() {
     if (card) cacheMyCard(card);
   }, [card]);
   useEffect(() => {
-    if (userId && runs && stats) setCachedJSON<CachedProgress>(PROGRESS_CACHE_KEY, { userId, runs, stats });
+    if (userId && runs && stats) cacheProgress({ userId, runs, stats });
   }, [userId, runs, stats]);
 
   /** Shows a change right away. Whoever calls it tells the server. */

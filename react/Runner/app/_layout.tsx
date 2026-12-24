@@ -3,6 +3,7 @@ import { Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { Platform, StyleSheet } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import 'react-native-reanimated';
 
@@ -12,6 +13,8 @@ import { AttackAlertProvider } from '@/components/attack-alert-provider';
 import { DailyLoginProvider } from '@/components/daily-login-provider';
 import { NotificationBadgesProvider } from '@/components/notification-badges-provider';
 import { StoreProvider } from '@/components/store-provider';
+import { MapPicturePainter } from '@/components/feed/map-picture-painter';
+import { ToastHost } from '@/components/ui/toast-host';
 import { AuroraColors } from '@/constants/theme';
 // Registers the background-location task at module load, before any
 // screen mounts — required so Android/iOS can wake it while backgrounded.
@@ -62,6 +65,7 @@ function AppStack() {
       <Stack.Screen name="create-group" options={{ headerShown: false }} />
       <Stack.Screen name="group-detail" options={{ headerShown: false }} />
       <Stack.Screen name="group-chat" options={{ headerShown: false }} />
+      <Stack.Screen name="runs" options={{ headerShown: false }} />
       <Stack.Screen name="analytics" options={{ headerShown: false }} />
       <Stack.Screen name="badges" options={{ headerShown: false }} />
       <Stack.Screen name="leaderboard" options={{ headerShown: false }} />
@@ -101,28 +105,33 @@ export default function RootLayout() {
   }, []);
 
   return (
-    <SafeAreaProvider>
-      <ThemeProvider value={AppNavigationTheme}>
-        <AmbientBackgroundProvider>
-          <AuthGuard>
-            <DailyLoginProvider>
-              <StoreProvider>
-                <AttackAlertProvider>
-                  <NotificationBadgesProvider>
-                    <AppStack />
-                    <StatusBar style="light" />
-                  </NotificationBadgesProvider>
-                </AttackAlertProvider>
-              </StoreProvider>
-            </DailyLoginProvider>
-          </AuthGuard>
-        </AmbientBackgroundProvider>
-      </ThemeProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={styles.root}>
+      <SafeAreaProvider>
+        <ThemeProvider value={AppNavigationTheme}>
+          <MapPicturePainter />
+          <AmbientBackgroundProvider>
+            <AuthGuard>
+              <DailyLoginProvider>
+                <StoreProvider>
+                  <AttackAlertProvider>
+                    <NotificationBadgesProvider>
+                      <AppStack />
+                      <ToastHost />
+                      <StatusBar style="light" />
+                    </NotificationBadgesProvider>
+                  </AttackAlertProvider>
+                </StoreProvider>
+              </DailyLoginProvider>
+            </AuthGuard>
+          </AmbientBackgroundProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   screen: { backgroundColor: 'transparent' }, // let <AmbientBackgroundProvider/> show through
   screenBehindPaywall: { filter: [{ blur: 20 }, { brightness: 0.7 }] },
 });

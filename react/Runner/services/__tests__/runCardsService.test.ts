@@ -1,29 +1,30 @@
-import { applyReaction, cardFromRoute, hideRouteEnds } from '../runCardsService';
+import { applyReaction, getRunCards } from '../runCardsService';
 
-jest.mock('../supabase', () => ({ supabase: {} }));
+const mockRpc = jest.fn();
+jest.mock('../supabase', () => ({ supabase: { rpc: (...args: unknown[]) => mockRpc(...args) } }));
 
-/** A straight run north; 0.001 degrees of latitude is about 111 m. */
-const northRun = (points: number): [number, number][] =>
-  Array.from({ length: points }, (_, i) => [14.5, 46 + i * 0.001]);
-
-describe('hideRouteEnds', () => {
-  it('cuts 200 m off both ends', () => {
-    const shown = hideRouteEnds(northRun(11))!; // about 1112 m
-    expect(shown[0][1]).toBeCloseTo(46 + 0.0018, 4);
-    expect(shown[shown.length - 1][1]).toBeCloseTo(46.01 - 0.0018, 4);
+describe('getRunCards', () => {
+  it('gives the run its numbers and the card its tiles', async () => {
+    mockRpc.mockResolvedValue({
+      data: [{
+        run_id: 'r1', route: null, center: [14.51, 46.06], tiles: null, captured_count: 3, weakened_count: 1, cleared_count: 0,
+        rank_runs: 100, group_name: 'garaza', distance_km: 3.5, duration: '00:21:00', pace: '6:00',
+        run_date: '2026-12-23', run_time: '17:03:44', trail_color: '#009688',
+      }],
+      error: null,
+    });
+    const { r1 } = await getRunCards(['r1']);
+    expect(mockRpc).toHaveBeenCalledWith('get_run_cards', { p_run_ids: ['r1'] });
+    expect(r1).toMatchObject({ route: null, tiles: [], captured: 3, weakened: 1, groupName: 'garaza' });
+    expect(r1.run).toEqual({
+      distance_km: 3.5, duration: '00:21:00', pace: '6:00', run_date: '2026-12-23', run_time: '17:03:44', trail_color: '#009688',
+    });
   });
 
-  it('shows no route for a run too short to hide', () => {
-    expect(hideRouteEnds(northRun(4))).toBeNull();
-    expect(hideRouteEnds([])).toBeNull();
-  });
-});
-
-describe('cardFromRoute', () => {
-  it('only gives a rough place for a short run', () => {
-    const card = cardFromRoute({ coordinates: [{ latitude: 46.05678, longitude: 14.50512 }] } as any);
-    expect(card.route).toBeNull();
-    expect(card.center).toEqual([14.51, 46.06]);
+  it('gives no cards when they can’t be loaded', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockRpc.mockResolvedValue({ data: null, error: { message: 'offline' } });
+    expect(await getRunCards(['r1'])).toEqual({});
   });
 });
 

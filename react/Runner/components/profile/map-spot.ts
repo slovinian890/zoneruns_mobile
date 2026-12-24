@@ -10,11 +10,11 @@ export interface MapSpot {
   longitude: number;
 }
 
-/** What the Run tab gets when it should show a spot. */
+/** What the Map tab gets when it should show a spot. */
 export type MapJumpParams = {
   mapLat?: string;
   mapLng?: string;
-  /** Different for every jump, so the Run tab can tell a new one from one it already made. */
+  /** Different for every jump, so the Map tab can tell a new one from one it already made. */
   mapJump?: string;
 };
 
@@ -64,9 +64,8 @@ export function parseMapSpot(latitude?: string, longitude?: string): MapSpot | n
 }
 
 /**
- * Gives a function that opens Compete on the middle of the biggest patch of
- * these tiles. Without tiles it does nothing. During a run the Run tab stays
- * as it is and says so.
+ * Gives a function that opens the Map tab on the middle of the biggest patch of
+ * these tiles. Without tiles it does nothing.
  */
 export function useOpenTerritoryOnMap(): (tiles: ProfileTile[]) => void {
   const router = useRouter();
@@ -80,13 +79,13 @@ export function useOpenTerritoryOnMap(): (tiles: ProfileTile[]) => void {
       mapLng: String(spot.longitude),
       mapJump: String(Date.now()),
     };
-    const runTab = { pathname: '/(tabs)', params } as const;
+    const mapTab = { pathname: '/(tabs)/map', params } as const;
     if (isOnATab) {
-      router.navigate(runTab);
+      router.navigate(mapTab);
     } else {
       // Back to the tabs that are already there. Navigating would open a second
       // set on top, whose Run tab doesn't know about a run in the first.
-      router.dismissTo(runTab);
+      router.dismissTo(mapTab);
     }
   };
 }

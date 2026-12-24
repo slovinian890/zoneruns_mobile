@@ -93,7 +93,7 @@ export function SearchBar({ value, onChangeText, onSearch, placeholder, autoFocu
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
             placeholder={placeholder}
-            placeholderTextColor={AuroraColors.textFaint}
+            placeholderTextColor={AuroraColors.textMuted}
             returnKeyType="search"
             onSubmitEditing={() => onSearchRef.current(value.trim())}
             autoFocus={autoFocus}

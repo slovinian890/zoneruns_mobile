@@ -5,10 +5,8 @@ import {
   firstDayOfLastMonth,
   formatKm,
   formatPace,
-  getDaysLeftInWeek,
   getLastWeeks,
   getStreak,
-  getWeekDays,
   getWeekKm,
   monthName,
   nameRun,
@@ -74,18 +72,6 @@ describe('getStreak', () => {
   });
 });
 
-describe('getWeekDays', () => {
-  it('says what happened on each day', () => {
-    const week = getWeekDays([run('2026-12-21')], TODAY);
-    expect(week.map((day) => day.state)).toEqual(['ran', 'missed', 'open', 'ahead', 'ahead', 'ahead', 'ahead']);
-    expect(week.map((day) => day.label)).toEqual(['Mon', 'Tue', 'Today', 'Thu', 'Fri', 'Sat', 'Sun']);
-  });
-
-  it('marks today as done after a run', () => {
-    expect(getWeekDays([run(TODAY)], TODAY)[2]).toEqual({ date: TODAY, label: 'Today', state: 'ran' });
-  });
-});
-
 describe('getLastWeeks', () => {
   it('gives twelve weeks, oldest first, with empty ones in between', () => {
     const weeks = getLastWeeks([run('2026-12-22', 6), run('2026-12-07', 4), run('2026-12-09', 2)], TODAY);
@@ -103,17 +89,16 @@ describe('getLastWeeks', () => {
 
 describe('texts', () => {
   it('says how far the goal is', () => {
-    expect(describeGoal(18, 25)).toBe('7 km to your weekly goal');
-    expect(describeGoal(18.64, 25)).toBe('6.4 km to your weekly goal');
-    expect(describeGoal(24.99, 25)).toBe('0.1 km to your weekly goal');
+    expect(describeGoal(18, 25)).toBe('7 km to your goal');
+    expect(describeGoal(18.64, 25)).toBe('6.4 km to your goal');
+    expect(describeGoal(24.99, 25)).toBe('0.1 km to your goal');
     expect(describeGoal(25, 25)).toBe('Weekly goal reached');
     expect(describeGoal(3, 0)).toBe('Set a weekly goal');
   });
 
   it('says what the streak needs', () => {
-    expect(describeStreak({ days: 5, ranToday: false })).toBe('5-day streak. Run today to keep it.');
-    expect(describeStreak({ days: 1, ranToday: true })).toBe('1-day streak. Today is done.');
-    expect(describeStreak({ days: 0, ranToday: false })).toBe('Run today to start a streak.');
+    expect(describeStreak({ days: 5, ranToday: false })).toBe('5 days in a row. Run today to keep it.');
+    expect(describeStreak({ days: 1, ranToday: true })).toBe('1 day in a row');
   });
 
   it('names a week', () => {
@@ -136,11 +121,6 @@ describe('texts', () => {
 
   it('writes a pace', () => {
     expect([formatPace(292), formatPace(300), formatPace(359.6)]).toEqual(['4:52', '5:00', '6:00']);
-  });
-
-  it('counts the days left with today', () => {
-    expect(getDaysLeftInWeek(TODAY)).toBe(5);
-    expect(getDaysLeftInWeek('2026-12-27')).toBe(1);
   });
 
   it('finds last month, also in January', () => {

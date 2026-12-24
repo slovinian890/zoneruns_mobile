@@ -127,7 +127,7 @@ export function ScreenHeader({ title, subtitle, onBack, actions, children, meltW
           <Animated.View
             style={[styles.titleWrap, titleStyle]}
             onLayout={(event: LayoutChangeEvent) => titleWidth.set(event.nativeEvent.layout.width)}>
-            <ThemedText style={styles.title}>{title}</ThemedText>
+            <ThemedText style={styles.title} numberOfLines={1}>{title}</ThemedText>
           </Animated.View>
           {subtitle && (
             <ThemedText style={styles.subtitle} variant="muted">
@@ -154,12 +154,14 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.md,
   },
   barTint: {
-    backgroundColor: AuroraColors.surfaceStrong,
+    backgroundColor: AuroraColors.headerTint,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
+    // As tall as the round buttons, so a page without them doesn't sit higher.
+    minHeight: 38,
   },
   actions: {
     flexDirection: 'row',

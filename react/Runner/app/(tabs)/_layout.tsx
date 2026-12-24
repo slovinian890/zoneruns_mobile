@@ -1,12 +1,13 @@
 import type { BottomTabNavigationOptions } from '@react-navigation/bottom-tabs';
 import { Tabs } from 'expo-router';
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import { Easing } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { useNotificationBadges } from '@/components/notification-badges-provider';
 import { FloatingTabBar } from '@/components/ui/floating-tab-bar';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { isRunActive, subscribeToRunActivity } from '@/services/runActivity';
 
 /**
  * The old tab shrinks up and away while the new one settles into place. No
@@ -32,6 +33,7 @@ const MELT_TRANSITION: BottomTabNavigationOptions = {
 export default function TabLayout() {
   const { feedCount, socialCount } = useNotificationBadges();
   const reducedMotion = useReducedMotion();
+  const isRunning = useSyncExternalStore(subscribeToRunActivity, isRunActive);
 
   return (
     <Tabs
@@ -45,7 +47,16 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Run',
+          // During a run the whole screen is for the run. A stray tap must not lead away from it.
+          tabBarStyle: isRunning ? { display: 'none' } : undefined,
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="figure.run" color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="map"
+        options={{
+          title: 'Map',
+          tabBarIcon: ({ color }) => <IconSymbol size={26} name="hexagon.fill" color={color} />,
         }}
       />
       <Tabs.Screen
@@ -55,13 +66,6 @@ export default function TabLayout() {
           // 0 would render an empty pill — undefined is how bottom-tabs says "no badge".
           tabBarBadge: feedCount || undefined,
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="newspaper.fill" color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="runs"
-        options={{
-          title: 'Runs',
-          tabBarIcon: ({ color }) => <IconSymbol size={28} name="list.bullet" color={color} />,
         }}
       />
       <Tabs.Screen

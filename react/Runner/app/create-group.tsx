@@ -1,17 +1,17 @@
-import { StyleSheet, View, TextInput, TouchableOpacity, Alert, ScrollView, ActivityIndicator } from 'react-native';
+import { StyleSheet, View, TextInput, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
 import { useState } from 'react';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
+import { ScreenHeader } from '@/components/ui/screen-header';
 import { Colors, Spacing, BorderRadius, AuroraColors } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useRouter } from 'expo-router';
 import { createGroup } from '@/services/groupsService';
 import { TRAIL_COLORS } from '@/services/trailColorService';
+import { showError } from '@/services/toast';
 
 export default function CreateGroupScreen() {
-  const headerTopPadding = useHeaderTopPadding();
   const barvnaShema = useColorScheme();
   const barve = Colors[barvnaShema ?? 'light'];
   const usmerjevalnik = useRouter();
@@ -24,7 +24,7 @@ export default function CreateGroupScreen() {
 
   const obdelajUstvarjanje = async () => {
     if (!ime.trim()) {
-      Alert.alert('Missing Name', 'Enter a group name');
+      showError('Give your group a name first');
       return;
     }
 
@@ -35,24 +35,13 @@ export default function CreateGroupScreen() {
     if (rezultat.success && rezultat.group) {
       usmerjevalnik.replace({ pathname: '/group-detail', params: { groupId: rezultat.group.id } });
     } else {
-      Alert.alert('Error', rezultat.error || 'Could not create the group');
+      showError('The group wasn’t made', rezultat.error || 'Check your internet and try again.');
     }
   };
 
   return (
     <ThemedView style={styles.container}>
-      <View style={[styles.header, { paddingTop: headerTopPadding, backgroundColor: barvnaShema === 'dark' ? barve.card : barve.backgroundSecondary, borderBottomWidth: 1, borderBottomColor: barve.border }]}>
-        <TouchableOpacity
-          onPress={() => usmerjevalnik.back()}
-          style={styles.backButtonIcon}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Go back">
-          <IconSymbol name="chevron.left" size={24} color={barve.text} />
-        </TouchableOpacity>
-        <ThemedText type="h3">New Group</ThemedText>
-        <View style={{ width: 24 }} />
-      </View>
+      <ScreenHeader title="New group" onBack={() => usmerjevalnik.back()} />
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <ThemedText type="bodyBold" style={styles.label}>Group name</ThemedText>
@@ -140,7 +129,7 @@ export default function CreateGroupScreen() {
             <ActivityIndicator color={AuroraColors.onPrimary} />
           ) : (
             <ThemedText type="bodyBold" lightColor={AuroraColors.onPrimary} darkColor={AuroraColors.onPrimary}>
-              Create Group
+              Create group
             </ThemedText>
           )}
         </TouchableOpacity>
@@ -150,15 +139,7 @@ export default function CreateGroupScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  header: {
-    paddingBottom: Spacing.md,
-    paddingHorizontal: Spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  backButtonIcon: { padding: 4 },
+  container: { flex: 1, backgroundColor: 'transparent' },
   content: { flex: 1, padding: Spacing.md },
   label: { marginTop: Spacing.md, marginBottom: Spacing.sm },
   input: { borderWidth: 1, borderRadius: BorderRadius.card, paddingVertical: Spacing.md, paddingHorizontal: Spacing.md, fontSize: 16 },

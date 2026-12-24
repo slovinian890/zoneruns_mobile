@@ -10,13 +10,15 @@ const { act, create } = jest.requireActual('react-test-renderer');
 
 const tiles: ProfileTile[] = [[10, 5, 1], [11, 5, 1], [12, 5, 1]];
 
-let runTabParams: MapJumpParams;
+let mapTabParams: MapJumpParams;
 let openTerritory: (tiles: ProfileTile[]) => void;
 
-function RunTab() {
-  runTabParams = useLocalSearchParams<MapJumpParams>();
-  return <Text>Run</Text>;
+function MapTab() {
+  mapTabParams = useLocalSearchParams<MapJumpParams>();
+  return <Text>Map</Text>;
 }
+
+const RunTab = () => <Text>Run</Text>;
 
 function Opener() {
   openTerritory = useOpenTerritoryOnMap();
@@ -27,6 +29,7 @@ const routes = inMemoryContext({
   _layout: () => <Stack screenOptions={{ headerShown: false }} />,
   '(tabs)/_layout': () => <Tabs />,
   '(tabs)/index': RunTab,
+  '(tabs)/map': MapTab,
   '(tabs)/profile': Opener,
   'user-profile': Opener,
 });
@@ -38,7 +41,7 @@ let app: ReturnType<typeof create>;
 
 beforeEach(async () => {
   jest.useFakeTimers();
-  runTabParams = {};
+  mapTabParams = {};
   await act(async () => {
     app = create(<ExpoRoot context={routes} location="/" />);
   });
@@ -56,38 +59,38 @@ const go = (action: () => void) =>
   });
 
 describe('useOpenTerritoryOnMap', () => {
-  it('goes back from a profile to the Run tab that was already open', async () => {
+  it('goes back from a profile to the Map tab, under the same tabs', async () => {
     await go(() => router.push('/user-profile'));
     expect(openScreens()).toEqual(['(tabs)', 'user-profile']);
 
     await go(() => openTerritory(tiles));
 
     expect(openScreens()).toEqual(['(tabs)']);
-    expect(store.getRouteInfo().pathname).toBe('/');
-    expect(parseMapSpot(runTabParams.mapLat, runTabParams.mapLng)).toEqual(territorySpot(tiles));
+    expect(store.getRouteInfo().pathname).toBe('/map');
+    expect(parseMapSpot(mapTabParams.mapLat, mapTabParams.mapLng)).toEqual(territorySpot(tiles));
   });
 
-  it('switches to the Run tab from another tab', async () => {
+  it('switches to the Map tab from another tab', async () => {
     await go(() => router.navigate('/(tabs)/profile'));
     expect(store.getRouteInfo().pathname).toBe('/profile');
 
     await go(() => openTerritory(tiles));
 
     expect(openScreens()).toEqual(['(tabs)']);
-    expect(store.getRouteInfo().pathname).toBe('/');
-    expect(parseMapSpot(runTabParams.mapLat, runTabParams.mapLng)).toEqual(territorySpot(tiles));
+    expect(store.getRouteInfo().pathname).toBe('/map');
+    expect(parseMapSpot(mapTabParams.mapLat, mapTabParams.mapLng)).toEqual(territorySpot(tiles));
   });
 
   it('gives every jump its own id, also to the same place', async () => {
     await go(() => router.push('/user-profile'));
     await go(() => openTerritory(tiles));
-    const firstJump = runTabParams.mapJump;
+    const firstJump = mapTabParams.mapJump;
     jest.advanceTimersByTime(5000);
     await go(() => router.push('/user-profile'));
     await go(() => openTerritory(tiles));
 
     expect(firstJump).toBeTruthy();
-    expect(runTabParams.mapJump).not.toBe(firstJump);
+    expect(mapTabParams.mapJump).not.toBe(firstJump);
   });
 
   it('stays where it is without tiles', async () => {

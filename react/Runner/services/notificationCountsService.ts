@@ -16,7 +16,7 @@ import { supabase } from './supabase';
 
 const SEEN_PREFIX = '@runner:seen:';
 
-type SeenKind = 'feed' | 'followers';
+type SeenKind = 'feed' | 'followers' | `group-${string}`;
 
 const seenKey = (kind: SeenKind, userId: string) => `${SEEN_PREFIX}${kind}:${userId}`;
 
@@ -79,6 +79,25 @@ export async function getNewFollowerCount(userId: string): Promise<number> {
     return 0;
   }
 }
+
+/** Messages by others in a group's chat since it was last open on this phone. */
+export async function getNewGroupMessageCount(userId: string, groupId: string): Promise<number> {
+  try {
+    const since = await getSeenAt(`group-${groupId}`, userId);
+    const { count, error } = await supabase
+      .from('group_messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('group_id', groupId)
+      .neq('sender_id', userId)
+      .gt('created_at', since);
+    if (error) return 0;
+    return count ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+export const markGroupChatSeen = (userId: string, groupId: string): Promise<void> => markSeen(`group-${groupId}`, userId);
 
 /** @param upTo created_at of the newest post the feed just showed, if any. */
 export const markFeedSeen = (userId: string, upTo?: string): Promise<void> => markSeen('feed', userId, upTo);

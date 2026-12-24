@@ -1,4 +1,4 @@
-import { StyleSheet, View, TextInput, TouchableOpacity, Alert, KeyboardAvoidingView, Platform, Animated } from 'react-native';
+import { StyleSheet, View, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, Animated } from 'react-native';
 import { useState, useRef, useEffect } from 'react';
 import { router } from 'expo-router';
 import { ThemedView } from '@/components/themed-view';
@@ -8,6 +8,7 @@ import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
 import { Colors, Spacing, BorderRadius, AuroraColors } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { sendPasswordReset } from '@/services/authService';
+import { showError } from '@/services/toast';
 
 export default function ForgotPasswordScreen() {
   const headerTopPadding = useHeaderTopPadding();
@@ -44,12 +45,12 @@ export default function ForgotPasswordScreen() {
 
   const ponastaviGeslo = async () => {
     if (!eposta.trim()) {
-      Alert.alert('Error', 'Please enter your email address');
+      showError('Enter your email address');
       return;
     }
 
     if (!preveriEposto(eposta)) {
-      Alert.alert('Error', 'Please enter a valid email address');
+      showError('That email address isn’t right');
       return;
     }
 
@@ -60,7 +61,7 @@ export default function ForgotPasswordScreen() {
     if (rezultat.success) {
       setEpostaPoslana(true);
     } else {
-      Alert.alert('Error', rezultat.error || 'Failed to send reset email. Please try again.');
+      showError('The email wasn’t sent', rezultat.error || 'Check your internet and try again.');
     }
   };
 
@@ -321,8 +322,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.md,
     fontFamily: Platform.select({
       ios: 'SF Pro Text',
-      android: 'sans-serif',
-      default: 'sans-serif',
+      default: undefined,
     }),
   },
   button: {

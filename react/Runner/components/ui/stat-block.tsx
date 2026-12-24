@@ -61,7 +61,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     letterSpacing: 1,
     textTransform: 'uppercase',
-    color: AuroraColors.textFaint,
+    color: AuroraColors.textMuted,
     marginTop: Spacing.xs / 2,
     textAlign: 'center',
   },

@@ -16,6 +16,8 @@ interface ButtonProps {
   icon?: IconSymbolName;
   disabled?: boolean;
   loading?: boolean;
+  /** Large is for a button that's pressed on the move. */
+  size?: 'normal' | 'large';
   style?: StyleProp<ViewStyle>;
 }
 
@@ -24,7 +26,7 @@ interface ButtonProps {
  * isn't the one big recording-screen CTA, which stays a GradientButton).
  * primary: chartreuse fill. secondary: glass panel. ghost: text only.
  */
-export function Button({ label, onPress, variant = 'primary', icon, disabled, loading, style }: ButtonProps) {
+export function Button({ label, onPress, variant = 'primary', icon, disabled, loading, size = 'normal', style }: ButtonProps) {
   const [pressed, setPressed] = useState(false);
   const isPrimary = variant === 'primary';
   const isSecondary = variant === 'secondary';
@@ -58,6 +60,7 @@ export function Button({ label, onPress, variant = 'primary', icon, disabled, lo
             styles.base,
             isPrimary && { backgroundColor: AuroraColors.primary },
             isSecondary && styles.secondary,
+            size === 'large' && styles.large,
           ]}>
           <View style={styles.content}>
             {loading ? (
@@ -86,6 +89,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     paddingHorizontal: Spacing.lg,
   },
+  large: { height: 64, borderRadius: 32 },
   secondary: {
     backgroundColor: AuroraColors.surface,
     borderWidth: 1,

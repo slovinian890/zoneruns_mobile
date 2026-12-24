@@ -22,6 +22,7 @@ import {
   PlaceBountyResult,
   CancelBountyResult,
 } from './supabase';
+import { formatTiles, tilesFromArea } from './tiles';
 
 export const LOOP_CLOSE_THRESHOLD_M = 40;
 export const MIN_LOOP_AREA_M2 = 300;
@@ -82,88 +83,33 @@ export async function getWeakenedLevels(runId: string, runnerId: string): Promis
   }
 }
 
-/** Zone/zones — matches services/notificationsService.ts's zoneWord (duplicated, not imported, to avoid a circular import between these two files). */
-function zoneWord(n: number): string {
-  return n === 1 ? 'zone' : 'zones';
-}
-
 /**
- * The exact title/message a successful or failed claim shows the user —
- * extracted from app/(tabs)/index.tsx's prikaziRezultatOzemlja so the
- * watch-run review popup (components/post-run-modal.tsx) can show the
- * *same* copy after import-health-run's claim, not a near-duplicate.
- * `null` means "nothing worth telling the user" (ran entirely over
- * already-owned ground, or an internal guard that shouldn't surface).
+ * What a finished claim tells the runner, in tiles. Shared by phone runs, runs from
+ * the watch and the Competitive switch. Null means there's nothing worth saying:
+ * the run stayed on the runner's own tiles, or an internal check stopped it.
  */
 export function territoryResultMessage(
   result: ClaimTerritoryResult,
   requestedGhost: boolean,
 ): { title: string; message: string } | null {
-  if (result.success && result.claim_mode === 'path') {
-    const steviloPolj = result.claimed_hex_count ?? 0;
-    const steviloPolepsanih = result.leveled_up_hex_count ?? 0;
-    const steviloOslabljenih = result.weakened_count ?? 0;
-    const ukradeno = result.stolen ?? [];
-    const steviloNevtraliziranih = ukradeno.reduce((v, s) => v + (s.zones_lost ?? 0), 0);
-    if (steviloPolj === 0 && steviloPolepsanih === 0 && steviloOslabljenih === 0 && steviloNevtraliziranih === 0) return null;
-
-    const vrstice: string[] = [];
-    if (steviloPolj > 0) {
-      vrstice.push(
-        `Claimed ${steviloPolj} ${zoneWord(steviloPolj)} along your path!${
-          result.night_bonus ? '\n🌙 Night run bonus — captured at +2 levels!' : ''
-        }`,
-      );
-    }
-    if (steviloPolepsanih > 0) {
-      vrstice.push(`🛡️ Leveled up ${steviloPolepsanih} of your own ${zoneWord(steviloPolepsanih)} — free!`);
-    }
-    // Attacking an enemy hex along your path (not just inside a closed
-    // loop) — see migrations/031_path_mode_contests_enemy_hexes.sql.
-    if (steviloOslabljenih > 0) {
-      vrstice.push(`⚔️ Weakened ${steviloOslabljenih} enemy ${zoneWord(steviloOslabljenih)}!`);
-    }
-    if (steviloNevtraliziranih > 0) {
-      vrstice.push(
-        `💥 Cleared ${steviloNevtraliziranih} ${zoneWord(steviloNevtraliziranih)} from ${
-          ukradeno.length === 1 ? 'an opponent' : `${ukradeno.length} opponents`
-        } — now unclaimed.`,
-      );
-    }
-    if (result.bounty_earned) {
-      vrstice.push(`+${result.bounty_earned} bounty coins for hexes cleared! 🎯`);
-    }
-    return { title: 'Territory claimed! 🏴', message: vrstice.join('\n') };
-  }
-
   if (result.success) {
-    const ukradeno = result.stolen ?? [];
-    const skupajUkradeno = ukradeno.reduce((v, s) => v + s.area_m2, 0);
-    const steviloPolj = result.claimed_hex_count ?? 0;
-    const steviloOslabljenih = result.weakened_count ?? 0;
-    let sporocilo = `Claimed ${formatArea(result.claimed_area_m2 ?? 0)} of territory${
-      steviloPolj > 0 ? ` (${steviloPolj} ${zoneWord(steviloPolj)})` : ''
-    }!`;
-    if (ukradeno.length > 0) {
-      const skupajObmocij = ukradeno.reduce((v, s) => v + (s.zones_lost ?? 0), 0);
-      // Cleared zones go neutral, so they're never part of the claimed area above.
-      sporocilo += `\n💥 Cleared ${formatArea(skupajUkradeno)} (${skupajObmocij} ${zoneWord(skupajObmocij)}) from ${
-        ukradeno.length === 1 ? 'an opponent' : `${ukradeno.length} opponents`
-      } — now unclaimed.`;
-    }
-    if (steviloOslabljenih > 0) {
-      sporocilo += `\n⚔️ Weakened ${steviloOslabljenih} enemy ${zoneWord(steviloOslabljenih)}!`;
-    }
-    if (result.bounty_earned) {
-      sporocilo += `\n+${result.bounty_earned} bounty coins for hexes cleared! 🎯`;
-    }
-    if (result.night_bonus) {
-      sporocilo += `\n🌙 Night run bonus — new cells captured at +2 levels!`;
-    }
-    if (requestedGhost && !result.ghost_active) {
-      sporocilo += `\n👻 Ghost run was already used today — this steal was visible to your victims.`;
-    }
-    return { title: 'Territory claimed! 🏴', message: sporocilo };
+    const taken = result.claimed_hex_count ?? tilesFromArea(result.claimed_area_m2 ?? 0);
+    const raised = result.leveled_up_hex_count ?? 0;
+    const weakened = result.weakened_count ?? 0;
+    const losers = result.stolen ?? [];
+    const cleared = losers.reduce((total, loser) => total + (loser.zones_lost ?? 0), 0);
+    if (taken + raised + weakened + cleared === 0) return null;
+
+    const lines = [
+      raised > 0 && `${formatTiles(raised)} of yours went up a level.`,
+      weakened > 0 && `You weakened ${formatTiles(weakened)} of other runners.`,
+      // Cleared tiles belong to nobody, so they're never part of the ones taken.
+      cleared > 0 && `You cleared ${formatTiles(cleared)} from ${losers.length === 1 ? 'another runner' : `${losers.length} runners`}. Nobody owns ${cleared === 1 ? 'it' : 'them'} now.`,
+      !!result.bounty_earned && `+${result.bounty_earned} coins from a bounty.`,
+      taken > 0 && !!result.night_bonus && 'Night run: your new tiles start 2 levels higher.',
+      requestedGhost && !result.ghost_active && 'You already used today’s ghost run, so others can see this one.',
+    ].filter((line): line is string => !!line);
+    return { title: taken > 0 ? `You took ${formatTiles(taken)}` : 'Your run counted', message: lines.join('\n') };
   }
 
   if (result.reason === 'daily_limit_reached') {
@@ -175,8 +121,8 @@ export function territoryResultMessage(
 
   if (result.reason === 'too_few_points') {
     return {
-      title: "Couldn't claim that run",
-      message: 'Not enough GPS points were recorded to tell which hexes you covered.',
+      title: 'This run can’t take tiles',
+      message: 'The GPS didn’t record enough of it to tell where you ran.',
     };
   }
 
@@ -238,12 +184,6 @@ export async function getMyTerritoryStats(): Promise<{ areaM2: number; hexCount:
   } catch {
     return { areaM2: 0, hexCount: 0 };
   }
-}
-
-/** Human-friendly area: m² under 10,000, km² above. */
-export function formatArea(areaM2: number): string {
-  if (areaM2 >= 10000) return `${(areaM2 / 1_000_000).toFixed(2)} km²`;
-  return `${Math.round(areaM2).toLocaleString()} m²`;
 }
 
 // ── Haversine, used for the live "loop ready" hint while running ──
@@ -391,67 +331,88 @@ export function isHexAlly(
 
 // ── Hex grid / fortify / bounty RPCs ────────────────────────
 
+export interface MapBounds {
+  minLat: number;
+  minLng: number;
+  maxLat: number;
+  maxLng: number;
+}
+
+const toBoundsArgs = ({ minLat, minLng, maxLat, maxLng }: MapBounds) => ({
+  min_lat: minLat,
+  min_lng: minLng,
+  max_lat: maxLat,
+  max_lng: maxLng,
+});
+
 /** The API never returns more rows than this for one request. */
 const HEX_PAGE_SIZE = 1000;
 /** get_hexes_in_bounds itself stops at 4000 hexes. */
 const MAX_HEX_PAGES = 4;
+/** The function also returns each tile's outline and the empty grid. The maps work those out themselves (components/map/map-page.ts). */
+const TILE_COLUMNS =
+  'hex_col, hex_row, user_id, username, trail_color, hex_skin, level, max_level, bounty_total, my_bounty, owner_group_id, group_name, group_color';
 
 /**
- * Every hex (claimed or neutral) in the given map bounds, with owner,
- * defense level, and bounty totals — the data behind the tappable "battle
- * map" view (see components/hex-battle-map.tsx).
- *
- * Owned hexes come first, and zoomed far out they come without the empty grid
- * (migrations/039_keep_premium_skin_and_owned_tiles_first.sql).
+ * The taken tiles in this part of the map, the runner's own first. Null when
+ * they couldn't be loaded, so the map can keep what it already shows.
  */
-export async function getHexesInBounds(
-  minLat: number,
-  minLng: number,
-  maxLat: number,
-  maxLng: number,
-): Promise<HexCell[]> {
+export async function getTilesInBounds(bounds: MapBounds): Promise<HexCell[] | null> {
   try {
     const rows: any[] = [];
     for (let page = 0; page < MAX_HEX_PAGES; page++) {
       const from = page * HEX_PAGE_SIZE;
       const { data, error } = await supabase
-        .rpc('get_hexes_in_bounds', {
-          min_lat: minLat,
-          min_lng: minLng,
-          max_lat: maxLat,
-          max_lng: maxLng,
-        })
+        .rpc('get_hexes_in_bounds', toBoundsArgs(bounds))
+        .select(TILE_COLUMNS)
+        .not('user_id', 'is', null)
         .range(from, from + HEX_PAGE_SIZE - 1);
 
       if (error) {
-        console.warn('getHexesInBounds error:', error.message);
-        break; // keep the pages that did arrive: the owned hexes are in the first
+        console.warn('getTilesInBounds error:', error.message);
+        if (page === 0) return null;
+        break; // keep the pages that did arrive: the runner's own tiles are in the first
       }
-      rows.push(...(data ?? []));
-      if ((data ?? []).length < HEX_PAGE_SIZE) break;
+      // Without generated types, the client can't tell that this function returns rows.
+      const pageRows = (data ?? []) as any[];
+      rows.push(...pageRows);
+      if (pageRows.length < HEX_PAGE_SIZE) break;
     }
 
-    return rows
-      .filter((row: any) => !!row.geojson)
-      .map((row: any) => ({
-        hexCol: row.hex_col,
-        hexRow: row.hex_row,
-        userId: row.user_id,
-        username: row.username,
-        trailColor: row.trail_color,
-        hexSkin: row.hex_skin,
-        level: row.level,
-        maxLevel: row.max_level,
-        bountyTotal: Number(row.bounty_total) || 0,
-        myBounty: Number(row.my_bounty) || 0,
-        ownerGroupId: row.owner_group_id,
-        groupName: row.group_name,
-        groupColor: row.group_color,
-        geojson: JSON.parse(row.geojson),
-      }));
+    return rows.map((row: any) => ({
+      hexCol: row.hex_col,
+      hexRow: row.hex_row,
+      userId: row.user_id,
+      username: row.username,
+      trailColor: row.trail_color,
+      hexSkin: row.hex_skin,
+      level: row.level,
+      maxLevel: row.max_level,
+      bountyTotal: Number(row.bounty_total) || 0,
+      myBounty: Number(row.my_bounty) || 0,
+      ownerGroupId: row.owner_group_id,
+      groupName: row.group_name,
+      groupColor: row.group_color,
+    }));
   } catch (e) {
-    console.warn('getHexesInBounds exception:', e);
-    return [];
+    console.warn('getTilesInBounds exception:', e);
+    return null;
+  }
+}
+
+/** Whose land it is: a group's, or one runner's own. */
+export type LandId = Pick<HexCell, 'userId' | 'ownerGroupId'>;
+
+/** How many tiles this land has everywhere, not just in view. Null when it couldn't be counted. */
+export async function countLandTiles({ userId, ownerGroupId }: LandId): Promise<number | null> {
+  try {
+    const tiles = supabase.from('hex_claims').select('hex_col', { count: 'exact', head: true });
+    const { count, error } = await (ownerGroupId
+      ? tiles.eq('owner_group_id', ownerGroupId)
+      : tiles.eq('user_id', userId).is('owner_group_id', null));
+    return error ? null : count;
+  } catch {
+    return null;
   }
 }
 
@@ -462,35 +423,22 @@ export async function getHexesInBounds(
  * migrations/023_premium_subscription.sql) rather than an error, so callers
  * don't need to check premium status themselves before fetching.
  */
-export async function getHexHeatInBounds(
-  minLat: number,
-  minLng: number,
-  maxLat: number,
-  maxLng: number,
-  hours: number = 24,
-): Promise<HexHeatCell[]> {
+export async function getHexHeatInBounds(bounds: MapBounds, hours: number = 24): Promise<HexHeatCell[]> {
   try {
-    const { data, error } = await supabase.rpc('get_hex_heat_in_bounds', {
-      min_lat: minLat,
-      min_lng: minLng,
-      max_lat: maxLat,
-      max_lng: maxLng,
-      p_hours: hours,
-    });
+    const { data, error } = await supabase
+      .rpc('get_hex_heat_in_bounds', { ...toBoundsArgs(bounds), p_hours: hours })
+      .select('hex_col, hex_row, flip_count');
 
     if (error) {
       console.warn('getHexHeatInBounds error:', error.message);
       return [];
     }
 
-    return (data ?? [])
-      .filter((row: any) => !!row.geojson)
-      .map((row: any) => ({
-        hexCol: row.hex_col,
-        hexRow: row.hex_row,
-        flipCount: Number(row.flip_count) || 0,
-        geojson: JSON.parse(row.geojson),
-      }));
+    return ((data ?? []) as any[]).map((row) => ({
+      hexCol: row.hex_col,
+      hexRow: row.hex_row,
+      flipCount: Number(row.flip_count) || 0,
+    }));
   } catch (e) {
     console.warn('getHexHeatInBounds exception:', e);
     return [];

@@ -35,8 +35,10 @@ export const PREMIUM_PERKS: { icon: string; text: string }[] = [
   { icon: 'trophy.fill', text: 'Unlimited competitive runs' },
   { icon: 'figure.run', text: 'Unlimited Ghost Runs' },
   { icon: 'flame.fill', text: 'Hot zones heat map' },
-  { icon: 'star.fill', text: 'Rainbow, gold and sparkle hex skins' },
-  { icon: 'person.2.fill', text: 'Clans of up to 40 runners' },
+  { icon: 'checkmark.seal.fill', text: 'Certified badge next to your name' },
+  { icon: 'sparkles', text: 'Animated photo frames, 4 included' },
+  { icon: 'star.fill', text: 'Rainbow, gold and sparkle tiles' },
+  { icon: 'person.2.fill', text: 'Groups of up to 40 runners' },
 ];
 
 export const IN_APP_PRODUCT_IDS = COIN_PACKS.map((p) => p.productId);

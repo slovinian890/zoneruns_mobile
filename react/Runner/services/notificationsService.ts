@@ -21,7 +21,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, AttackNotification } from './supabase';
-import { formatArea } from './territoryService';
+import { formatTiles, tilesFromArea } from './tiles';
 import { getAppSettings, loadAppSettings } from './appSettings';
 
 const ATTACK_CHANNEL_ID = 'attacks';
@@ -64,7 +64,7 @@ export function configureNotificationHandler(): void {
 async function ensureAndroidChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync(ATTACK_CHANNEL_ID, {
-    name: 'Territory attacks',
+    name: 'Attacks on your tiles',
     importance: Notifications.AndroidImportance.MAX,
     vibrationPattern: [0, 250, 250, 250],
     lightColor: '#FF5252',
@@ -233,15 +233,6 @@ export async function getPlaceLabel(coord?: { latitude: number; longitude: numbe
   }
 }
 
-/**
- * Pluralized "zone"/"zones" — used by the post-run claim summary
- * (app/(tabs)/index.tsx), not by formatAttackMessage below (that one speaks
- * in exact m²).
- */
-export function zoneWord(n: number): string {
-  return n === 1 ? 'zone' : 'zones';
-}
-
 function attackerName(row: AttackNotification): string {
   return row.attacker_display_name || row.attacker_username || 'Someone';
 }
@@ -249,14 +240,13 @@ function attackerName(row: AttackNotification): string {
 /** Same wording as the push (supabase/functions/_shared/attackPush.ts). */
 export function formatAttackMessage(row: AttackNotification): string {
   const name = attackerName(row);
-  const area = formatArea(row.area_m2);
   const placeClause = row.place_label ? ` near ${row.place_label}` : '';
-  return `${name} just took ${area}${placeClause} from you — and they're not stopping!`;
+  return `${name} just took ${formatTiles(tilesFromArea(row.area_m2))}${placeClause} from you`;
 }
 
 /** One line for everything that happened while the app was closed. `rows` is newest first, never empty. */
 export function formatMissedAttacks(rows: AttackNotification[]): string {
   if (rows.length === 1) return formatAttackMessage(rows[0]);
-  const area = formatArea(rows.reduce((total, row) => total + row.area_m2, 0));
-  return `You lost ${area} in ${rows.length} attacks while you were away. The latest was by ${attackerName(rows[0])}.`;
+  const lost = formatTiles(tilesFromArea(rows.reduce((total, row) => total + row.area_m2, 0)));
+  return `You lost ${lost} in ${rows.length} attacks while you were away. The latest was by ${attackerName(rows[0])}.`;
 }

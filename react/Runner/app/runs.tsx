@@ -1,0 +1,168 @@
+import { useCallback, useMemo, useState } from 'react';
+import { RefreshControl, SectionList, StyleSheet, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { useAmbientVariant } from '@/components/ambient-background';
+import { RunRow } from '@/components/run/run-row';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { EmptyState } from '@/components/ui/empty-state';
+import { GlassCard } from '@/components/ui/glass-card';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { SearchBar } from '@/components/ui/search-bar';
+import { SkeletonPage } from '@/components/ui/skeleton';
+import { AuroraColors, Spacing } from '@/constants/theme';
+import { useMyProgress } from '@/hooks/use-my-progress';
+import { useRunCards } from '@/hooks/use-run-cards';
+import {
+  compareWithLastMonth,
+  formatKm,
+  getMonthSoFar,
+  groupByWeek,
+  monthName,
+  nameRun,
+  type RunSummary,
+} from '@/services/runProgress';
+import { localDateYmd } from '@/services/runsService';
+import type { RunCard } from '@/services/supabase';
+
+/** How many more runs get their picture and tiles each time the end of the list comes near. */
+const PAGE = 30;
+
+interface MonthCardProps {
+  runs: RunSummary[];
+  cards: Record<string, RunCard>;
+  today: string;
+}
+
+function MonthCard({ runs, cards, today }: MonthCardProps) {
+  const month = useMemo(() => getMonthSoFar(runs, today), [runs, today]);
+  // Until every competitive run has its count, the sum would be too low.
+  const competitive = month.runs.filter((run) => run.territory_claims?.length);
+  const newTiles = competitive.every((run) => cards[run.id])
+    ? competitive.reduce((sum, run) => sum + cards[run.id].captured, 0)
+    : 0;
+  const runWord = month.runs.length === 1 ? 'run' : 'runs';
+  // A month without distance starts with its runs, not with a big zero.
+  const hasKm = month.km > 0;
+  const facts = [
+    hasKm && `${month.runs.length} ${runWord}`,
+    newTiles > 0 && `${newTiles.toLocaleString('en-US')} new ${newTiles === 1 ? 'tile' : 'tiles'}`,
+  ].filter(Boolean);
+
+  return (
+    <GlassCard style={styles.month}>
+      <ThemedText type="bodySmall" variant="secondary">{monthName(today)}</ThemedText>
+      <View style={styles.monthNumbers}>
+        <ThemedText style={styles.monthKm}>{hasKm ? formatKm(month.km) : month.runs.length}</ThemedText>
+        <ThemedText type="body" variant="secondary">{hasKm ? 'km' : runWord}</ThemedText>
+        <ThemedText type="body" variant="secondary" style={styles.monthFacts}>{facts.join(' · ')}</ThemedText>
+      </View>
+      {month.km + month.lastMonthKm > 0 && (
+        <ThemedText type="bodySmall" variant="secondary">{compareWithLastMonth(month, today)}</ThemedText>
+      )}
+    </GlassCard>
+  );
+}
+
+/** Every run you've made, newest first. */
+export default function RunsScreen() {
+  useAmbientVariant('focus');
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const today = localDateYmd(new Date());
+
+  const { progress, hasFailed, reload } = useMyProgress();
+  const runs = progress?.runs;
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [search, setSearch] = useState('');
+  const [pictures, setPictures] = useState(PAGE);
+
+  const found = useMemo(() => {
+    const words = search.trim().toLowerCase();
+    if (!runs || !words) return runs ?? [];
+    return runs.filter((run) => nameRun(run.title, run.run_date).toLowerCase().includes(words));
+  }, [runs, search]);
+  const weeks = useMemo(() => groupByWeek(found, today), [found, today]);
+  const { cards, forget } = useRunCards(useMemo(() => found.slice(0, pictures).map((run) => run.id), [found, pictures]));
+
+  // Coming back from a run that has just been made competitive, its tiles have changed.
+  useFocusEffect(forget);
+
+  const refresh = async () => {
+    setIsRefreshing(true);
+    forget();
+    await reload();
+    setIsRefreshing(false);
+  };
+
+  const openRun = useCallback((runId: string) => router.push({ pathname: '/replay', params: { runId } }), [router]);
+
+  return (
+    <ThemedView style={styles.container}>
+      <ScreenHeader
+        title="Runs"
+        onBack={() => router.back()}
+        actions={[
+          { icon: 'chart.line.uptrend.xyaxis', onPress: () => router.push('/analytics'), accessibilityLabel: 'Analytics' },
+          {
+            icon: isSearching ? 'xmark' : 'magnifyingglass',
+            onPress: () => {
+              setIsSearching(!isSearching);
+              setSearch('');
+            },
+            accessibilityLabel: isSearching ? 'Close search' : 'Search your runs',
+          },
+        ]}>
+        {isSearching && (
+          <SearchBar value={search} onChangeText={setSearch} onSearch={setSearch} placeholder="Search your runs" autoFocus style={styles.search} />
+        )}
+      </ScreenHeader>
+
+      {!runs ? (
+        hasFailed ? (
+          <EmptyState icon="exclamationmark.triangle.fill" title="Your runs couldn’t be loaded" subtitle="Check your internet and try again." ctaLabel="Try again" onPressCta={() => void reload()} />
+        ) : (
+          <SkeletonPage />
+        )
+      ) : runs.length === 0 ? (
+        <EmptyState icon="figure.run" title="No runs yet" subtitle="Your first run shows up here." ctaLabel="Start a run" onPressCta={() => router.dismissTo('/(tabs)')} />
+      ) : (
+        <SectionList
+          sections={weeks}
+          keyExtractor={(run) => run.id}
+          renderItem={({ item }) => <RunRow run={item} card={cards[item.id]} today={today} onOpen={openRun} />}
+          renderSectionHeader={({ section }) => (
+            <ThemedText type="bodySmall" variant="secondary" style={styles.week} accessibilityRole="header">
+              {section.title}
+            </ThemedText>
+          )}
+          stickySectionHeadersEnabled={false}
+          ListHeaderComponent={search.trim() ? null : <MonthCard runs={runs} cards={cards} today={today} />}
+          ListEmptyComponent={
+            <ThemedText type="body" variant="secondary" style={styles.nothing}>No run has that in its name.</ThemedText>
+          }
+          onEndReached={() => setPictures((shown) => Math.min(shown + PAGE, Math.max(shown, found.length)))}
+          onEndReachedThreshold={1}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: insets.bottom + Spacing.lg }}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={() => void refresh()} tintColor={AuroraColors.primary} />}
+        />
+      )}
+    </ThemedView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: 'transparent' },
+  search: { marginTop: Spacing.sm },
+  month: { marginHorizontal: Spacing.md, marginTop: Spacing.sm },
+  monthNumbers: { flexDirection: 'row', alignItems: 'baseline', gap: 5 },
+  monthKm: { fontSize: 38, lineHeight: 46, fontWeight: '700', letterSpacing: -1, fontVariant: ['tabular-nums'] },
+  monthFacts: { marginLeft: 'auto' },
+  week: { marginTop: Spacing.md, marginBottom: 2, marginHorizontal: Spacing.md, fontWeight: '600' },
+  nothing: { textAlign: 'center', padding: Spacing.xl },
+});

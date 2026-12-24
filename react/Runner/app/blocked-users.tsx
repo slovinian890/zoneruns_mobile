@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -11,6 +11,7 @@ import { ListRow, listRowDividerStyle } from '@/components/ui/list-row';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { getBlockedUsers, unblockUser, type BlockedUser } from '@/services/moderationService';
+import { showError } from '@/services/toast';
 
 const RowDivider = () => <View style={listRowDividerStyle} />;
 
@@ -41,7 +42,7 @@ export default function BlockedUsersScreen() {
     const result = await unblockUser(user.id);
     setUnblockingId(null);
     if (result.success) setUsers((all) => all.filter((other) => other.id !== user.id));
-    else Alert.alert('Unblock failed', result.error || 'Please try again.');
+    else showError('They’re still blocked', result.error || 'Check your internet and try again.');
   };
 
   const renderBody = () => {
@@ -80,6 +81,7 @@ export default function BlockedUsersScreen() {
         ItemSeparatorComponent={RowDivider}
         renderItem={({ item }) => (
           <ListRow
+            userId={item.id}
             avatarUri={item.avatar_url}
             title={item.display_name || item.username}
             subtitle={`@${item.username}`}

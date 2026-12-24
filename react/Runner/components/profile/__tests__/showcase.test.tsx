@@ -1,11 +1,12 @@
-import { Alert } from 'react-native';
 
 import { ShowcaseCard } from '../showcase-card';
 import { ShowcaseSheet, togglePin } from '../showcase-sheet';
 import type { ProfileCard, ShowcaseItem } from '@/services/profileCardService';
 import { setMyShowcase } from '@/services/profileLookService';
 import type { MyHero, ShowcaseRef } from '@/services/supabase';
+import { showError } from '@/services/toast';
 
+jest.mock('@/services/toast', () => ({ showError: jest.fn(), showInfo: jest.fn(), showSuccess: jest.fn(), getToast: () => null, subscribeToToasts: () => () => {} }));
 const { act, create } = jest.requireActual('react-test-renderer');
 type ReactTestRenderer = ReturnType<typeof create>;
 
@@ -49,7 +50,6 @@ const press = (label: string) => act(async () => all(label)[0].props.onPress());
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   mockSet.mockResolvedValue([]);
 });
 
@@ -101,7 +101,7 @@ describe('ShowcaseSheet', () => {
     await press('Angel hero');
     await press('Save');
     expect(onSaved).not.toHaveBeenCalled();
-    expect(Alert.alert).toHaveBeenCalled();
+    expect(showError).toHaveBeenCalled();
     expect(all('Angel hero, number 2').length).toBeGreaterThan(0);
   });
 

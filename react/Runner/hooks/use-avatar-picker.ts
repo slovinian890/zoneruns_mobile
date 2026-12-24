@@ -4,6 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 
 import * as Haptics from '@/services/haptics';
 import { uploadAvatar } from '@/services/profileService';
+import { showError, showInfo } from '@/services/toast';
 
 type PhotoSource = 'camera' | 'library';
 
@@ -25,7 +26,7 @@ async function pickPhoto(source: PhotoSource): Promise<ImagePicker.ImagePickerAs
     ? await ImagePicker.requestCameraPermissionsAsync()
     : await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!granted) {
-    Alert.alert('Permission required', PERMISSION_TEXT[source]);
+    showInfo('Permission needed', PERMISSION_TEXT[source]);
     return null;
   }
   const result = isCamera
@@ -46,14 +47,14 @@ export function useAvatarPicker(onChanged: (url: string) => void) {
       // The photo's own type: Android's crop screen often saves a PNG, also when the original was a JPEG.
       const result = await uploadAvatar(photo.uri, photo.mimeType);
       if (!result.success || !result.url) {
-        Alert.alert('Photo not saved', 'Check your connection and try again.');
+        showError('Photo not saved', 'Check your internet and try again.');
         return;
       }
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       onChanged(result.url);
     } catch (error) {
       console.error('Error changing the profile photo:', error);
-      Alert.alert('Photo not saved', 'Something went wrong. Please try again.');
+      showError('Photo not saved', 'Try again in a moment.');
     } finally {
       setUploading(false);
     }

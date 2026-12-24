@@ -1,375 +1,310 @@
-import { StyleSheet, View, TouchableOpacity, Alert, RefreshControl } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
-import { ThemedView } from '@/components/themed-view';
-import { ThemedText } from '@/components/themed-text';
+
 import { useAmbientVariant } from '@/components/ambient-background';
 import { useNotificationBadges } from '@/components/notification-badges-provider';
+import { PillButton } from '@/components/profile/pill-button';
 import { SuggestedRunnersCard, TopRunnersCard } from '@/components/runner-discovery';
+import { MyGroupCard } from '@/components/social/my-group-card';
+import { MyRunsCard } from '@/components/social/my-runs-card';
+import { ThemedView } from '@/components/themed-view';
 import { EmptyState } from '@/components/ui/empty-state';
+import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
+import { IconSymbol } from '@/components/ui/icon-symbol';
 import { ListRow, listRowDividerStyle } from '@/components/ui/list-row';
 import { RunningBadge } from '@/components/ui/running-badge';
-import { MeltList } from '@/components/ui/melt-scroll';
 import { ScreenHeader } from '@/components/ui/screen-header';
-import { SegmentedControl } from '@/components/ui/segmented-control';
-import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
-import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { SearchBar } from '@/components/ui/search-bar';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import {
-  getFollowing,
-  getFollowers,
-  unfollowUser,
-  followUser,
-  getFollowerCount,
-  getFollowingCount,
-} from '@/services/socialService';
-import { searchProfiles } from '@/services/profileService';
+import { SegmentedControl } from '@/components/ui/segmented-control';
+import { SkeletonPage } from '@/components/ui/skeleton';
+import { AuroraColors, Spacing } from '@/constants/theme';
+import { useMyGroup } from '@/hooks/use-my-group';
+import { useMyProgress } from '@/hooks/use-my-progress';
 import { getCurrentUser } from '@/services/authService';
-import { subscribeToRunningFriends, unsubscribeFromRunningFriends, RunningFriend } from '@/services/presenceService';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
+import { subscribeToRunningFriends, unsubscribeFromRunningFriends, type RunningFriend } from '@/services/presenceService';
+import { searchProfiles } from '@/services/profileService';
+import { describeActivity, getRunnerActivity, type RunnerActivity } from '@/services/runnerActivityService';
 import { getRunnerDiscovery, type RunnerDiscovery } from '@/services/runnerDiscoveryService';
-import { Profile } from '@/services/supabase';
+import { localDateYmd } from '@/services/runsService';
+import { followUser, getFollowerCount, getFollowers, getFollowing, getFollowingCount } from '@/services/socialService';
+import type { Profile } from '@/services/supabase';
+import { showError } from '@/services/toast';
 
-type TipZavihka = 'following' | 'followers' | 'search';
+type FollowList = 'following' | 'followers';
 
-const FOLLOW_CACHE_KEY = 'follow_lists';
+const LISTS_CACHE_KEY = 'follow_lists';
 
-interface CachedFollowLists {
+interface FollowLists {
   following: Profile[];
   followers: Profile[];
   followingCount: number;
   followerCount: number;
 }
 
-export default function FriendsScreen() {
-  const insets = useSafeAreaInsets();
-  const usmerjevalnik = useRouter();
-  const [sledim, setSledim] = useState<Profile[]>([]);
-  const [sledilci, setSledilci] = useState<Profile[]>([]);
-  const [rezultatiIskanja, setRezultatiIskanja] = useState<Profile[]>([]);
-  const [iskalniNiz, setIskalniNiz] = useState('');
-  const [aktivniZavihek, setAktivniZavihek] = useState<TipZavihka>('following');
-  // Profile opens this tab on one of the two lists.
-  const { tab: zeleniZavihek } = useLocalSearchParams<{ tab?: TipZavihka }>();
-  const [nalaganje, setNalaganje] = useState(true);
-  useAmbientVariant(nalaganje ? 'loading' : 'default');
-  const [osvezevanje, setOsvezevanje] = useState(false);
-  const [trenutniUporabnikId, setTrenutniUporabnikId] = useState<string | null>(null);
-  const [steviloSledim, setSteviloSledim] = useState(0);
-  const [steviloSledilcev, setSteviloSledilcev] = useState(0);
-  const { messageCount: nepreebranaSporocila, markFollowersSeen: oznaciSledilceVidene } = useNotificationBadges();
-  const [tecejoZdaj, setTecejoZdaj] = useState<Map<string, RunningFriend>>(new Map());
-  // Runners to follow + top runners, shown under the follow lists.
-  const [odkrivanje, setOdkrivanje] = useState<RunnerDiscovery | null>(null);
-  const [pravkarSledeni, setPravkarSledeni] = useState<Set<string>>(new Set());
+async function loadFollowLists(userId: string): Promise<FollowLists> {
+  const [following, followers, followerCount, followingCount] = await Promise.all([
+    getFollowing(userId),
+    getFollowers(userId),
+    getFollowerCount(userId),
+    getFollowingCount(userId),
+  ]);
+  return { following: following.data, followers: followers.data, followingCount, followerCount };
+}
 
+/** Both follow lists, and what the people on them did lately. */
+function useFollowLists() {
+  const [myId, setMyId] = useState<string | null>(null);
+  const [lists, setLists] = useState<FollowLists | null>(null);
+  const [activity, setActivity] = useState<Map<string, RunnerActivity>>(new Map());
+
+  const reload = useCallback(async () => {
+    const user = await getCurrentUser();
+    if (!user) return;
+    setMyId(user.id);
+    try {
+      const latest = await loadFollowLists(user.id);
+      setLists(latest);
+      setCachedJSON(LISTS_CACHE_KEY, latest);
+      const people = new Set([...latest.following, ...latest.followers].map(({ id }) => id));
+      setActivity(await getRunnerActivity([...people]));
+    } catch (error) {
+      console.error('Error loading follow lists:', error);
+      setLists((shown) => shown ?? { following: [], followers: [], followingCount: 0, followerCount: 0 });
+    }
+  }, []);
+
+  useEffect(() => {
+    getCachedJSON<FollowLists>(LISTS_CACHE_KEY).then((cached) => cached && setLists((shown) => shown ?? cached));
+  }, []);
+
+  return { myId, lists, activity, reload };
+}
+
+/** Finds runners by name. A slow answer to an older search never replaces a newer one. */
+function useRunnerSearch(myId: string | null) {
+  const [found, setFound] = useState<Profile[]>([]);
+  const latest = useRef('');
+
+  const search = async (query: string) => {
+    latest.current = query;
+    if (!query) {
+      setFound([]);
+      return;
+    }
+    const { profiles } = await searchProfiles(query);
+    if (latest.current === query && profiles) setFound(profiles.filter(({ id }) => id !== myId));
+  };
+
+  return { found, search };
+}
+
+export default function SocialScreen() {
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const today = localDateYmd(new Date());
+
+  const { myId, lists, activity, reload: reloadLists } = useFollowLists();
+  const { groups, reload: reloadGroup } = useMyGroup();
+  const { progress, reload: reloadRuns } = useMyProgress();
+  const [discovery, setDiscovery] = useState<RunnerDiscovery | null>(null);
+  const [runningNow, setRunningNow] = useState<Map<string, RunningFriend>>(new Map());
+  const { messageCount, markFollowersSeen } = useNotificationBadges();
+
+  const [shownList, setShownList] = useState<FollowList>('following');
+  const [query, setQuery] = useState('');
+  const [isSearching, setIsSearching] = useState(false);
+  const { found, search } = useRunnerSearch(myId);
+  /** Followed just now, before the lists know it. */
+  const [justFollowed, setJustFollowed] = useState<Set<string>>(new Set());
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  useAmbientVariant(lists ? 'default' : 'loading');
+
+  // Profile opens this tab on one of the two lists.
+  const { tab: askedList } = useLocalSearchParams<{ tab?: FollowList }>();
   useEffect(() => {
     // A link from outside the app can hold anything.
-    if (zeleniZavihek !== 'followers' && zeleniZavihek !== 'following') return;
-    setAktivniZavihek(zeleniZavihek);
+    if (askedList !== 'followers' && askedList !== 'following') return;
+    setShownList(askedList);
+    setIsSearching(false);
     // Used once, so the same list can be asked for again after switching here by hand.
-    usmerjevalnik.setParams({ tab: undefined });
-  }, [zeleniZavihek, usmerjevalnik]);
+    router.setParams({ tab: undefined });
+  }, [askedList, router]);
 
-  // Live "who's running right now" — updates this list in place the moment
-  // someone starts or stops, no refresh needed.
   useEffect(() => {
-    const kanal = subscribeToRunningFriends(setTecejoZdaj);
-    return () => unsubscribeFromRunningFriends(kanal);
+    const channel = subscribeToRunningFriends(setRunningNow);
+    return () => unsubscribeFromRunningFriends(channel);
   }, []);
 
-  // Paint the last-known follow lists instantly, before the real fetch
-  // below even starts — avoids a blocking spinner on cold start / first visit.
-  useEffect(() => {
-    getCachedJSON<CachedFollowLists>(FOLLOW_CACHE_KEY).then((c) => {
-      if (!c) return;
-      setSledim(c.following);
-      setSledilci(c.followers);
-      setSteviloSledim(c.followingCount);
-      setSteviloSledilcev(c.followerCount);
-      setNalaganje(false);
-    });
-  }, []);
+  const reloadPeople = useCallback(async () => {
+    await Promise.all([reloadLists(), getRunnerDiscovery().then(setDiscovery)]);
+    setJustFollowed(new Set());
+  }, [reloadLists]);
 
   useFocusEffect(
     useCallback(() => {
-      naloziPodatke();
-      naloziOdkrivanje();
-      // Opening this tab is what "sees" new followers; unread messages keep
+      void reloadPeople();
+      // Opening this tab is what "sees" new followers. Unread messages keep
       // their badge until the thread itself is read.
-      oznaciSledilceVidene();
-    }, [oznaciSledilceVidene])
+      markFollowersSeen();
+    }, [reloadPeople, markFollowersSeen]),
   );
 
-  const naloziPodatke = async () => {
-    try {
-      const uporabnik = await getCurrentUser();
-      if (uporabnik) {
-        setTrenutniUporabnikId(uporabnik.id);
-
-        const [rezultatSledim, rezultatSledilci, stSledilcev, stSledim] = await Promise.all([
-          getFollowing(uporabnik.id),
-          getFollowers(uporabnik.id),
-          getFollowerCount(uporabnik.id),
-          getFollowingCount(uporabnik.id),
-        ]);
-
-        setSledim(rezultatSledim.data);
-        setSledilci(rezultatSledilci.data);
-        setSteviloSledilcev(stSledilcev);
-        setSteviloSledim(stSledim);
-        setCachedJSON<CachedFollowLists>(FOLLOW_CACHE_KEY, {
-          following: rezultatSledim.data,
-          followers: rezultatSledilci.data,
-          followingCount: stSledim,
-          followerCount: stSledilcev,
-        });
-      }
-    } catch (napaka) {
-      console.error('Error loading data:', napaka);
-    } finally {
-      setNalaganje(false);
-      setOsvezevanje(false);
-    }
+  const refresh = async () => {
+    setIsRefreshing(true);
+    await Promise.all([reloadPeople(), reloadGroup(), reloadRuns()]);
+    setIsRefreshing(false);
   };
 
-  const naloziOdkrivanje = async () => {
-    setOdkrivanje(await getRunnerDiscovery());
-    setPravkarSledeni(new Set());
-  };
-
-  const osveziPodatke = () => {
-    setOsvezevanje(true);
-    naloziPodatke();
-    naloziOdkrivanje();
-  };
-
-  // Follow from a suggestion card: the button flips to "Following" right away
-  // and the card stays put until the next refresh.
-  const slediPredlaganemu = async (uporabnikId: string) => {
-    setPravkarSledeni((prej) => new Set(prej).add(uporabnikId));
-    const rezultat = await followUser(uporabnikId);
-    if (rezultat.success) {
-      naloziPodatke();
-    } else {
-      setPravkarSledeni((prej) => new Set([...prej].filter((id) => id !== uporabnikId)));
-      Alert.alert('Error', rezultat.error || 'Failed to follow user');
-    }
-  };
-
-  const zadnjaPoizvedbaRef = useRef('');
-
-  const obdelajIskanje = async (poizvedba: string) => {
-    zadnjaPoizvedbaRef.current = poizvedba;
-    if (!poizvedba) {
-      setRezultatiIskanja([]);
+  const follow = async (userId: string) => {
+    setJustFollowed((ids) => new Set(ids).add(userId));
+    const { success, error } = await followUser(userId);
+    if (success) {
+      void reloadLists();
       return;
     }
-
-    const rezultat = await searchProfiles(poizvedba);
-    if (zadnjaPoizvedbaRef.current !== poizvedba) return; // a newer query already superseded this one
-    if (rezultat.success && rezultat.profiles) {
-      const filtrirani = rezultat.profiles.filter(p => p.id !== trenutniUporabnikId);
-      setRezultatiIskanja(filtrirani);
-    }
+    setJustFollowed((ids) => new Set([...ids].filter((id) => id !== userId)));
+    showError('You don’t follow them yet', error || 'Check your internet and try again.');
   };
 
-  const obdelajSledenje = async (uporabnikId: string) => {
-    const rezultat = await followUser(uporabnikId);
-    if (rezultat.success) {
-      Alert.alert('Success', 'You are now following this user!');
-      naloziPodatke();
-    } else {
-      Alert.alert('Error', rezultat.error || 'Failed to follow user');
-    }
+  const openRunner = (userId: string) => {
+    if (userId === myId) router.navigate('/(tabs)/profile');
+    else router.push({ pathname: '/user-profile', params: { userId } });
   };
 
-  const obdelajOdsledenje = (uporabnikId: string, uporabniskoIme: string) => {
-    Alert.alert(
-      'Unfollow',
-      `Are you sure you want to unfollow ${uporabniskoIme}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Unfollow',
-          style: 'destructive',
-          onPress: async () => {
-            const rezultat = await unfollowUser(uporabnikId);
-            if (rezultat.success) {
-              naloziPodatke();
-              naloziOdkrivanje();
-            } else {
-              Alert.alert('Error', rezultat.error || 'Failed to unfollow');
-            }
-          },
-        },
-      ]
-    );
-  };
+  const isFollowed = (userId: string) => justFollowed.has(userId) || !!lists?.following.some(({ id }) => id === userId);
 
-  const sledinUporabniku = (uporabnikId: string) => {
-    return sledim.some(s => s.id === uporabnikId);
-  };
-
-  const obdelajPritiskUporabnika = (uporabnikId: string) => {
-    if (uporabnikId === trenutniUporabnikId) {
-      usmerjevalnik.push('/(tabs)/profile');
-    } else {
-      usmerjevalnik.push({ pathname: '/user-profile', params: { userId: uporabnikId } });
-    }
-  };
-
-  const izrisiUporabnika = ({ item }: { item: Profile }) => {
-    const jeSleden = sledinUporabniku(item.id);
-    const zivStatus = tecejoZdaj.get(item.id);
-    const tecePravkar = !!zivStatus;
-
-    const pill =
-      aktivniZavihek === 'following' ? (
-        <TouchableOpacity
-          onPress={() => obdelajOdsledenje(item.id, item.username)}
-          style={[styles.pill, styles.pillOutline]}
-          activeOpacity={0.7}>
-          <ThemedText type="bodySmall" variant="muted">Unfollow</ThemedText>
-        </TouchableOpacity>
-      ) : aktivniZavihek === 'search' ? (
-        <TouchableOpacity
-          onPress={() => (jeSleden ? obdelajOdsledenje(item.id, item.username) : obdelajSledenje(item.id))}
-          style={[styles.pill, jeSleden ? styles.pillOutline : styles.pillFilled]}
-          activeOpacity={0.7}>
-          <ThemedText
-            type="bodySmall"
-            lightColor={jeSleden ? AuroraColors.text : AuroraColors.onPrimary}
-            darkColor={jeSleden ? AuroraColors.text : AuroraColors.onPrimary}>
-            {jeSleden ? 'Following' : 'Follow'}
-          </ThemedText>
-        </TouchableOpacity>
-      ) : null;
-
+  const renderRunner = ({ item: runner }: { item: Profile }) => {
+    const live = runningNow.get(runner.id);
+    const name = runner.display_name || runner.username;
+    // Someone's @name only says something new when it isn't their name again.
+    const handle = name.toLowerCase() === runner.username.toLowerCase() ? undefined : `@${runner.username}`;
     return (
       <ListRow
-        avatarUri={item.avatar_url}
-        avatarActive={tecePravkar}
-        title={item.display_name || item.username}
-        subtitle={`@${item.username}`}
-        indicator={tecePravkar ? <RunningBadge track={zivStatus?.track} /> : undefined}
-        trailing={pill}
-        onPress={() => obdelajPritiskUporabnika(item.id)}
+        userId={runner.id}
+        avatarUri={runner.avatar_url}
+        avatarActive={!!live}
+        title={name}
+        subtitle={live ? undefined : (describeActivity(activity.get(runner.id), today) ?? handle)}
+        indicator={live && <RunningBadge track={live.track} />}
+        trailing={
+          isSearching && !isFollowed(runner.id) ? (
+            <PillButton label="Follow" tone="light" onPress={() => void follow(runner.id)} accessibilityLabel={`Follow ${name}`} />
+          ) : (
+            <IconSymbol name="chevron.right" size={14} color={AuroraColors.textMuted} />
+          )
+        }
+        onPress={() => openRunner(runner.id)}
       />
     );
   };
 
-  const pridobiPodatkeSeznama = () => {
-    switch (aktivniZavihek) {
-      case 'following':
-        return sledim;
-      case 'followers':
-        return sledilci;
-      case 'search':
-        return rezultatiIskanja;
-      default:
-        return [];
-    }
+  const toggleSearch = () => {
+    setIsSearching(!isSearching);
+    setQuery('');
+    void search('');
   };
 
-  const pridobiPraznoSporocilo = () => {
-    switch (aktivniZavihek) {
-      case 'following':
-        return "You aren't following anyone yet";
-      case 'followers':
-        return "You don't have any followers yet";
-      case 'search':
-        return iskalniNiz ? 'No users found' : 'Search for users';
-      default:
-        return '';
-    }
-  };
+  const people = isSearching ? found : (lists?.[shownList] ?? []);
+  const emptyTitle = isSearching
+    ? query
+      ? 'Nobody has that name'
+      : 'Search for a runner'
+    : shownList === 'following'
+      ? 'You don’t follow anyone yet'
+      : 'Nobody follows you yet';
 
   return (
     <ThemedView style={styles.container}>
       <ScreenHeader
-        title="Community"
-        subtitle={`${steviloSledim} Following · ${steviloSledilcev} Followers`}
+        title="Social"
         actions={[
           {
-            icon: aktivniZavihek === 'search' ? 'xmark' : 'magnifyingglass',
-            onPress: () => setAktivniZavihek(aktivniZavihek === 'search' ? 'following' : 'search'),
-            accessibilityLabel: aktivniZavihek === 'search' ? 'Cancel search' : 'Search',
+            icon: isSearching ? 'xmark' : 'magnifyingglass',
+            onPress: toggleSearch,
+            accessibilityLabel: isSearching ? 'Close search' : 'Find runners',
           },
-          { icon: 'paperplane.fill', onPress: () => usmerjevalnik.push('/messages'), badge: nepreebranaSporocila, accessibilityLabel: 'Messages' },
+          { icon: 'paperplane.fill', onPress: () => router.push('/messages'), badge: messageCount, accessibilityLabel: 'Messages' },
         ]}>
-        {aktivniZavihek === 'search' ? (
-          <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(160)} style={styles.searchSection}>
-            <SearchBar
-              value={iskalniNiz}
-              onChangeText={setIskalniNiz}
-              onSearch={obdelajIskanje}
-              placeholder="Search by username"
-              autoFocus
-            />
-          </Animated.View>
-        ) : (
-          <View style={styles.segmentedWrap}>
-            <SegmentedControl
-              segments={[
-                { key: 'following', label: 'Following' },
-                { key: 'followers', label: 'Followers' },
-              ]}
-              value={aktivniZavihek}
-              onChange={(key) => setAktivniZavihek(key as TipZavihka)}
-            />
-          </View>
+        {isSearching && (
+          <SearchBar
+            value={query}
+            onChangeText={setQuery}
+            onSearch={(text) => void search(text)}
+            placeholder="Search by username"
+            autoFocus
+            style={styles.search}
+          />
         )}
       </ScreenHeader>
 
-      {nalaganje ? (
-        <View style={styles.loadingContainer}>
-          <ThemedText type="body" variant="secondary">Loading...</ThemedText>
-        </View>
+      {!lists ? (
+        <SkeletonPage start="circle" />
       ) : (
-        <MeltList
-          data={pridobiPodatkeSeznama()}
-          renderItem={izrisiUporabnika}
-          keyExtractor={element => element.id}
-          contentContainerStyle={[styles.usersList, { paddingBottom: TAB_BAR_HEIGHT + insets.bottom + Spacing.lg }]}
+        <FlatList
+          data={people}
+          renderItem={renderRunner}
+          keyExtractor={({ id }) => id}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_HEIGHT + insets.bottom + Spacing.lg }]}
           ItemSeparatorComponent={() => <View style={listRowDividerStyle} />}
+          ListHeaderComponent={
+            isSearching ? null : (
+              <View style={styles.cards}>
+                {groups && (
+                  <MyGroupCard
+                    groups={groups}
+                    onOpenGroup={(groupId) => router.push({ pathname: '/group-detail', params: { groupId } })}
+                    onOpenChat={(groupId) => router.push({ pathname: '/group-chat', params: { groupId } })}
+                    onOpenGroups={() => router.push('/groups')}
+                  />
+                )}
+                {progress && <MyRunsCard runs={progress.runs} today={today} onOpen={() => router.push('/runs')} />}
+                {!!discovery?.topRunners.length && (
+                  <TopRunnersCard
+                    runners={discovery.topRunners}
+                    myId={myId}
+                    period={discovery.topRunnersPeriod}
+                    onPressRunner={openRunner}
+                    onSeeAll={() => router.push('/leaderboard')}
+                  />
+                )}
+                <SegmentedControl
+                  segments={[
+                    { key: 'following', label: `Following ${lists.followingCount}` },
+                    { key: 'followers', label: `Followers ${lists.followerCount}` },
+                  ]}
+                  value={shownList}
+                  onChange={(key) => setShownList(key as FollowList)}
+                />
+              </View>
+            )
+          }
           ListEmptyComponent={
             <EmptyState
               icon="person.2.fill"
-              title={pridobiPraznoSporocilo()}
-              ctaLabel={aktivniZavihek !== 'search' ? 'Find users' : undefined}
-              onPressCta={aktivniZavihek !== 'search' ? () => setAktivniZavihek('search') : undefined}
+              title={emptyTitle}
+              ctaLabel={isSearching ? undefined : 'Find runners'}
+              onPressCta={isSearching ? undefined : toggleSearch}
             />
           }
           ListFooterComponent={
-            odkrivanje && aktivniZavihek !== 'search' ? (
-              <>
-                {odkrivanje.suggestedRunners.length > 0 && (
-                  <SuggestedRunnersCard
-                    runners={odkrivanje.suggestedRunners}
-                    followedIds={pravkarSledeni}
-                    onPressRunner={obdelajPritiskUporabnika}
-                    onFollow={slediPredlaganemu}
-                  />
-                )}
-                {odkrivanje.topRunners.length > 0 && (
-                  <TopRunnersCard
-                    runners={odkrivanje.topRunners}
-                    period={odkrivanje.topRunnersPeriod}
-                    onPressRunner={obdelajPritiskUporabnika}
-                    onSeeAll={() => usmerjevalnik.push('/leaderboard')}
-                  />
-                )}
-              </>
+            !isSearching && !!discovery?.suggestedRunners.length ? (
+              <SuggestedRunnersCard
+                runners={discovery.suggestedRunners}
+                followedIds={justFollowed}
+                onPressRunner={openRunner}
+                onFollow={(userId) => void follow(userId)}
+              />
             ) : null
           }
           showsVerticalScrollIndicator={false}
           refreshControl={
-            aktivniZavihek !== 'search' ? (
-              <RefreshControl refreshing={osvezevanje} onRefresh={osveziPodatke} tintColor={AuroraColors.primary} />
-            ) : undefined
+            isSearching ? undefined : (
+              <RefreshControl refreshing={isRefreshing} onRefresh={() => void refresh()} tintColor={AuroraColors.primary} />
+            )
           }
         />
       )}
@@ -378,37 +313,8 @@ export default function FriendsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: 'transparent',
-  },
-  segmentedWrap: {
-    marginTop: Spacing.sm,
-  },
-  searchSection: {
-    paddingHorizontal: Spacing.md,
-    paddingBottom: Spacing.md,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  usersList: {
-    paddingHorizontal: Spacing.md,
-  },
-  pill: {
-    paddingVertical: Spacing.xs + 2,
-    paddingHorizontal: Spacing.sm + 2,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
-  },
-  pillOutline: {
-    backgroundColor: 'transparent',
-    borderColor: AuroraColors.border,
-  },
-  pillFilled: {
-    backgroundColor: AuroraColors.primary,
-    borderColor: AuroraColors.primary,
-  },
+  container: { flex: 1, backgroundColor: 'transparent' },
+  search: { marginTop: Spacing.sm },
+  content: { paddingHorizontal: Spacing.md, paddingTop: Spacing.sm },
+  cards: { gap: Spacing.sm, marginBottom: Spacing.sm },
 });

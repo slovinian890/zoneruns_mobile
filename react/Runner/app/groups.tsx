@@ -1,4 +1,4 @@
-import { StyleSheet, View, TouchableOpacity, Alert, FlatList, RefreshControl } from 'react-native';
+import { StyleSheet, View, TouchableOpacity, FlatList, RefreshControl } from 'react-native';
 import { useCallback, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { listRowDividerStyle } from '@/components/ui/list-row';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SegmentedControl } from '@/components/ui/segmented-control';
-import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
+import { SkeletonRows } from '@/components/ui/skeleton';
 import { AuroraColors, Shadows, Spacing } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { SearchBar } from '@/components/ui/search-bar';
@@ -19,10 +19,11 @@ import {
   getMyGroups,
   searchPublicGroups,
   joinGroupByCode,
-  getGroupLeaderboard,
 } from '@/services/groupsService';
-import { formatArea } from '@/services/territoryService';
-import { Group, GroupWithRole, GroupLeaderboardEntry } from '@/services/supabase';
+import { getTileBoard, type TileBoardEntry } from '@/services/leaderboardService';
+import { formatTiles } from '@/services/tiles';
+import { showError } from '@/services/toast';
+import { Group, GroupWithRole } from '@/services/supabase';
 
 type TipZavihka = 'moje' | 'odkrij' | 'lestvica';
 
@@ -34,7 +35,7 @@ export default function GroupsScreen() {
   const [aktivniZavihek, setAktivniZavihek] = useState<TipZavihka>('moje');
   const [mojeSkupine, setMojeSkupine] = useState<GroupWithRole[]>([]);
   const [rezultatiIskanja, setRezultatiIskanja] = useState<Group[]>([]);
-  const [lestvica, setLestvica] = useState<GroupLeaderboardEntry[]>([]);
+  const [lestvica, setLestvica] = useState<TileBoardEntry[]>([]);
   const [iskalniNiz, setIskalniNiz] = useState('');
   const [kodaZaPridruzitev, setKodaZaPridruzitev] = useState('');
   const [nalaganje, setNalaganje] = useState(true);
@@ -51,10 +52,10 @@ export default function GroupsScreen() {
     try {
       const [rezultatMojih, rezultatLestvice] = await Promise.all([
         getMyGroups(),
-        getGroupLeaderboard(),
+        getTileBoard({ of: 'groups', period: 'all-time' }),
       ]);
       if (rezultatMojih.success) setMojeSkupine(rezultatMojih.groups ?? []);
-      setLestvica(rezultatLestvice);
+      if (rezultatLestvice) setLestvica(rezultatLestvice);
     } catch (napaka) {
       console.error('Error loading groups:', napaka);
     } finally {
@@ -92,7 +93,7 @@ export default function GroupsScreen() {
       naloziPodatke();
       usmerjevalnik.push({ pathname: '/group-detail', params: { groupId: rezultat.group.id } });
     } else {
-      Alert.alert('Error', rezultat.error || 'Could not join the group');
+      showError('You didn’t join the group', rezultat.error || 'Check your internet and try again.');
     }
   };
 
@@ -142,22 +143,24 @@ export default function GroupsScreen() {
     );
   };
 
-  const izrisiLestvico = ({ item }: { item: GroupLeaderboardEntry }) => {
-    const jeMoja = mojeSkupine.some((s) => s.id === item.group_id);
+  const izrisiLestvico = ({ item }: { item: TileBoardEntry }) => {
+    const jeMoja = mojeSkupine.some((s) => s.id === item.id);
     return (
       <TouchableOpacity
         style={[styles.row, jeMoja && styles.rowHighlighted]}
-        onPress={() => usmerjevalnik.push({ pathname: '/group-detail', params: { groupId: item.group_id } })}
+        onPress={() => usmerjevalnik.push({ pathname: '/group-detail', params: { groupId: item.id } })}
         activeOpacity={0.7}>
         <ThemedText type="h3" variant={jeMoja ? 'primary' : undefined} style={styles.rankNumber}>
-          #{item.rank}
+          {item.rank}
         </ThemedText>
-        <View style={[styles.colorDot, { backgroundColor: item.color }]} />
+        <View style={[styles.colorDot, { backgroundColor: item.color ?? AuroraColors.textFaint }]} />
         <View style={{ flex: 1 }}>
           <ThemedText type="bodyBold">{item.name}</ThemedText>
-          <ThemedText type="caption" variant="muted">{item.member_count} members</ThemedText>
+          <ThemedText type="caption" variant="muted">
+            {item.memberCount} {item.memberCount === 1 ? 'member' : 'members'}
+          </ThemedText>
         </View>
-        <ThemedText type="bodyBold" variant="primary">{formatArea(item.total_area_m2)}</ThemedText>
+        <ThemedText type="bodyBold" variant="primary">{formatTiles(item.tiles)}</ThemedText>
       </TouchableOpacity>
     );
   };
@@ -187,7 +190,7 @@ export default function GroupsScreen() {
   };
 
   const kljucElementa = (item: any, index: number) =>
-    aktivniZavihek === 'lestvica' ? item.group_id : aktivniZavihek === 'odkrij' ? item.id : item.id ?? String(index);
+    item.id ?? String(index);
 
   return (
     <ThemedView style={styles.container}>
@@ -197,7 +200,7 @@ export default function GroupsScreen() {
         actions={[{ icon: 'plus', onPress: () => usmerjevalnik.push('/create-group'), accessibilityLabel: 'New group' }]}>
         <View style={styles.joinRow}>
           <Input
-            style={styles.joinInput}
+            containerStyle={styles.joinField}
             value={kodaZaPridruzitev}
             onChangeText={(t) => setKodaZaPridruzitev(t.toUpperCase())}
             placeholder="Have a code? Enter it"
@@ -219,7 +222,7 @@ export default function GroupsScreen() {
             segments={[
               { key: 'moje', label: 'Mine' },
               { key: 'odkrij', label: 'Discover' },
-              { key: 'lestvica', label: 'Leaderboard' },
+              { key: 'lestvica', label: 'Ranks' },
             ]}
             value={aktivniZavihek}
             onChange={(key) => setAktivniZavihek(key as TipZavihka)}
@@ -234,9 +237,7 @@ export default function GroupsScreen() {
       )}
 
       {nalaganje ? (
-        <View style={styles.loadingContainer}>
-          <ThemedText type="body" variant="secondary">Loading...</ThemedText>
-        </View>
+        <SkeletonRows />
       ) : podatkiSeznama().length === 0 ? (
         <EmptyState icon="person.2.fill" title={praznoSporocilo()} />
       ) : (
@@ -244,7 +245,7 @@ export default function GroupsScreen() {
           data={podatkiSeznama()}
           renderItem={izrisiElement}
           keyExtractor={kljucElementa}
-          contentContainerStyle={[styles.list, { paddingBottom: TAB_BAR_HEIGHT + insets.bottom + Spacing.lg }]}
+          contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + Spacing.lg }]}
           ItemSeparatorComponent={() => <View style={listRowDividerStyle} />}
           showsVerticalScrollIndicator={false}
           refreshControl={aktivniZavihek !== 'odkrij' ? <RefreshControl refreshing={osvezevanje} onRefresh={osveziPodatke} tintColor={AuroraColors.primary} /> : undefined}
@@ -257,7 +258,7 @@ export default function GroupsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: 'transparent' },
   joinRow: { flexDirection: 'row', gap: Spacing.sm, alignItems: 'center', marginTop: Spacing.sm },
-  joinInput: { flex: 1, minHeight: 50, textAlignVertical: 'center' },
+  joinField: { flex: 1 },
   joinCta: {
     width: 50,
     height: 50,
@@ -269,7 +270,6 @@ const styles = StyleSheet.create({
   joinCtaDisabled: { opacity: 0.4 },
   segmentedWrap: { marginTop: Spacing.sm },
   searchSection: { paddingHorizontal: Spacing.md, paddingBottom: Spacing.md },
-  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   list: { paddingHorizontal: Spacing.md },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: Spacing.sm, gap: Spacing.sm },
   rowHighlighted: { marginHorizontal: -Spacing.sm, paddingHorizontal: Spacing.sm, borderRadius: 12, backgroundColor: AuroraColors.primarySoft },

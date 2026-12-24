@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { HeroSprite } from '@/components/hero-sprite';
+import { RunnerAvatar, RunnerName } from '@/components/runner-look';
 import { ThemedText } from '@/components/themed-text';
-import { Avatar } from '@/components/ui/avatar';
 import { getAchievementIconName, IconSymbol } from '@/components/ui/icon-symbol';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import type { MonthReview } from '@/services/profileCardService';
@@ -112,18 +112,18 @@ function BestRunPage({ review }: { review: MonthReview }) {
 function TerritoryPage({ review }: { review: MonthReview }) {
   const { new_tiles, rival } = review;
   return (
-    <Page title="Your territory">
+    <Page title="Your tiles">
       {new_tiles > 0 && <BigNumber value={String(new_tiles)} unit={new_tiles === 1 ? 'new tile' : 'new tiles'} />}
       {rival && (
         <View style={styles.rival}>
-          <Avatar uri={rival.avatar_url} size={56} />
+          <RunnerAvatar userId={rival.id} uri={rival.avatar_url} size={56} />
           <View style={styles.grow}>
             <ThemedText type="bodySmall" variant="secondary">
               Top rival
             </ThemedText>
-            <ThemedText type="bodyBold" numberOfLines={1}>
+            <RunnerName userId={rival.id} type="bodyBold">
               {rival.display_name || rival.username}
-            </ThemedText>
+            </RunnerName>
             <ThemedText type="bodySmall" variant="secondary">
               {`You took ${count(rival.i_took, 'tile')}, they took ${rival.they_took}`}
             </ThemedText>

@@ -70,8 +70,8 @@ describe('competitiveHint', () => {
   });
 
   it('names the group the run also counts for', () => {
-    expect(competitiveHint(free(0), true, 'Night Owls')).toContain('Captures the zones you ran for you and Night Owls.');
-    expect(competitiveHint(free(0), true, null)).toContain('Captures the zones you ran.');
+    expect(competitiveHint(free(0), true, 'Night Owls')).toContain('Takes the tiles you ran through for you and Night Owls.');
+    expect(competitiveHint(free(0), true, null)).toContain('Takes the tiles you ran through.');
   });
 
   it('shows no count for Premium or before the count has loaded', () => {

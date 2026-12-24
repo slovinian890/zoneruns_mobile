@@ -6,7 +6,7 @@ import { RARITY_COLORS } from '@/services/heroesService';
 import type { MyHero } from '@/services/supabase';
 import { AuroraColors } from '@/constants/theme';
 
-export const PROFILE_HERO_SIZE = 190;
+export const PROFILE_HERO_SIZE = 150;
 /** Reaches past the top of the screen on every phone, so the hero drops in from there. */
 const BLEED = { top: 90, sides: 30 };
 

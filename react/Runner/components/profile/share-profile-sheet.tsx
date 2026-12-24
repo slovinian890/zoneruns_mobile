@@ -1,6 +1,6 @@
 import * as Sharing from 'expo-sharing';
 import { useRef, useState } from 'react';
-import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ViewShot from 'react-native-view-shot';
 
@@ -12,6 +12,7 @@ import { BorderRadius, Spacing } from '@/constants/theme';
 import { useExportResolution } from '@/hooks/use-export-resolution';
 import type { ProfileCard } from '@/services/profileCardService';
 import { createPost, uploadPostImage } from '@/services/socialService';
+import { showError, showSuccess } from '@/services/toast';
 
 const MAX_CARD_WIDTH = 420;
 
@@ -53,13 +54,13 @@ export function ShareProfileSheet({ visible, card, onClose }: ShareProfileSheetP
     setBusyWith('share');
     try {
       if (!(await Sharing.isAvailableAsync())) {
-        Alert.alert('Sharing isn’t available', 'This device can’t share pictures.');
+        showError('This phone can’t share pictures');
         return;
       }
       await Sharing.shareAsync(await capture(), { mimeType: 'image/png', dialogTitle: 'Share your profile' });
     } catch (error) {
       console.error('Error sharing profile:', error);
-      Alert.alert('Your profile wasn’t shared', 'Try again.');
+      showError('Your profile wasn’t shared', 'Try again in a moment.');
     } finally {
       setBusyWith(null);
     }
@@ -69,11 +70,11 @@ export function ShareProfileSheet({ visible, card, onClose }: ShareProfileSheetP
     setBusyWith('post');
     try {
       await postPicture(await capture(), card);
-      // Closes only after OK: on iOS a message can't open while a popup is closing.
-      Alert.alert('Posted', 'Your profile is on the feed.', [{ text: 'OK', onPress: onClose }]);
+      showSuccess('Posted to Feed');
+      onClose();
     } catch (error) {
       console.error('Error posting profile:', error);
-      Alert.alert('Your profile wasn’t posted', 'Check your connection and try again.');
+      showError('Your profile wasn’t posted', 'Check your internet and try again.');
     } finally {
       setBusyWith(null);
     }

@@ -1,13 +1,14 @@
-import { StyleSheet, View, ScrollView, TouchableOpacity, Modal, TextInput, Alert } from 'react-native';
+import { StyleSheet, View, ScrollView, TouchableOpacity, Modal, TextInput } from 'react-native';
 import { useState, useCallback, useMemo, useRef } from 'react';
 import { Image } from 'expo-image';
 import ViewShot from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
-import { AmbientGlow } from '@/components/ambient-glow';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { SkeletonPage } from '@/components/ui/skeleton';
+import { ToastHost } from '@/components/ui/toast-host';
 import { useColorScheme } from '@/hooks/use-color-scheme';
-import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
 import { AuroraColors, Colors, Spacing, BorderRadius } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useExportResolution } from '@/hooks/use-export-resolution';
@@ -15,6 +16,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { getUserRuns, intervalToSeconds } from '@/services/runsService';
 import { createPost, uploadPostImage } from '@/services/socialService';
 import { Run } from '@/services/supabase';
+import { showError, showSuccess } from '@/services/toast';
 
 // ── Activity calendars (GitHub-style): current month + full year ──
 // Week starts on Monday, same as everywhere else in this app.
@@ -67,7 +69,6 @@ const kljucDatuma = (d: Date): string => {
 const steviloTekovBesedilo = (n: number): string => (n === 1 ? 'run' : 'runs');
 
 export default function AnalyticsScreen() {
-  const headerTopPadding = useHeaderTopPadding();
   const barvnaShema = useColorScheme();
   const barve = Colors[barvnaShema ?? 'light'];
   const jeTema = barvnaShema === 'dark';
@@ -229,7 +230,7 @@ export default function AnalyticsScreen() {
       setDeliModalVidna(true);
     } catch (napaka) {
       console.error('Error exporting:', napaka);
-      Alert.alert('Error', 'Failed to export image');
+      showError('The picture wasn’t made', 'Try again in a moment.');
     } finally {
       setIzvazanje(false);
     }
@@ -239,7 +240,7 @@ export default function AnalyticsScreen() {
     if (!zajetaSlikaUri) return;
     const naVoljo = await Sharing.isAvailableAsync();
     if (!naVoljo) {
-      Alert.alert('Not available', 'Sharing is not supported on this device');
+      showError('This phone can’t share pictures');
       return;
     }
     await Sharing.shareAsync(zajetaSlikaUri);
@@ -251,7 +252,7 @@ export default function AnalyticsScreen() {
     try {
       const nalozitev = await uploadPostImage(zajetaSlikaUri);
       if (!nalozitev.success || !nalozitev.url) {
-        Alert.alert('Error', nalozitev.error || 'Failed to upload image');
+        showError('Your recap isn’t up yet', nalozitev.error || 'Check your internet and try again.');
         return;
       }
       const rezultat = await createPost({
@@ -263,9 +264,9 @@ export default function AnalyticsScreen() {
       if (rezultat.success) {
         setDeliModalVidna(false);
         setZajetaSlikaUri(null);
-        Alert.alert('Success', 'Recap posted to Feed!');
+        showSuccess('Posted to Feed');
       } else {
-        Alert.alert('Error', rezultat.error || 'Failed to post');
+        showError('Your recap isn’t up yet', rezultat.error || 'Check your internet and try again.');
       }
     } finally {
       setObjavljanje(false);
@@ -275,41 +276,26 @@ export default function AnalyticsScreen() {
   if (nalaganje) {
     return (
       <ThemedView style={styles.container}>
-        <View style={styles.loadingContainer}>
-          <ThemedText type="body" variant="secondary">Loading...</ThemedText>
-        </View>
+        <ScreenHeader title="Analytics" onBack={() => usmerjevalnik.back()} />
+        <SkeletonPage start="none" />
       </ThemedView>
     );
   }
 
   return (
     <ThemedView style={styles.container}>
-      <AmbientGlow />
-      <View
-        style={[
-          styles.header,
-          { paddingTop: headerTopPadding, backgroundColor: jeTema ? barve.card : barve.backgroundSecondary, borderBottomWidth: 1, borderBottomColor: barve.border },
-        ]}>
-        <TouchableOpacity
-          onPress={() => usmerjevalnik.back()}
-          style={styles.backButtonIcon}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Go back">
-          <IconSymbol name="chevron.left" size={24} color={barve.text} />
-        </TouchableOpacity>
-        <ThemedText type="h3">Analytics</ThemedText>
-        <View style={styles.backButtonIcon} />
-      </View>
+      <ScreenHeader title="Analytics" onBack={() => usmerjevalnik.back()} />
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
         {/* Longest run & longest time — together at top, update on every focus */}
         <View style={styles.statsRow}>
-          <View style={[styles.statCard, kartaBarve]}>
-            <IconSymbol name="arrow.up.right" size={20} color={barve.primary} />
-            <ThemedText type="h2" variant="primary" style={styles.statCardValue}>{najdaljsiTekKm.toFixed(2)} km</ThemedText>
-            <ThemedText type="caption" variant="muted">Longest run</ThemedText>
-          </View>
+          {najdaljsiTekKm > 0 && (
+            <View style={[styles.statCard, kartaBarve]}>
+              <IconSymbol name="arrow.up.right" size={20} color={barve.primary} />
+              <ThemedText type="h2" variant="primary" style={styles.statCardValue}>{najdaljsiTekKm.toFixed(2)} km</ThemedText>
+              <ThemedText type="caption" variant="muted">Longest run</ThemedText>
+            </View>
+          )}
           <View style={[styles.statCard, kartaBarve]}>
             <IconSymbol name="stopwatch" size={20} color={barve.primary} />
             <ThemedText type="h2" variant="primary" style={styles.statCardValue}>{oblikujCas(najdaljsiCasSek)}</ThemedText>
@@ -324,7 +310,7 @@ export default function AnalyticsScreen() {
               <View style={{ flex: 1 }}>
                 <ThemedText type="h3">{imeMeseca}</ThemedText>
                 <ThemedText type="caption" variant="muted">
-                  {stevilTekovMesec} {steviloTekovBesedilo(stevilTekovMesec)} · {kmMesec.toFixed(1)} km
+                  {stevilTekovMesec} {steviloTekovBesedilo(stevilTekovMesec)}{kmMesec > 0 ? ` · ${kmMesec.toFixed(1)} km` : ''}
                 </ThemedText>
               </View>
               <TouchableOpacity
@@ -491,6 +477,7 @@ export default function AnalyticsScreen() {
               </TouchableOpacity>
             </View>
           </ThemedView>
+          <ToastHost />
         </View>
       </Modal>
     </ThemedView>
@@ -498,16 +485,7 @@ export default function AnalyticsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  header: {
-    paddingBottom: Spacing.md,
-    paddingHorizontal: Spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  backButtonIcon: { padding: 4, width: 32 },
+  container: { flex: 1, backgroundColor: 'transparent' },
   content: { flex: 1, padding: Spacing.md },
 
   statsRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md },

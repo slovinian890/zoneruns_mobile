@@ -1,7 +1,8 @@
 /**
- * Changing how a profile looks: trail colour, tile skin, banner, hero, title
- * and showcase. The server owns every rule (who may use what, prices, what
- * counts as earned), see supabase/migrations/042_profile_looks.sql.
+ * Changing how a profile looks: trail colour, tile skin, banner, photo frame,
+ * hero, title and showcase. The server owns every rule (who may use what,
+ * prices, what counts as earned), see supabase/migrations/042_profile_looks.sql
+ * and 046_avatar_frames.sql.
  */
 
 import { PremiumHexSkin, ShowcaseRef, supabase } from './supabase';
@@ -30,9 +31,19 @@ export interface BannerTheme {
   owned: boolean;
 }
 
-export interface BuyBannerResult {
+/** Every frame needs Premium, also the bought ones. The art is in constants/avatar-frames.ts. */
+export interface PhotoFrame {
+  slug: string;
+  name: string;
+  /** 0 for the ones that come with Premium. */
+  coinCost: number;
+  /** Comes with Premium, or already bought. */
+  owned: boolean;
+}
+
+export interface BuyResult {
   success: boolean;
-  reason?: 'not_signed_in' | 'not_for_sale' | 'already_owned' | 'not_enough_coins';
+  reason?: 'not_signed_in' | 'not_for_sale' | 'premium_only' | 'already_owned' | 'not_enough_coins';
   cost?: number;
   coins?: number;
 }
@@ -42,6 +53,8 @@ export interface LookChanges {
   trailColor?: string;
   hexSkin?: PremiumHexSkin;
   banner?: string;
+  /** Slug of a photo frame, or NO_FRAME (constants/avatar-frames.ts) to take it off. */
+  frame?: string;
   heroId?: string;
 }
 
@@ -122,19 +135,48 @@ export async function getBannerThemes(): Promise<BannerTheme[] | null> {
   }
 }
 
-export async function buyBanner(slug: string): Promise<BuyBannerResult> {
+/** Every photo frame, in the order to show them. Null when they couldn't be loaded. */
+export async function getPhotoFrames(): Promise<PhotoFrame[] | null> {
   try {
-    const { data, error } = await supabase.rpc('buy_banner', { p_theme: slug });
+    // Row security returns only this runner's own purchases.
+    const { data, error } = await supabase
+      .from('avatar_frames')
+      .select('slug, name, coin_cost, user_frames(frame_slug)')
+      .order('sort_order');
     if (error) {
-      console.warn('buyBanner error:', error.message);
+      console.warn('getPhotoFrames error:', error.message);
+      return null;
+    }
+    return data.map((frame) => ({
+      slug: frame.slug,
+      name: frame.name,
+      coinCost: frame.coin_cost,
+      owned: frame.coin_cost === 0 || frame.user_frames.length > 0,
+    }));
+  } catch (e) {
+    console.warn('getPhotoFrames exception:', e);
+    return null;
+  }
+}
+
+async function buy(name: string, params: Record<string, string>): Promise<BuyResult> {
+  try {
+    const { data, error } = await supabase.rpc(name, params);
+    if (error) {
+      console.warn(`${name} error:`, error.message);
       return { success: false };
     }
-    return (data as BuyBannerResult) ?? { success: false };
+    return (data as BuyResult) ?? { success: false };
   } catch (e) {
-    console.warn('buyBanner exception:', e);
+    console.warn(`${name} exception:`, e);
     return { success: false };
   }
 }
+
+export const buyBanner = (slug: string): Promise<BuyResult> => buy('buy_banner', { p_theme: slug });
+
+/** Only works with Premium. */
+export const buyFrame = (slug: string): Promise<BuyResult> => buy('buy_frame', { p_frame: slug });
 
 export async function saveProfileLook(changes: LookChanges): Promise<SaveLookResult> {
   try {
@@ -143,6 +185,7 @@ export async function saveProfileLook(changes: LookChanges): Promise<SaveLookRes
       p_hex_skin: changes.hexSkin,
       p_banner: changes.banner,
       p_hero_id: changes.heroId,
+      p_frame: changes.frame,
     });
     if (error) {
       console.warn('saveProfileLook error:', error.message);

@@ -1,21 +1,23 @@
-import { StyleSheet, View, TouchableOpacity, Alert, RefreshControl, Modal, Platform } from 'react-native';
+import { FlatList, StyleSheet, View, TouchableOpacity, RefreshControl, Modal, Platform } from 'react-native';
 import { useState, useEffect, useCallback } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { RunMap } from '@/components/feed/run-map';
+import { formatDuration } from '@/components/run/run-row';
 import { RunPostCard } from '@/components/feed/run-post-card';
 import { ThemedView } from '@/components/themed-view';
+import { RunnerAvatar, RunnerName } from '@/components/runner-look';
 import { ThemedText } from '@/components/themed-text';
 import { useAmbientVariant } from '@/components/ambient-background';
 import { GettingStartedCard } from '@/components/getting-started-card';
 import { useNotificationBadges } from '@/components/notification-badges-provider';
-import { Avatar } from '@/components/ui/avatar';
 import { EmptyState } from '@/components/ui/empty-state';
 import { GlassCard } from '@/components/ui/glass-card';
 import { Input } from '@/components/ui/input';
-import { MeltList } from '@/components/ui/melt-scroll';
 import { ScreenHeader } from '@/components/ui/screen-header';
+import { SkeletonPosts } from '@/components/ui/skeleton';
 import { StatBlock } from '@/components/ui/stat-block';
+import { ToastHost } from '@/components/ui/toast-host';
 import { Button } from '@/components/ui/button';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
@@ -27,7 +29,9 @@ import { formatTimeAgo as oblikujCasPred } from '@/services/formatTimeAgo';
 import { dismissGettingStarted, getGettingStarted, type GettingStartedSteps } from '@/services/gettingStartedService';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { PostWithAuthor, PostCommentWithAuthor, ReactionKind } from '@/services/supabase';
-import { intervalToSeconds } from '@/services/runsService';
+import { describeWhen } from '@/services/runProgress';
+import { intervalToSeconds, localDateYmd } from '@/services/runsService';
+import { showError } from '@/services/toast';
 import * as Haptics from '@/services/haptics';
 import { applyReaction, type PostReactions } from '@/services/runCardsService';
 import { showModerationMenu } from '@/components/moderation-actions';
@@ -149,7 +153,7 @@ export default function FeedScreen() {
     const besedilo = besediloNoveObjave.trim();
     if (!besedilo) return;
     if (!trenutniUporabnikId) {
-      Alert.alert('Error', 'Please sign in to post');
+      showError('Sign in to post');
       return;
     }
 
@@ -162,14 +166,14 @@ export default function FeedScreen() {
       setPrikaziUrejevalnik(false);
       naloziObjave();
     } else {
-      Alert.alert('Error', rezultat.error || 'Failed to post');
+      showError('Your post isn’t up yet', rezultat.error || 'Check your internet and try again.');
     }
   };
 
   // Shows the reaction right away and puts the old one back if the server refuses it.
   const obdelajReakcijo = async (objava: PostWithAuthor, vrsta: ReactionKind) => {
     if (!trenutniUporabnikId) {
-      Alert.alert('Error', 'Please sign in to react to posts');
+      showError('Sign in to react');
       return;
     }
     const nastavi = ({ counts, mine, total }: PostReactions) =>
@@ -211,7 +215,7 @@ export default function FeedScreen() {
     const besedilo = besediloKomentarja[objavaId]?.trim();
     if (!besedilo) return;
     if (!trenutniUporabnikId) {
-      Alert.alert('Error', 'Please sign in to comment');
+      showError('Sign in to comment');
       return;
     }
     setPosiljamKomentar(true);
@@ -229,31 +233,14 @@ export default function FeedScreen() {
         )
       );
     } else {
-      Alert.alert('Error', rezultat.error || 'Failed to add comment');
+      showError('Your comment isn’t up yet', rezultat.error || 'Check your internet and try again.');
     }
   };
 
+  /** Empty when nothing was recorded. */
   const oblikujTrajanje = (interval: string | null): string => {
-    if (!interval) return '0:00';
     const sekunde = intervalToSeconds(interval);
-    const ure = Math.floor(sekunde / 3600);
-    const minute = Math.floor((sekunde % 3600) / 60);
-    const sek = sekunde % 60;
-    if (ure > 0) return `${ure}:${minute.toString().padStart(2, '0')}:${sek.toString().padStart(2, '0')}`;
-    return `${minute}:${sek.toString().padStart(2, '0')}`;
-  };
-
-  const oblikujCasTeka = (casTeka: string | null | undefined): string => {
-    if (!casTeka) return '';
-    const deli = casTeka.split(':');
-    if (deli.length >= 2) {
-      const u = parseInt(deli[0]);
-      const m = deli[1];
-      const ampm = u >= 12 ? 'PM' : 'AM';
-      const u12 = u % 12 || 12;
-      return `${u12}:${m} ${ampm}`;
-    }
-    return casTeka;
+    return sekunde > 0 ? formatDuration(sekunde) : '';
   };
 
   const obdelajPritiskUporabnika = (uporabnikId: string) => {
@@ -279,18 +266,15 @@ export default function FeedScreen() {
             {/* Header */}
             <View style={styles.detailHeader}>
               <View style={styles.detailHeaderLeft}>
-                <Avatar uri={profilPodrobnosti?.avatar_url} size={40} />
-                <View>
-                  <ThemedText type="bodyBold">
+                <RunnerAvatar userId={podrobnostiObjave.user_id} uri={profilPodrobnosti?.avatar_url} size={40} />
+                <View style={styles.userDetails}>
+                  <RunnerName userId={podrobnostiObjave.user_id} type="bodyBold">
                     {profilPodrobnosti?.display_name || profilPodrobnosti?.username || 'Runner'}
-                  </ThemedText>
+                  </RunnerName>
                   <ThemedText type="caption" variant="muted">
                     {tek?.run_date
-                      ? new Date(tek.run_date).toLocaleDateString('en-US', {
-                          weekday: 'short', month: 'short', day: 'numeric',
-                        })
+                      ? describeWhen(tek.run_date, tek.run_time, localDateYmd(new Date()))
                       : oblikujCasPred(podrobnostiObjave.created_at)}
-                    {tek?.run_time ? ` at ${oblikujCasTeka(tek.run_time)}` : ''}
                   </ThemedText>
                 </View>
               </View>
@@ -302,18 +286,18 @@ export default function FeedScreen() {
             {/* Route map */}
             {kartica && (kartica.route || kartica.center) && (
               <View style={styles.detailMapContainer}>
-                <RunMap card={kartica} trailColor={tek?.trail_color} interactive />
+                <RunMap card={kartica} trailColor={tek?.trail_color} />
               </View>
             )}
 
             {/* Run stats */}
-            {tek && (
+            {tek && Number(tek.distance_km) > 0 && (
               <View style={styles.detailStats}>
                 <StatBlock
                   stats={[
-                    { value: Number(tek.distance_km || 0).toFixed(2), label: 'km' },
-                    { value: oblikujTrajanje(tek.duration ?? null), label: 'time' },
-                    { value: tek.pace ?? '0:00', label: 'pace/km' },
+                    { value: Number(tek.distance_km).toFixed(2), label: 'km' },
+                    { value: oblikujTrajanje(tek.duration ?? null) || '–', label: 'time' },
+                    { value: tek.pace ?? '–', label: 'per km' },
                   ]}
                 />
               </View>
@@ -328,14 +312,18 @@ export default function FeedScreen() {
 
             {/* Like and comment counts */}
             <View style={styles.detailFooter}>
-              <View style={styles.detailFooterItem}>
-                <IconSymbol name="heart.fill" size={16} color={AuroraColors.primary} />
-                <ThemedText type="bodySmall" variant="muted">{podrobnostiObjave.likes_count ?? 0} reactions</ThemedText>
-              </View>
-              <View style={styles.detailFooterItem}>
-                <IconSymbol name="bubble.left" size={16} color={AuroraColors.textMuted} />
-                <ThemedText type="bodySmall" variant="muted">{podrobnostiObjave.comments_count ?? 0} comments</ThemedText>
-              </View>
+              {!!podrobnostiObjave.likes_count && (
+                <View style={styles.detailFooterItem}>
+                  <IconSymbol name="heart.fill" size={16} color={AuroraColors.primary} />
+                  <ThemedText type="bodySmall" variant="muted">{podrobnostiObjave.likes_count} {podrobnostiObjave.likes_count === 1 ? 'reaction' : 'reactions'}</ThemedText>
+                </View>
+              )}
+              {!!podrobnostiObjave.comments_count && (
+                <View style={styles.detailFooterItem}>
+                  <IconSymbol name="bubble.left" size={16} color={AuroraColors.textMuted} />
+                  <ThemedText type="bodySmall" variant="muted">{podrobnostiObjave.comments_count} {podrobnostiObjave.comments_count === 1 ? 'comment' : 'comments'}</ThemedText>
+                </View>
+              )}
             </View>
           </ThemedView>
         </View>
@@ -363,11 +351,11 @@ export default function FeedScreen() {
                           )
                   }
                   activeOpacity={0.7}>
-                  <Avatar uri={komentar.profiles?.avatar_url} size={28} />
+                  <RunnerAvatar userId={komentar.user_id} uri={komentar.profiles?.avatar_url} size={28} />
                   <View style={styles.commentContent}>
-                    <ThemedText type="bodySmall" variant="primary">
+                    <RunnerName userId={komentar.user_id} type="bodySmall" variant="primary">
                       {komentar.profiles?.display_name || komentar.profiles?.username || 'Unknown'}
-                    </ThemedText>
+                    </RunnerName>
                     <ThemedText type="bodySmall" style={styles.commentText}>
                       {komentar.content}
                     </ThemedText>
@@ -437,11 +425,11 @@ export default function FeedScreen() {
         {/* User header */}
         <View style={styles.postHeader}>
           <TouchableOpacity style={styles.userInfo} onPress={() => obdelajPritiskUporabnika(item.user_id)} activeOpacity={0.7}>
-            <Avatar uri={profil?.avatar_url} size={40} />
+            <RunnerAvatar userId={item.user_id} uri={profil?.avatar_url} size={40} />
             <View style={styles.userDetails}>
-              <ThemedText type="bodyBold">
+              <RunnerName userId={item.user_id} type="bodyBold">
                 {profil?.display_name || profil?.username || 'Unknown'}
-              </ThemedText>
+              </RunnerName>
               <ThemedText type="caption" variant="muted">
                 {oblikujCasPred(item.created_at)}
               </ThemedText>
@@ -482,7 +470,7 @@ export default function FeedScreen() {
               color={item.is_liked ? AuroraColors.primary : AuroraColors.textMuted}
             />
             <ThemedText type="bodySmall" variant={item.is_liked ? 'primary' : 'muted'}>
-              {item.likes_count ?? 0}
+              {item.likes_count || ''}
             </ThemedText>
           </TouchableOpacity>
           <TouchableOpacity style={styles.actionButton} onPress={() => preklopiKomentarje(item.id)} activeOpacity={0.7}>
@@ -492,7 +480,7 @@ export default function FeedScreen() {
               color={razsirjenaObjavaId === item.id ? AuroraColors.primary : AuroraColors.textMuted}
             />
             <ThemedText type="bodySmall" variant={razsirjenaObjavaId === item.id ? 'primary' : 'muted'}>
-              {item.comments_count ?? 0}
+              {item.comments_count || ''}
             </ThemedText>
           </TouchableOpacity>
         </View>
@@ -505,9 +493,8 @@ export default function FeedScreen() {
   if (nalaganje) {
     return (
       <ThemedView style={styles.container}>
-        <View style={styles.loadingContainer}>
-          <ThemedText type="body" variant="secondary">Loading...</ThemedText>
-        </View>
+        <ScreenHeader title="Feed" />
+        <SkeletonPosts />
       </ThemedView>
     );
   }
@@ -525,13 +512,11 @@ export default function FeedScreen() {
           onPressCta={osveziPodatke}
         />
       ) : (
-        <MeltList
+        <FlatList
           data={objave}
           renderItem={izrisiObjavo}
-          // Every post with a route opens a web page for its map, so keep only the ones near the screen.
-          initialNumToRender={2}
-          maxToRenderPerBatch={2}
-          windowSize={3}
+          initialNumToRender={3}
+          windowSize={7}
           keyExtractor={(element) => element.id}
           ListHeaderComponent={
             prviKoraki ? (
@@ -592,6 +577,7 @@ export default function FeedScreen() {
               />
             </View>
           </ThemedView>
+          <ToastHost />
         </View>
       </Modal>
     </ThemedView>
@@ -600,7 +586,6 @@ export default function FeedScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: 'transparent' },
-  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   composerModal: {
     backgroundColor: AuroraColors.bgElevated,
     borderTopLeftRadius: 20,
@@ -670,8 +655,7 @@ const styles = StyleSheet.create({
     maxHeight: 100,
     fontFamily: Platform.select({
       ios: 'SF Pro Text',
-      android: 'sans-serif',
-      default: 'sans-serif',
+      default: undefined,
     }),
   },
   sendButton: { paddingBottom: Spacing.xs },

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { CertifiedBadge } from '@/components/ui/certified-badge';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import type { ProfileCard } from '@/services/profileCardService';
 
@@ -9,16 +10,11 @@ import type { ProfileCard } from '@/services/profileCardService';
 export const PROFILE_AVATAR_SIZE = 54;
 
 interface ProfileIdentityProps {
-  card: Pick<ProfileCard, 'username' | 'display_name' | 'bio' | 'location' | 'title' | 'followers' | 'following' | 'tiles'>;
+  card: Pick<ProfileCard, 'username' | 'display_name' | 'bio' | 'location' | 'title' | 'followers' | 'following' | 'tiles' | 'is_premium' | 'frame'>;
   /** PROFILE_AVATAR_SIZE wide. The own profile leaves an empty box here, because its photo melts away on scroll. */
   avatar: ReactNode;
   /** The pill on the right: Edit or Follow. */
   action: ReactNode;
-  /** Shown while there is no bio, for the runner's own profile. */
-  bioHint?: string;
-  /** Shown while no title is worn, for the runner's own profile. */
-  titleHint?: string;
-  onPressBio?: () => void;
   onPressTitle?: () => void;
   onPressFollowers?: () => void;
   onPressFollowing?: () => void;
@@ -40,78 +36,65 @@ function Count({ value, label, onPress }: CountProps) {
       accessibilityRole={onPress ? 'button' : 'text'}
       accessibilityLabel={`${value} ${label}`}
       style={({ pressed }) => [styles.count, pressed && styles.pressed]}>
-      <ThemedText style={styles.countValue} numberOfLines={1} adjustsFontSizeToFit>
-        {value.toLocaleString('en-US')}
-      </ThemedText>
-      <ThemedText type="caption" variant="secondary" numberOfLines={1}>
-        {label}
+      <ThemedText type="bodySmall" variant="secondary" numberOfLines={1}>
+        <ThemedText style={styles.countValue}>{value.toLocaleString('en-US')}</ThemedText> {label}
       </ThemedText>
     </Pressable>
   );
 }
 
-/** Photo, name, bio with the title, and the three counts: the block under the banner of every profile. */
+/** Photo, name, title and city, the three counts and the bio: the block under the banner of every profile. */
 export function ProfileIdentity({
   card,
   avatar,
   action,
-  bioHint,
-  titleHint,
-  onPressBio,
   onPressTitle,
   onPressFollowers,
   onPressFollowing,
   onPressTiles,
 }: ProfileIdentityProps) {
-  const handle = [`@${card.username}`, card.location].filter(Boolean).join(' · ');
-  const bio = card.bio || bioHint;
-  const title = card.title?.name ?? titleHint;
+
+  // The @name only stands there when there's no title to say.
+  const facts = card.title ? card.location && ` · ${card.location}` : [`@${card.username}`, card.location].filter(Boolean).join(' · ');
 
   return (
     <View style={styles.container}>
-      <View style={styles.row}>
+      <View style={[styles.row, card.frame && styles.framedRow]}>
         {avatar}
         <View style={styles.names}>
-          <ThemedText style={styles.name} numberOfLines={1} accessibilityRole="header">
-            {card.display_name || card.username}
-          </ThemedText>
+          <View style={styles.nameRow}>
+            <ThemedText style={styles.name} numberOfLines={1} accessibilityRole="header">
+              {card.display_name || card.username}
+            </ThemedText>
+            {card.is_premium && <CertifiedBadge size={18} />}
+          </View>
           <ThemedText type="caption" variant="secondary" numberOfLines={1}>
-            {handle}
+            {card.title && (
+              <ThemedText
+                type="caption"
+                onPress={onPressTitle}
+                accessibilityRole={onPressTitle ? 'button' : undefined}
+                accessibilityLabel={`Title: ${card.title.name}`}
+                style={[styles.title, { color: card.title.color }]}>
+                {card.title.name}
+              </ThemedText>
+            )}
+            {facts}
           </ThemedText>
         </View>
         <View style={styles.action}>{action}</View>
       </View>
 
-      {(bio || title) && (
-        <ThemedText type="bodySmall" variant="secondary" style={styles.bio}>
-          {bio && (
-            <ThemedText
-              type="bodySmall"
-              variant="secondary"
-              onPress={onPressBio}
-              accessibilityRole={onPressBio ? 'button' : undefined}>
-              {bio}
-            </ThemedText>
-          )}
-          {bio && title && '  '}
-          {title && (
-            <ThemedText
-              type="bodySmall"
-              onPress={onPressTitle}
-              accessibilityRole={onPressTitle ? 'button' : undefined}
-              accessibilityLabel={card.title ? `Title: ${title}` : title}
-              style={[styles.title, { color: card.title?.color ?? AuroraColors.textMuted }]}>
-              {title}
-            </ThemedText>
-          )}
-        </ThemedText>
-      )}
-
       <View style={styles.counts}>
+        <Count value={card.tiles} label={card.tiles === 1 ? 'tile' : 'tiles'} onPress={onPressTiles} />
         <Count value={card.followers} label={card.followers === 1 ? 'follower' : 'followers'} onPress={onPressFollowers} />
         <Count value={card.following} label="following" onPress={onPressFollowing} />
-        <Count value={card.tiles} label={card.tiles === 1 ? 'tile' : 'tiles'} onPress={onPressTiles} />
       </View>
+      {card.bio && (
+        <ThemedText type="bodySmall" variant="secondary" style={styles.bio}>
+          {card.bio}
+        </ThemedText>
+      )}
     </View>
   );
 }
@@ -126,12 +109,23 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: Spacing.sm,
   },
+  // The frame reaches past the photo, so everything else makes a little room.
+  framedRow: {
+    gap: Spacing.sm + 6,
+    marginBottom: Spacing.xs,
+  },
   names: {
     flex: 1,
     minHeight: PROFILE_AVATAR_SIZE,
     justifyContent: 'center',
   },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   name: {
+    flexShrink: 1,
     fontSize: 20,
     lineHeight: 25,
     fontWeight: '700',
@@ -149,14 +143,17 @@ const styles = StyleSheet.create({
   },
   counts: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: Spacing.md,
   },
   count: {
-    flex: 1,
-    paddingVertical: 2,
+    minHeight: 32,
+    justifyContent: 'center',
   },
   countValue: {
-    fontSize: 20,
-    lineHeight: 25,
+    fontSize: 17,
+    lineHeight: 22,
+    color: AuroraColors.text,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },

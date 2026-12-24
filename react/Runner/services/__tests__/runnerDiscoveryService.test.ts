@@ -1,43 +1,40 @@
-import { pickSuggestedRunners, type RecentRunRow } from '../runnerDiscoveryService';
+import { getRunnerDiscovery } from '../runnerDiscoveryService';
 
 // authService builds an OAuth redirect URI at import time, which needs the app manifest.
-jest.mock('../authService', () => ({ getCurrentUser: jest.fn() }));
+jest.mock('../authService', () => ({ getCurrentUser: async () => ({ id: 'me' }) }));
 
-const run = (userId: string, createdAt: string, startedAt: string | null = null): RecentRunRow => ({
-  user_id: userId,
-  created_at: createdAt,
-  started_at: startedAt,
-  profiles: { id: userId, username: userId, display_name: null, avatar_url: null },
-});
+const mockWeekly = jest.fn();
+jest.mock('../leaderboardService', () => ({
+  getTileBoard: async ({ period }: { period: string }) => (period === 'week' ? mockWeekly() : []),
+}));
 
-describe('pickSuggestedRunners', () => {
-  it('lists each runner once, most recently active first', () => {
-    const picked = pickSuggestedRunners(
-      [run('a', '2026-12-20T10:00:00Z'), run('b', '2026-12-22T10:00:00Z'), run('a', '2026-12-21T10:00:00Z')],
-      new Set()
+const mockRpc = jest.fn();
+jest.mock('../supabase', () => ({ supabase: { rpc: (...args: unknown[]) => mockRpc(...args) } }));
+
+const runner = (id: string) => ({ id, username: id, display_name: null, avatar_url: null });
+const topRunner = (id: string, rank: number) => ({ id, name: id, username: id, avatarUrl: null, color: null, memberCount: null, rank, tiles: 12 });
+
+describe('getRunnerDiscovery', () => {
+  beforeEach(() => mockWeekly.mockResolvedValue([topRunner('a', 1), topRunner('b', 2)]));
+
+  it('lists the suggestions the server gives', async () => {
+    mockRpc.mockImplementation(async (name: string) =>
+      name === 'get_runners_to_follow'
+        ? { data: [{ ...runner('c'), last_run_at: '2026-12-22T10:00:00Z' }], error: null }
+        : { data: false, error: null },
     );
-    expect(picked.map((r) => [r.id, r.lastRunAt])).toEqual([
-      ['b', '2026-12-22T10:00:00Z'],
-      ['a', '2026-12-21T10:00:00Z'],
-    ]);
+    const { suggestedRunners, topRunners } = await getRunnerDiscovery();
+    expect(suggestedRunners).toEqual([{ ...runner('c'), lastRunAt: '2026-12-22T10:00:00Z' }]);
+    expect(topRunners.map(({ id }) => id)).toEqual(['a', 'b']);
   });
 
-  it('goes by when an imported run happened, not when it was imported', () => {
-    const [first, second] = pickSuggestedRunners(
-      [run('imported', '2026-12-22T10:00:00Z', '2026-12-10T10:00:00Z'), run('b', '2026-12-21T10:00:00Z')],
-      new Set()
+  it('leaves blocked people out of the top runners, and still shows them without suggestions', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockRpc.mockImplementation(async (name: string, args: { other?: string }) =>
+      name === 'get_runners_to_follow' ? { data: null, error: { message: 'offline' } } : { data: args.other === 'a', error: null },
     );
-    expect(first.id).toBe('b');
-    expect(second.lastRunAt).toBe('2026-12-10T10:00:00Z');
-  });
-
-  it('skips people already followed and runs without a profile', () => {
-    const orphan = { ...run('c', '2026-12-22T10:00:00Z'), profiles: null };
-    expect(pickSuggestedRunners([run('a', '2026-12-20T10:00:00Z'), orphan], new Set(['a']))).toEqual([]);
-  });
-
-  it('suggests at most ten people', () => {
-    const runs = Array.from({ length: 15 }, (_, i) => run(`u${i}`, '2026-12-20T10:00:00Z'));
-    expect(pickSuggestedRunners(runs, new Set())).toHaveLength(10);
+    const { suggestedRunners, topRunners } = await getRunnerDiscovery();
+    expect(suggestedRunners).toEqual([]);
+    expect(topRunners.map(({ id }) => id)).toEqual(['b']);
   });
 });

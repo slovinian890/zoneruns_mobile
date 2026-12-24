@@ -1,10 +1,11 @@
 import * as Sharing from 'expo-sharing';
-import { Alert } from 'react-native';
 
 import { ShareProfileSheet } from '../share-profile-sheet';
 import type { ProfileCard } from '@/services/profileCardService';
 import { createPost, uploadPostImage } from '@/services/socialService';
+import { showError, showSuccess } from '@/services/toast';
 
+jest.mock('@/services/toast', () => ({ showError: jest.fn(), showInfo: jest.fn(), showSuccess: jest.fn(), getToast: () => null, subscribeToToasts: () => () => {} }));
 const { act, create } = jest.requireActual('react-test-renderer');
 type ReactTestRenderer = ReturnType<typeof create>;
 
@@ -45,7 +46,6 @@ const press = (label: string) => act(async () => sheet.root.findAllByProps({ acc
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.mocked(Sharing.isAvailableAsync).mockResolvedValue(true);
   jest.mocked(uploadPostImage).mockResolvedValue({ success: true, url: 'https://example.com/p.png' });
@@ -72,11 +72,11 @@ it('hands the picture to other apps without posting it', async () => {
   expect(createPost).not.toHaveBeenCalled();
 });
 
-it('posts the picture and closes after OK', async () => {
+it('posts the picture and closes', async () => {
   await open();
   await press('Post to feed');
   expect(createPost).toHaveBeenCalledWith({ type: 'photo', title: 'I hold 1,342 tiles', image_url: 'https://example.com/p.png' });
-  jest.mocked(Alert.alert).mock.calls[0][2]?.[0].onPress?.();
+  expect(showSuccess).toHaveBeenCalledWith('Posted to Feed');
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
@@ -85,5 +85,6 @@ it('stays open when the picture does not upload', async () => {
   await open();
   await press('Post to feed');
   expect(createPost).not.toHaveBeenCalled();
+  expect(showError).toHaveBeenCalledTimes(1);
   expect(onClose).not.toHaveBeenCalled();
 });

@@ -1,7 +1,9 @@
 import {
   buyBanner,
+  buyFrame,
   getBannerThemes,
   getMyTitles,
+  getPhotoFrames,
   MAX_SHOWCASE_ITEMS,
   saveProfileLook,
   setMyShowcase,
@@ -75,12 +77,38 @@ describe('getBannerThemes', () => {
   });
 });
 
+describe('getPhotoFrames', () => {
+  const row = (slug: string, coin_cost: number, bought = false) => ({
+    slug,
+    name: slug.toUpperCase(),
+    coin_cost,
+    user_frames: bought ? [{ frame_slug: slug }] : [],
+  });
+
+  it('counts included and bought frames as owned, in the order to show them', async () => {
+    order.mockResolvedValue({ data: [row('aurora', 0), row('frost', 150), row('royal', 300, true)], error: null });
+    expect(await getPhotoFrames()).toEqual([
+      { slug: 'aurora', name: 'AURORA', coinCost: 0, owned: true },
+      { slug: 'frost', name: 'FROST', coinCost: 150, owned: false },
+      { slug: 'royal', name: 'ROYAL', coinCost: 300, owned: true },
+    ]);
+    expect(from).toHaveBeenCalledWith('avatar_frames');
+    expect(order).toHaveBeenCalledWith('sort_order');
+  });
+
+  it.each(FAILURES)('is null when %s', async (_, breakIt) => {
+    breakIt(order);
+    expect(await getPhotoFrames()).toBeNull();
+  });
+});
+
 describe('saveProfileLook', () => {
   it.each<[LookChanges, Record<string, string>]>([
     [{ trailColor: '#7BDFC2' }, { p_trail_color: '#7BDFC2' }],
     [{ hexSkin: 'solid' }, { p_hex_skin: 'solid' }],
     [{ banner: 'dawn' }, { p_banner: 'dawn' }],
     [{ heroId: 'hero-1' }, { p_hero_id: 'hero-1' }],
+    [{ frame: 'none' }, { p_frame: 'none' }],
     [{ banner: 'plain', heroId: 'hero-1' }, { p_banner: 'plain', p_hero_id: 'hero-1' }],
     [{}, {}],
   ])('sends only what changed: %j', async (changes, params) => {
@@ -164,6 +192,14 @@ describe('titles', () => {
     breakIt(rpc);
     expect(await getMyTitles()).toBeNull();
     expect(await setMyTitle('pathfinder')).toBe(false);
+  });
+});
+
+describe('buyFrame', () => {
+  it('asks for the frame and passes on the answer', async () => {
+    serverAnswers({ success: false, reason: 'premium_only' });
+    expect(await buyFrame('royal')).toEqual({ success: false, reason: 'premium_only' });
+    expect(rpc).toHaveBeenCalledWith('buy_frame', { p_frame: 'royal' });
   });
 });
 

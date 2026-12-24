@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
+import { LayoutChangeEvent, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, Easing } from 'react-native-reanimated';
 import * as Haptics from '@/services/haptics';
 
@@ -17,14 +17,15 @@ interface SegmentedControlProps {
   segments: Segment[];
   value: string;
   onChange: (key: string) => void;
+  style?: StyleProp<ViewStyle>;
 }
 
 /**
- * Glass pill tab switcher (Following/Followers/search, Mine/Discover/Leaderboard, …)
+ * Glass pill tab switcher (Following/Followers/search, Mine/Discover/Ranks, …)
  * — a sliding chartreuse pill under the active label instead of each segment
  * flipping its own background.
  */
-export function SegmentedControl({ segments, value, onChange }: SegmentedControlProps) {
+export function SegmentedControl({ segments, value, onChange, style }: SegmentedControlProps) {
   const [layouts, setLayouts] = useState<Record<string, { x: number; width: number }>>({});
   const x = useSharedValue(0);
   const w = useSharedValue(0);
@@ -51,7 +52,7 @@ export function SegmentedControl({ segments, value, onChange }: SegmentedControl
   };
 
   return (
-    <View style={styles.wrap} accessibilityRole="tablist">
+    <View style={[styles.wrap, style]} accessibilityRole="tablist">
       <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, styles.tint]} />
       {layouts[value] && <Animated.View style={[styles.pill, pillStyle]} />}
       {segments.map((seg) => {
@@ -70,6 +71,8 @@ export function SegmentedControl({ segments, value, onChange }: SegmentedControl
             hitSlop={4}>
             <ThemedText
               type="bodyBold"
+              numberOfLines={1}
+              style={styles.label}
               lightColor={active ? AuroraColors.onPrimary : AuroraColors.textMuted}
               darkColor={active ? AuroraColors.onPrimary : AuroraColors.textMuted}>
               {seg.label}
@@ -101,6 +104,11 @@ const styles = StyleSheet.create({
     left: 0,
     borderRadius: BorderRadius.full,
     backgroundColor: AuroraColors.primary,
+  },
+  // As wide as its place: Android measures bold text too narrow, and cuts off the last word.
+  label: {
+    alignSelf: 'stretch',
+    textAlign: 'center',
   },
   segment: {
     flex: 1,

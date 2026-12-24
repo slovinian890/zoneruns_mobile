@@ -6,9 +6,11 @@ import { ThemedText } from '@/components/themed-text';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
+import { ToastHost } from '@/components/ui/toast-host';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { useAndroidKeyboardOverlap } from '@/hooks/use-android-keyboard-overlap';
 import { HexCellId } from '@/services/territoryService';
+import { formatTiles } from '@/services/tiles';
 
 interface BountyAmountModalProps {
   visible: boolean;
@@ -24,6 +26,7 @@ export default function BountyAmountModal({ visible, onClose, ...form }: BountyA
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       {/* A separate component so the typed amount and the keyboard height start fresh each time it opens. */}
       <BountyForm onClose={onClose} {...form} />
+      <ToastHost />
     </Modal>
   );
 }
@@ -78,8 +81,8 @@ function BountyForm({ hexes, myCoins, busy, onClose, onConfirm }: Omit<BountyAmo
           keyboardShouldPersistTaps="handled">
           <ThemedText type="body" variant="secondary">
             {count === 1
-              ? '1 hex selected. Whoever lands the finishing hit on it (clearing it to unclaimed) gets the coins.'
-              : `${count} hexes selected. The amount splits evenly between them — whoever lands the finishing hit on a hex (clearing it to unclaimed) gets that hex's share.`}
+              ? '1 tile chosen. The runner who clears it gets the coins.'
+              : `${count} tiles chosen. The coins are split evenly, and the runner who clears a tile gets its share.`}
           </ThemedText>
 
           <Input
@@ -100,18 +103,18 @@ function BountyForm({ hexes, myCoins, busy, onClose, onConfirm }: Omit<BountyAmo
           <View style={styles.previewRow}>
             <IconSymbol name="coins.fill" size={14} color={AuroraColors.accentAmber} />
             <ThemedText type="bodySmall" variant="muted">
-              {count > 0 ? `= ${perHex} coins per hex (${charged} total)` : 'Select at least one hex'}
+              {count > 0 ? `= ${perHex} coins per tile (${charged} in total)` : 'Choose at least one tile'}
             </ThemedText>
           </View>
 
           {amount > 0 && perHex < 1 && (
             <ThemedText type="caption" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger}>
-              The amount is too low for {count} {count === 1 ? 'hex' : 'hexes'} — each needs at least 1 coin.
+              That’s too little for {formatTiles(count)}. Each needs at least 1 coin.
             </ThemedText>
           )}
           {charged > myCoins && perHex >= 1 && (
             <ThemedText type="caption" lightColor={AuroraColors.danger} darkColor={AuroraColors.danger}>
-              Not enough coins — you have {myCoins}.
+              Not enough coins. You have {myCoins}.
             </ThemedText>
           )}
         </ScrollView>
