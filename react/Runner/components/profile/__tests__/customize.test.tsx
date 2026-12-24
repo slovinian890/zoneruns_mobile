@@ -3,6 +3,7 @@ import CustomizeScreen from '@/app/customize';
 import { getMyHeroes } from '@/services/heroesService';
 import { cacheMyCard, getCachedMyCard, getMyProfileCard, type ProfileCard } from '@/services/profileCardService';
 import { buyBanner, buyFrame, getBannerThemes, getPhotoFrames, saveProfileLook } from '@/services/profileLookService';
+import { finishPremiumRequest } from '@/services/premiumRequest';
 import { getCurrentUserStats } from '@/services/statsService';
 import { setTrailColor } from '@/services/trailColorService';
 import { Alert } from 'react-native';
@@ -169,7 +170,25 @@ describe('Premium looks', () => {
     await press('Gold, Premium');
     expect(previewed().hex_skin).toBe('gold');
     await applyLook();
-    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/premium-paywall', params: { feature: 'Animated tile skins' } });
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/premium-paywall', params: { lead: 'skins', pick: 'gold' } });
+    expect(mockSave).not.toHaveBeenCalled();
+  });
+
+  it('are saved right after getting Premium, and never without it', async () => {
+    await open();
+    await openTab('tiles');
+    await press('Gold, Premium');
+    await applyLook();
+    await act(async () => finishPremiumRequest(true));
+    expect(mockSave).toHaveBeenCalledWith({ hexSkin: 'gold' });
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+
+    mockSave.mockClear();
+    await open();
+    await openTab('tiles');
+    await press('Gold, Premium');
+    await applyLook();
+    await act(async () => finishPremiumRequest(false));
     expect(mockSave).not.toHaveBeenCalled();
   });
 
@@ -178,7 +197,7 @@ describe('Premium looks', () => {
     await openTab('banner');
     await press('Night, Premium');
     await applyLook();
-    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/premium-paywall', params: { feature: 'Night banner' } });
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/premium-paywall', params: { lead: 'banner', pick: 'night' } });
   });
 
   it('keeps the picks after the paywall and then saves them', async () => {
@@ -232,7 +251,7 @@ describe('buying a banner', () => {
     await pickDawn();
     expect(alert).toHaveBeenCalledWith('Dawn costs 100 coins', 'You have 60, so you need 40 more.', expect.anything());
     await pressInAlert('Get coins');
-    expect(mockRouter.push).toHaveBeenCalledWith('/store');
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/store', params: { tab: 'coins' } });
     expect(mockBuy).not.toHaveBeenCalled();
   });
 
@@ -276,7 +295,7 @@ describe('photo frames', () => {
     await press('Frost, Premium + 150 coins');
     expect(previewed().frame).toBe('frost');
     await applyLook();
-    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/premium-paywall', params: { feature: 'Animated photo frames' } });
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/premium-paywall', params: { lead: 'frames', pick: 'frost', coins: '150' } });
     expect(alert).not.toHaveBeenCalled();
     expect(mockBuyFrame).not.toHaveBeenCalled();
     expect(mockSave).not.toHaveBeenCalled();
@@ -316,7 +335,7 @@ describe('photo frames', () => {
     await press('Frost, 150 coins');
     await applyLook();
     await pressInAlert('Buy');
-    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/premium-paywall', params: { feature: 'Animated photo frames' } });
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/premium-paywall', params: { lead: 'frames', pick: 'frost', coins: '150' } });
     expect(mockSave).not.toHaveBeenCalled();
   });
 

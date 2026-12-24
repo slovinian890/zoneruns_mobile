@@ -11,7 +11,7 @@
  */
 
 export type CoinPack = { productId: string; coins: number; label: string; badge?: string };
-export type PremiumPlan = { productId: string; label: string; period: string; badge?: string };
+export type PremiumPlan = { productId: string; label: string; period: 'month' | 'year' };
 
 export const COIN_PACKS: CoinPack[] = [
   { productId: 'com.filip90.runner.coins.100', coins: 100, label: 'Pouch of coins' },
@@ -19,27 +19,22 @@ export const COIN_PACKS: CoinPack[] = [
   { productId: 'com.filip90.runner.coins.1200', coins: 1200, label: 'Chest of coins', badge: 'Best value' },
 ];
 
+export const MONTHLY_PLAN: PremiumPlan = { productId: 'com.filip90.runner.premium.monthly', label: 'Monthly', period: 'month' };
+export const YEARLY_PLAN: PremiumPlan = { productId: 'com.filip90.runner.premium.yearly', label: 'Yearly', period: 'year' };
+
+/** In the order they're offered. The first one is picked when the Premium popup opens. */
+export const PREMIUM_PLANS: PremiumPlan[] = [YEARLY_PLAN, MONTHLY_PLAN];
+
 /**
- * Heroes featured on the Store screen. They are unlocked with coins only:
- * the real-money hero products were removed from App Store Connect.
+ * How many percent a year costs less than twelve single months. Worked out
+ * from the App Store's prices, so it's right in every country. Null when there
+ * is nothing to save, or a price is missing.
  */
-export const FEATURED_HERO_SLUGS = ['fire-dragon', 'kitsune', 'shadow-sovereign', 'lich-king'];
-
-export const PREMIUM_PLANS: PremiumPlan[] = [
-  { productId: 'com.filip90.runner.premium.monthly', label: 'Monthly', period: 'month' },
-  { productId: 'com.filip90.runner.premium.yearly', label: 'Yearly', period: 'year', badge: 'Save 37%' },
-];
-
-/** Shown on the Store screen and the Premium paywall (app/premium-paywall.tsx). */
-export const PREMIUM_PERKS: { icon: string; text: string }[] = [
-  { icon: 'trophy.fill', text: 'Unlimited competitive runs' },
-  { icon: 'figure.run', text: 'Unlimited Ghost Runs' },
-  { icon: 'flame.fill', text: 'Hot zones heat map' },
-  { icon: 'checkmark.seal.fill', text: 'Certified badge next to your name' },
-  { icon: 'sparkles', text: 'Animated photo frames, 4 included' },
-  { icon: 'star.fill', text: 'Rainbow, gold and sparkle tiles' },
-  { icon: 'person.2.fill', text: 'Groups of up to 40 runners' },
-];
+export function yearlySaving(monthlyPrice?: number, yearlyPrice?: number): number | null {
+  if (!monthlyPrice || !yearlyPrice) return null;
+  const percent = Math.floor((1 - yearlyPrice / (monthlyPrice * 12)) * 100);
+  return percent > 0 ? percent : null;
+}
 
 export const IN_APP_PRODUCT_IDS = COIN_PACKS.map((p) => p.productId);
 export const SUBSCRIPTION_PRODUCT_IDS = PREMIUM_PLANS.map((p) => p.productId);

@@ -66,15 +66,70 @@ export async function makeRunCompetitive(run: Run): Promise<ClaimTerritoryResult
 }
 
 /**
+ * Switches a run off again. The server puts every tile back the way it was,
+ * so it only works for 24 hours, and only while nobody has changed them since.
+ */
+export async function undoCompetitiveRun(runId: string): Promise<{ success: boolean; message?: string }> {
+  const failed = { success: false, message: 'Check your internet and try again.' };
+  try {
+    const { data, error } = await supabase.rpc('undo_competitive_run', { p_run_id: runId });
+    if (error) {
+      console.warn('undoCompetitiveRun error:', error.message);
+      return failed;
+    }
+    const result = data as { success: boolean; reason?: string; coins?: number } | null;
+    if (result?.success) return { success: true };
+    switch (result?.reason) {
+      case 'too_old':
+        return { success: false, message: 'You can only switch it off for 24 hours after the run.' };
+      case 'tiles_changed':
+        return { success: false, message: 'Some of its tiles have changed since, so they can’t be put back.' };
+      case 'bounty_spent':
+        return { success: false, message: `It won you ${result.coins} coins, and you need to have them to give them back.` };
+      case 'not_remembered':
+        return { success: false, message: 'It was switched on before this was possible.' };
+      default:
+        return failed;
+    }
+  } catch (e) {
+    console.warn('undoCompetitiveRun exception:', e);
+    return failed;
+  }
+}
+
+/**
+ * Says who a run was for: one of your groups, or null for just yourself. The
+ * tiles it already took move along. The server allows it for 24 hours after
+ * the run, and only for groups you're in.
+ */
+export async function setRunTeam(runId: string, groupId: string | null): Promise<{ success: boolean; message?: string }> {
+  const failed = { success: false, message: 'Check your internet and try again.' };
+  try {
+    const { data, error } = await supabase.from('runs').update({ group_id: groupId }).eq('id', runId).select('group_id').maybeSingle();
+    if (error) {
+      console.warn('setRunTeam error:', error.message);
+      if (error.message.includes('run_group_too_old')) return { success: false, message: 'You can only change it for 24 hours after the run.' };
+      if (error.message.includes('run_group_not_member')) return { success: false, message: 'You’re not in that group anymore.' };
+      return failed;
+    }
+    return data ? { success: true } : failed;
+  } catch (e) {
+    console.warn('setRunTeam exception:', e);
+    return failed;
+  }
+}
+
+/**
  * The line under the toggle. `isToday` is false for a run from yesterday that is still inside the 24 hours.
- * `groupName` is the group the runner is running for, null when solo.
+ * `groupName` is the group the run was for, null when solo. `canUndo` is false on a database that can't switch it off again.
  */
 export function competitiveHint(
   allowance: CompetitiveAllowance | null,
   isToday: boolean,
   groupName: string | null = null,
+  canUndo = false,
 ): string {
-  const effect = `Takes the tiles you ran through${groupName ? ` for you and ${groupName}` : ''}. Can’t be undone.`;
+  const effect = `Takes the tiles you ran through${groupName ? ` for you and ${groupName}` : ''}.${canUndo ? '' : ' Can’t be undone.'}`;
   if (!allowance) return effect;
   if (allowance.unlimited) return `${effect} Unlimited with Premium.`;
 

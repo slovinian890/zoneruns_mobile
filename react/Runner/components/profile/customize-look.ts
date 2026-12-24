@@ -1,5 +1,6 @@
 /** The rules behind the Customize screen: what a look is, what changed in it, and what stands in the way of saving it. */
 import { NO_FRAME } from '@/constants/avatar-frames';
+import type { PremiumLead } from '@/services/premiumRequest';
 import type { ProfileCard } from '@/services/profileCardService';
 import type { BannerTheme, LookChanges, PhotoFrame } from '@/services/profileLookService';
 import type { MyHero } from '@/services/supabase';
@@ -31,12 +32,18 @@ export function changesIn(picks: LookChanges, card: ProfileCard): LookChanges {
   return changes;
 }
 
-/** What the paywall should lead with, or null when these changes don't need Premium. */
-export function premiumFeatureIn(changes: LookChanges, themes: BannerTheme[]): string | null {
-  if (changes.hexSkin && changes.hexSkin !== 'solid') return 'Animated tile skins';
-  if (changes.frame && changes.frame !== NO_FRAME) return 'Animated photo frames';
+export interface PremiumPick {
+  lead: PremiumLead;
+  /** The skin, frame or banner they picked. */
+  pick: string;
+}
+
+/** What the Premium popup should open with, or null when these changes don't need Premium. */
+export function premiumPickIn(changes: LookChanges, themes: BannerTheme[]): PremiumPick | null {
+  if (changes.hexSkin && changes.hexSkin !== 'solid') return { lead: 'skins', pick: changes.hexSkin };
+  if (changes.frame && changes.frame !== NO_FRAME) return { lead: 'frames', pick: changes.frame };
   const banner = themes.find(({ slug }) => slug === changes.banner);
-  return banner?.premiumOnly ? `${banner.name} banner` : null;
+  return banner?.premiumOnly ? { lead: 'banner', pick: banner.slug } : null;
 }
 
 export interface Purchase {

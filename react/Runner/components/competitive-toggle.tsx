@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 
+import { RunTeamPicker } from '@/components/run/run-team-picker';
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
@@ -12,31 +13,42 @@ import {
   hasCompetitiveRunLeft,
   isCompetitiveRun,
   makeRunCompetitive,
+  setRunTeam,
+  undoCompetitiveRun,
   type CompetitiveAllowance,
 } from '@/services/competitiveRunService';
-import { getMyActiveGroup } from '@/services/groupsService';
+import { getMyActiveGroup, getMyGroups } from '@/services/groupsService';
+import * as Haptics from '@/services/haptics';
 import { localDateYmd } from '@/services/runsService';
-import type { ClaimTerritoryResult, Run } from '@/services/supabase';
+import type { ClaimTerritoryResult, GroupWithRole, Run } from '@/services/supabase';
 import { territoryResultMessage } from '@/services/territoryService';
 import { showError, showSuccess } from '@/services/toast';
 
 interface CompetitiveToggleProps {
   run: Run;
-  /** Called once, right after the run's territory was captured. */
-  onCounted: (result: ClaimTerritoryResult) => void;
+  /** Called right after the run's territory was captured, or with null after it was given back. */
+  onCounted: (result: ClaimTerritoryResult | null) => void;
+  /** Called after the run was moved to another team. */
+  onTeamChanged?: () => void;
   onOpenPaywall: () => void;
 }
 
 /**
- * Makes one saved run count: switching it on captures the run's territory
- * immediately, so it can't be switched off again. Give it `key={run.id}` when
- * the parent stays mounted between runs.
+ * Makes one saved run count, and says who it was for. Switching it on captures
+ * the run's territory immediately, and switching it off gives it back. The team
+ * can be changed either way, and the tiles then move along. Give it
+ * `key={run.id}` when the parent stays mounted between runs.
  */
-export function CompetitiveToggle({ run, onCounted, onOpenPaywall }: CompetitiveToggleProps) {
+export function CompetitiveToggle({ run, onCounted, onTeamChanged, onOpenPaywall }: CompetitiveToggleProps) {
   const [counted, setCounted] = useState(() => isCompetitiveRun(run));
   const [saving, setSaving] = useState(false);
   const [allowance, setAllowance] = useState<CompetitiveAllowance | null>(null);
-  const [groupName, setGroupName] = useState<string | null>(null);
+  // Who the run was for. Undefined on a database that doesn't know, which then goes by the group you run for now.
+  const [teamId, setTeamId] = useState(run.group_id);
+  const [savingTeam, setSavingTeam] = useState<{ id: string | null } | null>(null);
+  const [groups, setGroups] = useState<GroupWithRole[]>([]);
+  const [activeGroupName, setActiveGroupName] = useState<string | null>(null);
+  const hasTeam = teamId !== undefined;
 
   // On focus rather than on mount, so buying Premium from here unlocks the switch on the way back.
   useFocusEffect(
@@ -45,17 +57,40 @@ export function CompetitiveToggle({ run, onCounted, onOpenPaywall }: Competitive
       getCompetitiveAllowance(run.run_date).then((latest) => {
         if (!cancelled) setAllowance(latest);
       });
-      getMyActiveGroup().then((group) => {
-        if (!cancelled) setGroupName(group?.name ?? null);
-      });
+      if (hasTeam) {
+        getMyGroups().then((answer) => {
+          if (!cancelled && answer.success) setGroups(answer.groups ?? []);
+        });
+      } else {
+        getMyActiveGroup().then((group) => {
+          if (!cancelled) setActiveGroupName(group?.name ?? null);
+        });
+      }
       return () => {
         cancelled = true;
       };
-    }, [run.run_date]),
+    }, [run.run_date, hasTeam]),
   );
 
   // An allowance that couldn't be fetched doesn't lock the switch: the server checks again anyway.
   const noneLeft = !counted && !!allowance && !hasCompetitiveRunLeft(allowance);
+
+  // Not found when they left that group, and then the run is just theirs.
+  const team = groups.find(({ id }) => id === teamId);
+  const groupName = hasTeam ? team?.name ?? null : activeGroupName;
+
+  const pickTeam = async (id: string | null) => {
+    setSavingTeam({ id });
+    const { success, message } = await setRunTeam(run.id, id);
+    setSavingTeam(null);
+    if (!success) {
+      showError('That didn’t change', message);
+      return;
+    }
+    Haptics.selectionAsync();
+    setTeamId(id);
+    onTeamChanged?.();
+  };
 
   const turnOn = async () => {
     setSaving(true);
@@ -76,11 +111,29 @@ export function CompetitiveToggle({ run, onCounted, onOpenPaywall }: Competitive
     showError(failure.title, failure.message);
   };
 
-  const hint = counted
-    ? 'This run counts.'
-    : saving
-      ? 'Taking your tiles…'
-      : competitiveHint(allowance, run.run_date === localDateYmd(new Date()), groupName);
+  const turnOff = async () => {
+    setSaving(true);
+    const { success, message } = await undoCompetitiveRun(run.id);
+    setSaving(false);
+    if (!success) {
+      showError('It’s still competitive', message);
+      return;
+    }
+    setCounted(false);
+    onCounted(null);
+    // The day's competitive run came back too.
+    setAllowance(await getCompetitiveAllowance(run.run_date));
+  };
+
+  const hint = saving
+    ? counted
+      ? 'Giving the tiles back…'
+      : 'Taking your tiles…'
+    : counted
+      ? groupName
+        ? `This run counts for you and ${groupName}.`
+        : 'This run counts.'
+      : competitiveHint(allowance, run.run_date === localDateYmd(new Date()), groupName, hasTeam);
 
   return (
     <View style={[styles.card, counted && styles.cardCounted]}>
@@ -97,14 +150,20 @@ export function CompetitiveToggle({ run, onCounted, onOpenPaywall }: Competitive
         ) : (
           <Switch
             value={counted}
-            onValueChange={() => void turnOn()}
-            disabled={counted || noneLeft}
+            onValueChange={() => void (counted ? turnOff() : turnOn())}
+            // Not while the team is being saved, or the tiles could go to the old one.
+            // The database learned to know teams and to switch a run off at the same time.
+            disabled={(counted && !hasTeam) || noneLeft || savingTeam !== null}
             trackColor={{ true: AuroraColors.zoneMine }}
             accessibilityLabel="Competitive"
             accessibilityHint={hint}
           />
         )}
       </View>
+
+      {hasTeam && groups.length > 0 && (
+        <RunTeamPicker groups={groups} teamId={team?.id ?? null} saving={savingTeam} disabled={saving} onPick={(id) => void pickTeam(id)} />
+      )}
 
       {noneLeft && (
         <Pressable onPress={onOpenPaywall} style={styles.premiumLink} accessibilityRole="button">

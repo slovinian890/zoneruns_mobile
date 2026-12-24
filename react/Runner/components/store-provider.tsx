@@ -40,9 +40,19 @@ import { waitForTransactionCredit } from '@/services/storeService';
 import { supabase } from '@/services/supabase';
 import { showError, showInfo, showSuccess } from '@/services/toast';
 
-export type StorePrice = { displayPrice: string; title: string };
+export type StorePrice = {
+  /** In the buyer's own currency, such as "$3.99". */
+  displayPrice: string;
+  /** The same as a number, to compare two prices. */
+  amount: number;
+};
+
+/** Without internet the App Store can take very long to say no. */
+const PRICES_TIMEOUT_MS = 10_000;
 
 type StoreContextValue = {
+  /** Whether anything can be bought with money on this phone at all. False on web and on production Android. */
+  isSupported: boolean;
   /**
    * False on web, on production Android (no Play Billing products exist), while RevenueCat
    * isn't configured, or before offerings/products load. True on iOS and, in dev builds only,
@@ -51,6 +61,9 @@ type StoreContextValue = {
   isAvailable: boolean;
   /** productId -> localized price, for products the "default" offering returned. */
   prices: Record<string, StorePrice>;
+  /** False once prices came, failed to come, or took too long. A missing price then means it didn't load. */
+  isLoadingPrices: boolean;
+  reloadPrices: () => void;
   /** The product a purchase sheet is currently open for, if any. */
   purchasingId: string | null;
   isRestoring: boolean;
@@ -87,6 +100,7 @@ export function StoreProvider({ children }: PropsWithChildren) {
   const [userId, setUserId] = useState<string | null>(null);
   const [packages, setPackages] = useState<Record<string, PurchasesPackage>>({});
   const [products, setProducts] = useState<Record<string, PurchasesStoreProduct>>({});
+  const [isLoadingPrices, setIsLoadingPrices] = useState(storeEnabled);
   const [purchasingId, setPurchasingId] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
   const [entitlementVersion, setEntitlementVersion] = useState(0);
@@ -103,6 +117,7 @@ export function StoreProvider({ children }: PropsWithChildren) {
       : process.env.EXPO_PUBLIC_REVENUECAT_TEST_KEY;
     if (!apiKey) {
       console.warn('Store: no RevenueCat API key is set — the store is disabled.');
+      setIsLoadingPrices(false);
       return;
     }
     // Belt-and-suspenders: never let a Test Store key reach a non-dev build, even if
@@ -110,6 +125,7 @@ export function StoreProvider({ children }: PropsWithChildren) {
     // crashing in Release builds — this disables the store instead, instead of crashing.)
     if (!__DEV__ && apiKey.startsWith('test_')) {
       console.warn('Store: refusing to configure Purchases with a Test Store key in a non-dev build.');
+      setIsLoadingPrices(false);
       return;
     }
     if (!sdkConfigured) {
@@ -145,10 +161,14 @@ export function StoreProvider({ children }: PropsWithChildren) {
     }
   }, [ready, userId]);
 
-  // ── load the "default" offering's packages — just the premium subscriptions ──
-  useEffect(() => {
+  // ── prices ──
+  const reloadPrices = useCallback(() => {
     if (!ready) return;
-    Purchases.getOfferings()
+    setIsLoadingPrices(true);
+    const giveUp = setTimeout(() => setIsLoadingPrices(false), PRICES_TIMEOUT_MS);
+
+    // The "default" offering only has the premium subscriptions.
+    const subscriptions = Purchases.getOfferings()
       .then((offerings) => {
         const offering = offerings.all.default ?? offerings.current;
         const byProductId: Record<string, PurchasesPackage> = {};
@@ -158,27 +178,31 @@ export function StoreProvider({ children }: PropsWithChildren) {
         setPackages(byProductId);
       })
       .catch((error) => console.warn('Store: could not load offerings', error));
-  }, [ready]);
 
-  // ── coins and heroes aren't in an offering — load them directly by product id ──
-  useEffect(() => {
-    if (!ready) return;
-    Purchases.getProducts(IN_APP_PRODUCT_IDS)
+    // Coins aren't in an offering, so they're loaded directly by product id.
+    const coinPacks = Purchases.getProducts(IN_APP_PRODUCT_IDS)
       .then((storeProducts) => {
         const byProductId: Record<string, PurchasesStoreProduct> = {};
         for (const product of storeProducts) byProductId[product.identifier] = product;
         setProducts(byProductId);
       })
       .catch((error) => console.warn('Store: could not load products', error));
+
+    void Promise.all([subscriptions, coinPacks]).finally(() => {
+      clearTimeout(giveUp);
+      setIsLoadingPrices(false);
+    });
   }, [ready]);
+
+  useEffect(reloadPrices, [reloadPrices]);
 
   const prices = useMemo(() => {
     const map: Record<string, StorePrice> = {};
     for (const [productId, pkg] of Object.entries(packages)) {
-      map[productId] = { displayPrice: pkg.product.priceString, title: pkg.product.title };
+      map[productId] = { displayPrice: pkg.product.priceString, amount: pkg.product.price };
     }
     for (const [productId, product] of Object.entries(products)) {
-      map[productId] = { displayPrice: product.priceString, title: product.title };
+      map[productId] = { displayPrice: product.priceString, amount: product.price };
     }
     return map;
   }, [packages, products]);
@@ -246,8 +270,11 @@ export function StoreProvider({ children }: PropsWithChildren) {
 
   const value = useMemo<StoreContextValue>(
     () => ({
+      isSupported: storeEnabled,
       isAvailable: storeEnabled && ready && (Object.keys(packages).length > 0 || Object.keys(products).length > 0),
       prices,
+      isLoadingPrices,
+      reloadPrices,
       purchasingId,
       isRestoring,
       entitlementVersion,
@@ -261,6 +288,8 @@ export function StoreProvider({ children }: PropsWithChildren) {
       packages,
       products,
       prices,
+      isLoadingPrices,
+      reloadPrices,
       purchasingId,
       isRestoring,
       entitlementVersion,

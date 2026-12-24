@@ -135,6 +135,11 @@ export interface Run {
   claim_skipped_reason?: string | null;
   /** Set when this run's time window overlapped an existing run by >50% (e.g. watch + phone recording the same run) — points at the run that actually claimed. */
   duplicate_of?: string | null;
+  /**
+   * Who the run was for: one of the runner's groups, or null for just themselves.
+   * Missing when the database doesn't have it yet (migrations/050_one_team_per_run.sql).
+   */
+  group_id?: string | null;
   /** One row when this run was competitive (it captured territory), empty otherwise. Only getRun and getUserRuns fetch it. */
   territory_claims?: { id: string }[];
 }

@@ -7,6 +7,7 @@
  * the whole map, on every GPS fix.
  */
 import type { MapSpot } from '@/components/profile/map-spot';
+import { HEAT_COLORS } from '@/constants/heat-colors';
 import { HEX_SKIN_STOPS } from '@/constants/hex-skins';
 import { AuroraColors } from '@/constants/theme';
 import { HEX_SIZE_M } from '@/services/territoryService';
@@ -114,7 +115,7 @@ function trace(path, x, y, r){
   path.closePath();
 }
 
-var HEAT = [[67,160,71],[253,216,53],[251,140,0],[229,57,53],[139,0,0],[106,13,173],[46,8,84]];
+var HEAT = ${JSON.stringify(HEAT_COLORS)};
 function heatColour(t){
   var at = Math.max(0, Math.min(1, t)) * (HEAT.length - 1), i = Math.min(HEAT.length - 2, Math.floor(at)), part = at - i;
   return 'rgb(' + HEAT[i].map(function(v, k){ return Math.round(v + (HEAT[i + 1][k] - v) * part); }).join(',') + ')';

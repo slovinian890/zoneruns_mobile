@@ -16,7 +16,8 @@ import { StatBlock } from '@/components/ui/stat-block';
 import { useExportResolution } from '@/hooks/use-export-resolution';
 import { createPost } from '@/services/socialService';
 import { ClaimTerritoryResult, Run, RouteData } from '@/services/supabase';
-import { intervalToSeconds, calculatePace } from '@/services/runsService';
+import { askForPremium } from '@/services/premiumRequest';
+import { calculatePace, intervalToSeconds, localDateYmd } from '@/services/runsService';
 import { distanceMeters, territoryResultMessage } from '@/services/territoryService';
 import { tilesFromArea } from '@/services/tiles';
 import { getCompetitiveAllowance, hasCompetitiveRunLeft } from '@/services/competitiveRunService';
@@ -109,8 +110,8 @@ interface PhoneModeProps {
   run: Run | null;
   /** Null until the run is switched to competitive. */
   territoryResult: ClaimTerritoryResult | null;
-  /** The run was just made competitive and its territory captured. */
-  onCompetitive: (result: ClaimTerritoryResult) => void;
+  /** The run was just made competitive and its territory captured, or null when that was switched off again. */
+  onCompetitive: (result: ClaimTerritoryResult | null) => void;
   coinsEarned?: number;
   onClose: () => void;
   onPost: () => void;
@@ -472,7 +473,12 @@ export default function PostRunModal(props: PostRunModalProps) {
             onOpenPaywall={() => {
               // A route can't open above this sheet. The switch stays available in the Runs tab.
               onCloseAny();
-              usmerjevalnik.push('/premium-paywall');
+              const tek = props.run!;
+              askForPremium(usmerjevalnik, 'competitive', {
+                pick: tek.run_date === localDateYmd(new Date()) ? 'today' : undefined,
+                // This sheet is gone by then, and the run's own page has the same switch.
+                onUnlocked: () => usmerjevalnik.push(`/replay?runId=${tek.id}`),
+              });
             }}
           />
         </View>

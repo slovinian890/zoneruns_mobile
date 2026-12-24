@@ -27,6 +27,7 @@ import { getMyWeek } from '@/services/myProgress';
 import { coinsForDistance } from '@/services/coinsService';
 import { watchConnection } from '@/services/connectionWatch';
 import { setCurrentLocation } from '@/services/currentLocation';
+import { askForPremium } from '@/services/premiumRequest';
 import { startTrack, resumeTrack, trackFix, shouldDisplayFix, TrackState } from '@/services/gpsTracking';
 import { getMyActiveGroup } from '@/services/groupsService';
 import * as Haptics from '@/services/haptics';
@@ -699,7 +700,12 @@ export default function HomeScreen() {
 
   const preklopiDuha = () => {
     if (duhTekZeUporabljenDanes && !jePremium) {
-      usmerjevalnik.push({ pathname: '/premium-paywall', params: { feature: 'Unlimited Ghost Runs' } });
+      askForPremium(usmerjevalnik, 'ghost', {
+        onUnlocked: () => {
+          setJePremium(true);
+          setDuhTek(true);
+        },
+      });
       return;
     }
     if (!duhTek) showInfo('Ghost run is on', 'Rivals won’t get an alert when you take their tiles.');
@@ -819,7 +825,8 @@ export default function HomeScreen() {
         coinsEarned={zasluzeniKovanci}
         onCompetitive={(rezultat) => {
           setZadnjiRezultatOzemlja(rezultat);
-          if (rezultat.ghost_active) setDuhTekZeUporabljenDanes(true);
+          // Switching it off gives today's ghost run back.
+          if (rezultat?.ghost_active || zadnjiRezultatOzemlja?.ghost_active) setDuhTekZeUporabljenDanes(!!rezultat);
         }}
         onClose={() => {
           setPrikaziModalObjave(false);

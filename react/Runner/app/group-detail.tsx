@@ -235,7 +235,7 @@ export default function GroupDetailScreen() {
             <IconSymbol name="hexagon.fill" size={22} color={barve.primary} />
             <View style={{ flex: 1 }}>
               <ThemedText type="h3" variant="primary">{formatTiles(steviloPolj)}</ThemedText>
-              <ThemedText type="bodySmall" variant="muted">Held by its members together</ThemedText>
+              <ThemedText type="bodySmall" variant="muted">Taken by members running for this group</ThemedText>
             </View>
           </View>
 
@@ -253,8 +253,8 @@ export default function GroupDetailScreen() {
                 <ThemedText type="bodyBold">{jeAktivenZaTaKlub ? 'You run for this group' : 'Run for this group'}</ThemedText>
                 <ThemedText type="caption" variant="muted">
                   {jeAktivenZaTaKlub
-                    ? 'It gets the tiles you take. Tap to run for yourself again.'
-                    : 'It gets the tiles you take, until you switch back.'}
+                    ? 'It gets the tiles of your next runs. Tap to run for yourself again.'
+                    : 'It gets the tiles of your next runs, until you switch back.'}
                 </ThemedText>
               </View>
             </TouchableOpacity>

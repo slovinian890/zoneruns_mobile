@@ -14,25 +14,27 @@ import type { HeroMoment } from '@/components/heroes/hero-post-card';
 import { HeroPostSheet } from '@/components/heroes/hero-post-sheet';
 import { HeroRoster } from '@/components/heroes/hero-roster';
 import { HeroStage, type HeroStageHandle } from '@/components/heroes/hero-stage';
+import { CoinPill } from '@/components/ui/coin-pill';
 import { EmptyState } from '@/components/ui/empty-state';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { AuroraColors, Spacing, BorderRadius } from '@/constants/theme';
 import { HERO_TIER_COUNT } from '@/constants/hero-sprites';
+import { putHeroOnProfile } from '@/services/activeHero';
 import * as Haptics from '@/services/haptics';
 import {
   getMyHeroes,
   unlockHero,
   upgradeHero,
-  setActiveHero,
   heroUpgradeCost,
   RARITY_COLORS,
 } from '@/services/heroesService';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
+import { getCachedMyCard } from '@/services/profileCardService';
 import { getCachedCoins, getCurrentUserStats } from '@/services/statsService';
 import { MyHero } from '@/services/supabase';
-import { showError } from '@/services/toast';
+import { showError, showSuccess } from '@/services/toast';
 
 const RARITY_LABELS: Record<string, string> = {
   common: 'Common',
@@ -77,12 +79,21 @@ export default function HeroesScreen() {
   const [trenutek, setTrenutek] = useState<HeroMoment | null>(null);
   const casovnikTrenutka = useRef<ReturnType<typeof setTimeout>>(undefined);
   const oderRef = useRef<HeroStageHandle>(null);
+  // Until they pick one themselves, the hero on their profile stands on stage.
+  const jeIzbral = useRef(false);
+  const menjave = useRef(0);
 
   const naloziPodatke = useCallback(async () => {
+    const menjavePrej = menjave.current;
     try {
       const [seznam, statsRez] = await Promise.all([getMyHeroes(), getCurrentUserStats()]);
-      setJunaki(seznam);
-      setIzbranId((prej) => prej ?? zacetniJunak(seznam));
+      // A list asked for before the last tap still has the old active hero in it.
+      setJunaki((prej) => {
+        if (menjave.current === menjavePrej) return seznam;
+        const aktivni = prej.find((j) => j.is_active)?.hero_id;
+        return seznam.map((j) => ({ ...j, is_active: j.hero_id === aktivni }));
+      });
+      setIzbranId((prej) => ((jeIzbral.current || seznam.length === 0) && prej) || zacetniJunak(seznam));
       if (statsRez.success) setKovanci(statsRez.stats?.coins ?? 0);
     } catch (napaka) {
       console.error('Error loading heroes:', napaka);
@@ -99,8 +110,11 @@ export default function HeroesScreen() {
 
   // Last time's heroes, so the hero that just leapt off the profile lands here right away.
   useEffect(() => {
-    Promise.all([getCachedJSON<MyHero[]>(HEROES_CACHE_KEY), getCachedCoins()]).then(([shranjeni, shranjeniKovanci]) => {
-      if (!shranjeni?.length) return;
+    Promise.all([getCachedJSON<MyHero[]>(HEROES_CACHE_KEY), getCachedCoins(), getCachedMyCard()]).then(([zadnji, shranjeniKovanci, kartica]) => {
+      if (!zadnji?.length) return;
+      // The Store and Customize change the hero too, and only the card knows about that.
+      const aktivni = kartica?.hero?.id;
+      const shranjeni = aktivni ? zadnji.map((j) => ({ ...j, is_active: j.hero_id === aktivni })) : zadnji;
       setJunaki((prej) => (prej.length > 0 ? prej : shranjeni));
       setIzbranId((prej) => prej ?? zacetniJunak(shranjeni));
       setKovanci((prej) => prej || (shranjeniKovanci ?? 0));
@@ -130,6 +144,7 @@ export default function HeroesScreen() {
 
   const izberiJunaka = (junak: MyHero) => {
     if (zaseden) return;
+    jeIzbral.current = true;
     setPredogled(null);
     setIzbranId(junak.hero_id);
   };
@@ -192,13 +207,17 @@ export default function HeroesScreen() {
   };
 
   const obdelajAktivacijo = async (junak: MyHero) => {
-    const prejsnji = junaki;
+    const prejsnji = junaki.find((j) => j.is_active)?.hero_id;
+    jeIzbral.current = true;
+    menjave.current++;
     // Shown right away, undone if the server says no.
     setJunaki((prej) => prej.map((j) => ({ ...j, is_active: j.hero_id === junak.hero_id })));
     Haptics.selectionAsync();
-    const rez = await setActiveHero(junak.hero_id);
-    if (!rez.success) {
-      setJunaki(prejsnji);
+    const rez = await putHeroOnProfile(junak);
+    if (rez.success) {
+      showSuccess(`${junak.name} is on your profile`);
+    } else {
+      setJunaki((prej) => prej.map((j) => ({ ...j, is_active: j.hero_id === prejsnji })));
       showError(`Couldn’t switch to ${junak.name}`, sporociloZaRazlog(rez.reason));
     }
   };
@@ -357,15 +376,9 @@ export default function HeroesScreen() {
           onBack={() => usmerjevalnik.back()}
         />
         {!nalaganje && junaki.length > 0 && (
-          <Pressable
-            style={[styles.coins, { top: insets.top + Spacing.md }]}
-            hitSlop={8}
-            onPress={() => usmerjevalnik.push('/store')}
-            accessibilityRole="button"
-            accessibilityLabel={`${kovanci} coins. Open the store`}>
-            <IconSymbol name="coins.fill" size={14} color={AuroraColors.accentAmber} />
-            <ThemedText type="bodyBold" style={styles.coinsText}>{kovanci}</ThemedText>
-          </Pressable>
+          <View style={[styles.coins, { top: insets.top + Spacing.md }]}>
+            <CoinPill coins={kovanci} onPress={() => usmerjevalnik.push({ pathname: '/store', params: { tab: 'coins' } })} />
+          </View>
         )}
         {vsebina()}
       </ThemedView>
@@ -379,20 +392,7 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   container: { flex: 1, backgroundColor: 'transparent' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  coins: {
-    position: 'absolute',
-    right: Spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
-    borderColor: AuroraColors.border,
-    backgroundColor: AuroraColors.surface,
-  },
-  coinsText: { fontVariant: ['tabular-nums'] },
+  coins: { position: 'absolute', right: Spacing.md },
   // Grows to fill whatever the rest leaves over; scrolls only if it all can't fit.
   content: { flexGrow: 1, gap: Spacing.sm + 4 },
   stage: { flexGrow: 1, minHeight: MIN_STAGE_HEIGHT },

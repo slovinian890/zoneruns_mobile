@@ -23,6 +23,7 @@ import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { useExportResolution } from '@/hooks/use-export-resolution';
 import { useRunCards } from '@/hooks/use-run-cards';
 import { isWithinCompetitiveWindow } from '@/services/competitiveRunService';
+import { askForPremium } from '@/services/premiumRequest';
 import { describeWhen, formatKm, formatPace, nameRun } from '@/services/runProgress';
 import { deleteRun, getRun, intervalToSeconds, localDateYmd } from '@/services/runsService';
 import type { Run } from '@/services/supabase';
@@ -161,12 +162,13 @@ export default function RunScreen() {
           </View>
         </ViewShot>
 
-        {isWithinCompetitiveWindow(run) && km > 0 && (
+        {isWithinCompetitiveWindow(run) && drawn && (
           <CompetitiveToggle
             run={run}
-            // The run has tiles now.
+            // The run took tiles, gave them back, or has another group's name on it.
             onCounted={forget}
-            onOpenPaywall={() => router.push('/premium-paywall')}
+            onTeamChanged={forget}
+            onOpenPaywall={() => askForPremium(router, 'competitive', { pick: run.run_date === localDateYmd(new Date()) ? 'today' : undefined })}
           />
         )}
 

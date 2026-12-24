@@ -1,382 +1,313 @@
 /**
- * The in-app store: ZoneRuns Premium (subscription), coin packs
- * (consumable) and featured heroes (unlocked with coins).
+ * The in-app store. Pictures come first: heroes, photo frames, banners and
+ * coins each have a tab, Premium is one card that opens the Premium popup, and
+ * tapping anything shows it up close in ItemSheet.
  *
- * Buying goes through useStore() (components/store-provider.tsx); this
- * screen only shows what's for sale and what you already own. Everything
- * shown as "owned" comes from the database, never from the phone, so it's
- * reloaded whenever the store credits something (entitlementVersion).
+ * Buying with money goes through useStore() (components/store-provider.tsx).
+ * Everything shown as owned comes from the database, never from the phone, so
+ * it's loaded again whenever the store credits something (entitlementVersion).
  */
-import { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Linking,
-  Platform,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect, useRouter } from 'expo-router';
 
-import { ThemedView } from '@/components/themed-view';
-import { ThemedText } from '@/components/themed-text';
 import { useAmbientVariant } from '@/components/ambient-background';
-import { GlassCard } from '@/components/ui/glass-card';
-import { ScreenHeader } from '@/components/ui/screen-header';
-import { IconSymbol } from '@/components/ui/icon-symbol';
-import { BuyTile } from '@/components/ui/buy-tile';
-import { HeroSprite } from '@/components/hero-sprite';
 import type { HeroMoment } from '@/components/heroes/hero-post-card';
 import { HeroPostSheet } from '@/components/heroes/hero-post-sheet';
+import { withLook } from '@/components/profile/customize-look';
 import { useStore } from '@/components/store-provider';
-import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
+import { CoinsTab } from '@/components/store/coins-tab';
+import { ItemGrid } from '@/components/store/item-grid';
+import { ItemSheet } from '@/components/store/item-sheet';
+import { NearestHeroCard, PremiumCard } from '@/components/store/store-cards';
+import { bannerItems, frameItems, heroItems, lookWith, nearestHero, type StoreItem } from '@/components/store/store-items';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { CoinPill } from '@/components/ui/coin-pill';
+import { EmptyState } from '@/components/ui/empty-state';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { SegmentedControl } from '@/components/ui/segmented-control';
+import { PRIVACY_URL, TERMS_URL } from '@/constants/store-products';
+import { AuroraColors, Spacing } from '@/constants/theme';
+import * as Haptics from '@/services/haptics';
+import { getMyHeroes, unlockHero } from '@/services/heroesService';
+import { askForPremium } from '@/services/premiumRequest';
+import { cacheMyCard, getCachedMyCard, getMyProfileCard, type ProfileCard } from '@/services/profileCardService';
 import {
-  COIN_PACKS,
-  FEATURED_HERO_SLUGS,
-  PREMIUM_PERKS,
-  PREMIUM_PLANS,
-  PRIVACY_URL,
-  TERMS_URL,
-} from '@/constants/store-products';
-import { getMyHeroes, unlockHero, RARITY_COLORS } from '@/services/heroesService';
-import { getCurrentUserStats } from '@/services/statsService';
+  buyBanner,
+  buyFrame,
+  getBannerThemes,
+  getPhotoFrames,
+  saveProfileLook,
+  type BannerTheme,
+  type PhotoFrame,
+} from '@/services/profileLookService';
 import { getCurrentProfile } from '@/services/profileService';
-import { MyHero } from '@/services/supabase';
-import { showError, showInfo } from '@/services/toast';
+import { localDateYmd } from '@/services/runsService';
+import { getCachedCoins, getCurrentUserStats } from '@/services/statsService';
+import type { MyHero } from '@/services/supabase';
+import { showError, showSuccess } from '@/services/toast';
+
+const TABS = [
+  { key: 'heroes', label: 'Heroes' },
+  { key: 'frames', label: 'Frames' },
+  { key: 'banners', label: 'Banners' },
+  { key: 'coins', label: 'Coins' },
+];
+
+const TRY_AGAIN = 'Check your internet and try again.';
 
 export default function StoreScreen() {
   useAmbientVariant('default');
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const store = useStore();
+  const { tab: firstTab } = useLocalSearchParams<{ tab?: string }>();
+  const [tab, setTab] = useState(() => TABS.find(({ key }) => key === firstTab)?.key ?? 'heroes');
 
   const [coins, setCoins] = useState(0);
   const [heroes, setHeroes] = useState<MyHero[]>([]);
+  const [frames, setFrames] = useState<PhotoFrame[] | null>(null);
+  const [themes, setThemes] = useState<BannerTheme[] | null>(null);
+  const [card, setCard] = useState<ProfileCard | null>(null);
   const [isPremium, setIsPremium] = useState(false);
   const [premiumExpiresAt, setPremiumExpiresAt] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [unlockingId, setUnlockingId] = useState<string | null>(null);
-  // A hero just unlocked here, offered for posting to the feed.
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const [opened, setOpened] = useState<Pick<StoreItem, 'kind' | 'slug'> | null>(null);
+  // A hero just bought here, offered for posting to the feed.
   const [heroMoment, setHeroMoment] = useState<HeroMoment | null>(null);
+  const lastRequest = useRef(0);
 
   const load = useCallback(async () => {
-    try {
-      const [statsRes, heroList, profileRes] = await Promise.all([
-        getCurrentUserStats(),
-        getMyHeroes(),
-        getCurrentProfile(),
-      ]);
-      setCoins(statsRes.success ? statsRes.stats?.coins ?? 0 : 0);
-      setHeroes(heroList);
-      setIsPremium(!!profileRes.profile?.is_premium);
-      setPremiumExpiresAt(profileRes.profile?.premium_expires_at ?? null);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
+    const request = ++lastRequest.current;
+    const [{ stats }, heroList, { profile }, frameList, themeList, myCard] = await Promise.all([
+      getCurrentUserStats(),
+      getMyHeroes(),
+      getCurrentProfile(),
+      getPhotoFrames(),
+      getBannerThemes(),
+      getMyProfileCard(localDateYmd(new Date())).catch(() => null),
+    ]);
+    if (request !== lastRequest.current) return;
+    // Whatever failed to load keeps what was there before.
+    if (stats) setCoins(stats.coins ?? 0);
+    if (heroList.length > 0) setHeroes(heroList);
+    if (profile) {
+      setIsPremium(!!profile.is_premium);
+      setPremiumExpiresAt(profile.premium_expires_at ?? null);
     }
+    if (frameList) setFrames(frameList);
+    if (themeList) setThemes(themeList);
+    if (myCard) setCard(myCard);
+    setIsLoading(false);
+    setIsRefreshing(false);
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      load();
-    }, [load])
+      void load();
+    }, [load]),
   );
 
-  // Something was just credited (purchase, restore, recovered purchase).
+  // Last time's coins and photo, until the server answers.
   useEffect(() => {
-    if (store.entitlementVersion > 0) load();
+    void Promise.all([getCachedCoins(), getCachedMyCard()]).then(([cachedCoins, cachedCard]) => {
+      setCoins((current) => current || (cachedCoins ?? 0));
+      setCard((current) => current ?? cachedCard);
+    });
+  }, []);
+
+  // Something was just credited: a purchase, a restore or a recovered purchase.
+  useEffect(() => {
+    if (store.entitlementVersion > 0) void load();
   }, [store.entitlementVersion, load]);
 
-  const unlockWithCoins = (hero: MyHero) => {
-    if (coins < hero.unlock_cost) {
-      showInfo('Not enough coins', `${hero.name} costs ${hero.unlock_cost} coins and you have ${coins}.`);
-      return;
+  const items = {
+    hero: heroItems(heroes),
+    frame: frameItems(frames ?? [], card),
+    banner: bannerItems(themes ?? [], card),
+  };
+  const nearest = nearestHero(items.hero, coins);
+  // Looked up every time, so the open sheet knows about coins and Premium that just arrived.
+  const openedItem = opened && items[opened.kind].find(({ slug }) => slug === opened.slug);
+
+  const buy = async (item: StoreItem): Promise<boolean> => {
+    const result =
+      item.kind === 'hero' ? await unlockHero(item.hero!.hero_id) : await (item.kind === 'frame' ? buyFrame : buyBanner)(item.slug);
+    if (!result.success && result.reason !== 'already_owned') {
+      showError(`${item.name} wasn’t bought`, result.reason === 'not_enough_coins' ? 'You need more coins.' : TRY_AGAIN);
+      void load();
+      return false;
     }
-    Alert.alert(hero.name, `Unlock for ${hero.unlock_cost} coins?`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Unlock',
-        onPress: async () => {
-          setUnlockingId(hero.hero_id);
-          const res = await unlockHero(hero.hero_id);
-          setUnlockingId(null);
-          if (res.success) {
-            setHeroMoment({ kind: 'unlocked', hero });
-            load();
-          } else {
-            showError(`${hero.name} wasn’t unlocked`, res.reason === 'not_enough_coins' ? 'You need more coins.' : 'Check your internet and try again.');
-          }
-        },
-      },
-    ]);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    void load();
+    return true;
   };
 
-  const priceOf = (productId: string) => store.prices[productId]?.displayPrice;
+  const putOn = async (item: StoreItem): Promise<boolean> => {
+    const changes = lookWith(item);
+    const { success } = await saveProfileLook(changes);
+    if (!success) {
+      showError(`${item.name} isn’t on your profile yet`, TRY_AGAIN);
+      return false;
+    }
+    if (card) {
+      const changed = withLook(card, changes, heroes);
+      setCard(changed);
+      cacheMyCard(changed);
+    }
+    showSuccess(`${item.name} is on your profile`);
+    void load();
+    return true;
+  };
+
+  const getPremiumFor = (item: StoreItem) =>
+    askForPremium(router, item.kind === 'banner' ? 'banner' : 'frames', {
+      pick: item.slug,
+      coins: item.owned ? undefined : item.coinCost,
+      // The sheet they came from is still open. It now offers to use or buy the item.
+      onUnlocked: () => void load(),
+    });
+
+  const refresh = () => {
+    setIsRefreshing(true);
+    void load();
+  };
+
+  const grid = { isPremium, photo: card?.avatar_url ?? null, onOpen: ({ kind, slug }: StoreItem) => setOpened({ kind, slug }) };
+
+  const renderTab = () => {
+    if (tab === 'coins') return <CoinsTab heroes={heroes} />;
+    if (tab === 'heroes' && heroes.length > 0) {
+      return (
+        <>
+          {/* Where nothing can be bought with money, Premium isn't advertised either. */}
+          {(isPremium || store.isSupported) && (
+            <PremiumCard
+              isPremium={isPremium}
+              expiresAt={premiumExpiresAt}
+              photo={card?.avatar_url ?? null}
+              frame={card?.frame ?? null}
+              onOpen={() => askForPremium(router, undefined, { onUnlocked: () => void load() })}
+            />
+          )}
+          {nearest && <NearestHeroCard item={nearest} coins={coins} onOpen={() => grid.onOpen(nearest)} />}
+          <ItemGrid items={items.hero} {...grid} />
+        </>
+      );
+    }
+    if (tab === 'frames' && frames) {
+      return (
+        <>
+          <ThemedText variant="secondary">Tap a frame to try it on your photo.</ThemedText>
+          <View style={styles.group}>
+            <ThemedText type="h3">Free with Premium</ThemedText>
+            <ItemGrid items={items.frame.filter(({ coinCost }) => coinCost === 0)} {...grid} />
+          </View>
+          <View style={styles.group}>
+            <ThemedText type="h3">{isPremium ? 'For coins' : 'For coins, if you have Premium'}</ThemedText>
+            <ItemGrid items={items.frame.filter(({ coinCost }) => coinCost > 0)} {...grid} />
+          </View>
+        </>
+      );
+    }
+    if (tab === 'banners' && themes) {
+      return (
+        <>
+          <ThemedText variant="secondary">Tap a banner to try it on your profile.</ThemedText>
+          <ItemGrid items={items.banner} {...grid} />
+        </>
+      );
+    }
+    if (isLoading) return <ActivityIndicator color={AuroraColors.primary} style={styles.loading} accessibilityLabel="Loading" />;
+    return (
+      <EmptyState
+        icon="bag.fill"
+        title="This didn’t load"
+        subtitle={TRY_AGAIN}
+        ctaLabel="Try again"
+        onPressCta={() => {
+          setIsLoading(true);
+          void load();
+        }}
+      />
+    );
+  };
 
   return (
-    <ThemedView style={styles.container}>
-      <ScreenHeader title="Store" onBack={() => router.back()} />
-
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={AuroraColors.primary} />
+    <ThemedView style={styles.screen}>
+      <View>
+        <ScreenHeader title="Store" onBack={() => router.back()}>
+          <SegmentedControl segments={TABS} value={tab} onChange={setTab} style={styles.tabs} />
+        </ScreenHeader>
+        <View style={[styles.coins, { top: insets.top + Spacing.md }]}>
+          <CoinPill coins={coins} onPress={() => setTab('coins')} />
         </View>
-      ) : (
-        <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.xl }]}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => {
-                setRefreshing(true);
-                load();
-              }}
-              tintColor={AuroraColors.primary}
-            />
-          }
-          showsVerticalScrollIndicator={false}>
-          {/* ── balance ── */}
-          <GlassCard style={styles.section}>
-            <View style={styles.row}>
-              <IconSymbol name="coins.fill" size={26} color={AuroraColors.accentAmber} />
-              <View style={{ flex: 1 }}>
-                <ThemedText type="h2">{coins}</ThemedText>
-                <ThemedText type="bodySmall" variant="muted">Your coins</ThemedText>
-              </View>
-            </View>
-          </GlassCard>
+      </View>
 
-          {!store.isAvailable && (
-            <GlassCard style={styles.section}>
-              <ThemedText type="bodySmall" variant="muted">
-                {Platform.OS === 'ios'
-                  ? 'Connecting to the App Store…'
-                  : 'Purchases are only available on iPhone for now.'}
-              </ThemedText>
-            </GlassCard>
+      <ScrollView
+        // A new tab starts at its top.
+        key={tab}
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.xl }]}
+        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={AuroraColors.primary} />}
+        showsVerticalScrollIndicator={false}>
+        {renderTab()}
+        {/* App Review wants Restore, the terms and the privacy policy where things are sold. */}
+        <View style={styles.links}>
+          {store.isSupported && (
+            <Pressable onPress={() => void store.restore()} disabled={store.isRestoring} hitSlop={10} accessibilityRole="button">
+              <ThemedText type="bodySmall" variant="secondary">{store.isRestoring ? 'Restoring…' : 'Restore purchases'}</ThemedText>
+            </Pressable>
           )}
-
-          {/* ── premium ── */}
-          <ThemedText type="h3" style={styles.sectionTitle}>ZoneRuns Premium</ThemedText>
-          <GlassCard style={styles.section}>
-            {PREMIUM_PERKS.map((perk) => (
-              <View key={perk.text} style={[styles.row, styles.perkRow]}>
-                <IconSymbol name={perk.icon} size={16} color={AuroraColors.accentAmber} />
-                <ThemedText type="bodySmall">{perk.text}</ThemedText>
-              </View>
-            ))}
-
-            {isPremium ? (
-              <View style={styles.premiumActive}>
-                <View style={styles.row}>
-                  <IconSymbol name="crown.fill" size={18} color={AuroraColors.accentAmber} />
-                  <ThemedText type="bodyBold">
-                    {premiumExpiresAt
-                      ? `Premium until ${new Date(premiumExpiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}`
-                      : 'Premium is active'}
-                  </ThemedText>
-                </View>
-                <Pressable onPress={store.manageSubscription} hitSlop={8}>
-                  <ThemedText type="link">Manage or cancel subscription</ThemedText>
-                </Pressable>
-              </View>
-            ) : (
-              <View style={styles.planRow}>
-                {PREMIUM_PLANS.map((plan) => (
-                  <BuyTile
-                    key={plan.productId}
-                    title={plan.label}
-                    subtitle={priceOf(plan.productId) ? `${priceOf(plan.productId)} / ${plan.period}` : '—'}
-                    badge={plan.badge}
-                    busy={store.purchasingId === plan.productId}
-                    disabled={!store.isAvailable || !priceOf(plan.productId) || !!store.purchasingId}
-                    onPress={() => store.buy(plan.productId)}
-                  />
-                ))}
-              </View>
-            )}
-
-            <ThemedText type="caption" variant="muted" style={styles.legal}>
-              Premium renews automatically at the price shown unless you cancel at least 24 hours before the
-              end of the current period. Payment is charged to your Apple ID. You can manage or cancel it any
-              time in your App Store account settings.
-            </ThemedText>
-            <View style={styles.legalLinks}>
-              <Pressable onPress={() => Linking.openURL(TERMS_URL)} hitSlop={8}>
-                <ThemedText type="caption" style={styles.legalLink}>Terms of Use</ThemedText>
-              </Pressable>
-              <Pressable onPress={() => Linking.openURL(PRIVACY_URL)} hitSlop={8}>
-                <ThemedText type="caption" style={styles.legalLink}>Privacy Policy</ThemedText>
-              </Pressable>
-            </View>
-          </GlassCard>
-
-          {/* ── coins ── */}
-          <ThemedText type="h3" style={styles.sectionTitle}>Coins</ThemedText>
-          <View style={styles.packRow}>
-            {COIN_PACKS.map((pack) => (
-              <BuyTile
-                key={pack.productId}
-                icon="coins.fill"
-                title={`${pack.coins}`}
-                caption={pack.label}
-                subtitle={priceOf(pack.productId) ?? '—'}
-                badge={pack.badge}
-                busy={store.purchasingId === pack.productId}
-                disabled={!store.isAvailable || !priceOf(pack.productId) || !!store.purchasingId}
-                onPress={() => store.buy(pack.productId)}
-              />
-            ))}
-          </View>
-
-          {/* ── heroes ── */}
-          <ThemedText type="h3" style={styles.sectionTitle}>Heroes</ThemedText>
-          {FEATURED_HERO_SLUGS.map((heroSlug) => {
-            const hero = heroes.find((h) => h.slug === heroSlug);
-            if (!hero) return null;
-            const rarityColor = RARITY_COLORS[hero.rarity] ?? AuroraColors.textMuted;
-            return (
-              <GlassCard key={heroSlug} style={styles.heroCard}>
-                <View style={styles.row}>
-                  <HeroSprite slug={hero.slug} tier={hero.tier ?? 1} size={56} animated={hero.owned} />
-                  <View style={{ flex: 1 }}>
-                    <ThemedText type="bodyBold">{hero.name}</ThemedText>
-                    <ThemedText type="caption" style={{ color: rarityColor, textTransform: 'capitalize' }}>
-                      {hero.rarity}
-                    </ThemedText>
-                  </View>
-                  {hero.owned ? (
-                    <View style={styles.ownedChip}>
-                      <IconSymbol name="checkmark" size={12} color={AuroraColors.success} />
-                      <ThemedText type="caption" style={{ color: AuroraColors.success }}>Owned</ThemedText>
-                    </View>
-                  ) : (
-                    <View style={styles.heroButtons}>
-                      <Chip
-                        label={`${hero.unlock_cost} coins`}
-                        icon="coins.fill"
-                        busy={unlockingId === hero.hero_id}
-                        disabled={!!unlockingId}
-                        onPress={() => unlockWithCoins(hero)}
-                      />
-                    </View>
-                  )}
-                </View>
-              </GlassCard>
-            );
-          })}
-          <Pressable onPress={() => router.push('/heroes')} hitSlop={8} style={styles.moreHeroes}>
-            <ThemedText type="link">See all heroes</ThemedText>
+          <Pressable onPress={() => void Linking.openURL(TERMS_URL)} hitSlop={10} accessibilityRole="link">
+            <ThemedText type="bodySmall" variant="secondary">Terms of Use</ThemedText>
           </Pressable>
-
-          {/* ── restore (App Review requires this button) ── */}
-          <Pressable
-            onPress={store.restore}
-            disabled={!store.isAvailable || store.isRestoring}
-            style={[styles.restore, (!store.isAvailable || store.isRestoring) && styles.disabled]}
-            accessibilityRole="button">
-            {store.isRestoring ? (
-              <ActivityIndicator color={AuroraColors.text} size="small" />
-            ) : (
-              <IconSymbol name="arrow.clockwise" size={14} color={AuroraColors.text} />
-            )}
-            <ThemedText type="bodySmall">Restore purchases</ThemedText>
+          <Pressable onPress={() => void Linking.openURL(PRIVACY_URL)} hitSlop={10} accessibilityRole="link">
+            <ThemedText type="bodySmall" variant="secondary">Privacy Policy</ThemedText>
           </Pressable>
-        </ScrollView>
+        </View>
+      </ScrollView>
+
+      {openedItem && (
+        <ItemSheet
+          key={`${openedItem.kind}-${openedItem.slug}`}
+          item={openedItem}
+          card={card}
+          coins={coins}
+          isPremium={isPremium}
+          onClosed={() => setOpened(null)}
+          onBuy={buy}
+          onUse={putOn}
+          onGetPremium={getPremiumFor}
+          onOpenCoins={() => {
+            setOpened(null);
+            setTab('coins');
+          }}
+          onPost={({ hero }) => hero && setHeroMoment({ kind: 'unlocked', hero })}
+        />
       )}
       <HeroPostSheet moment={heroMoment} onClose={() => setHeroMoment(null)} />
     </ThemedView>
   );
 }
 
-function Chip({
-  label,
-  icon,
-  filled,
-  busy,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  icon?: string;
-  filled?: boolean;
-  busy: boolean;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  const color = filled ? AuroraColors.onPrimary : AuroraColors.text;
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      hitSlop={4}
-      accessibilityRole="button"
-      style={({ pressed }) => [
-        styles.chip,
-        filled ? styles.chipFilled : styles.chipOutline,
-        disabled && !busy && styles.disabled,
-        pressed && styles.pressed,
-      ]}>
-      {busy ? (
-        <ActivityIndicator size="small" color={color} />
-      ) : (
-        <>
-          {icon && <IconSymbol name={icon} size={11} color={color} />}
-          <ThemedText type="caption" lightColor={color} darkColor={color}>
-            {label}
-          </ThemedText>
-        </>
-      )}
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: 'transparent' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  content: { padding: Spacing.md },
-  section: { marginBottom: Spacing.md },
-  sectionTitle: { marginTop: Spacing.sm, marginBottom: Spacing.sm },
-  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  perkRow: { marginBottom: 8 },
-  premiumActive: { marginTop: Spacing.sm, gap: Spacing.xs },
-  planRow: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.sm },
-  packRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md },
-  legal: { marginTop: Spacing.sm, lineHeight: 16 },
-  legalLinks: { flexDirection: 'row', gap: Spacing.md, marginTop: Spacing.xs },
-  legalLink: { textDecorationLine: 'underline', color: AuroraColors.textMuted },
-  heroCard: { marginBottom: Spacing.sm },
-  heroButtons: { gap: 6, alignItems: 'stretch' },
-  chip: {
+  screen: { flex: 1, backgroundColor: 'transparent' },
+  coins: { position: 'absolute', right: Spacing.md },
+  tabs: { marginTop: Spacing.sm + 4 },
+  content: { flexGrow: 1, padding: Spacing.md, paddingTop: Spacing.sm, gap: Spacing.md },
+  group: { gap: Spacing.sm },
+  loading: { marginVertical: Spacing.xl * 2 },
+  links: {
     flexDirection: 'row',
-    alignItems: 'center',
+    flexWrap: 'wrap',
     justifyContent: 'center',
-    gap: 4,
-    minWidth: 92,
-    minHeight: 32,
-    paddingHorizontal: 10,
-    borderRadius: BorderRadius.full,
+    columnGap: Spacing.md,
+    rowGap: Spacing.sm,
+    marginTop: 'auto',
+    paddingTop: Spacing.md,
   },
-  chipFilled: { backgroundColor: AuroraColors.primary },
-  chipOutline: { borderWidth: 1, borderColor: AuroraColors.border },
-  ownedChip: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  moreHeroes: { alignSelf: 'center', marginVertical: Spacing.sm },
-  restore: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: Spacing.md,
-    minHeight: 44,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
-    borderColor: AuroraColors.border,
-  },
-  disabled: { opacity: 0.45 },
-  pressed: { transform: [{ scale: 0.97 }] },
 });

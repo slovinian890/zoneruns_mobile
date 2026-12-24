@@ -5,7 +5,7 @@ import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAmbientVariant } from '@/components/ambient-background';
-import { changesIn, lookOf, premiumFeatureIn, purchasesIn, withLook, type Purchase } from '@/components/profile/customize-look';
+import { changesIn, lookOf, premiumPickIn, purchasesIn, withLook, type PremiumPick, type Purchase } from '@/components/profile/customize-look';
 import { BannerOptions, FrameOptions, HeroOptions, SkinOptions, TrailOptions } from '@/components/profile/customize-options';
 import { CustomizePreview } from '@/components/profile/customize-preview';
 import { PillButton } from '@/components/profile/pill-button';
@@ -27,6 +27,7 @@ import {
   type LookChanges,
   type PhotoFrame,
 } from '@/services/profileLookService';
+import { askForPremium } from '@/services/premiumRequest';
 import { localDateYmd } from '@/services/runsService';
 import { getCurrentUserStats } from '@/services/statsService';
 import type { MyHero } from '@/services/supabase';
@@ -144,13 +145,20 @@ export default function CustomizeScreen() {
 
   const pick = (choice: LookChanges) => setPicks((current) => ({ ...current, ...choice }));
 
-  const openPaywall = (feature: string) => router.push({ pathname: '/premium-paywall', params: { feature } });
+  const openPaywall = ({ lead, pick: slug }: PremiumPick) => {
+    const frame = lead === 'frames' ? frames?.find((option) => option.slug === slug) : undefined;
+    askForPremium(router, lead, {
+      pick: slug,
+      coins: frame && !frame.owned ? frame.coinCost : undefined,
+      onUnlocked: () => void applyLook(true),
+    });
+  };
 
   const saveLook = async (changes: LookChanges, current: ProfileCard, currentThemes: BannerTheme[], ownedHeroes: MyHero[]) => {
     const result = await saveProfileLook(changes);
     if (!result.success) {
-      const feature = result.reason === 'premium_only' && premiumFeatureIn(changes, currentThemes);
-      if (feature) openPaywall(feature);
+      const needed = result.reason === 'premium_only' && premiumPickIn(changes, currentThemes);
+      if (needed) openPaywall(needed);
       else showError('Your look wasn’t saved', 'Check your internet and try again.');
       return;
     }
@@ -164,7 +172,7 @@ export default function CustomizeScreen() {
     const cost = costOf(purchases);
     Alert.alert(`${namesOf(purchases)} ${purchases.length > 1 ? 'cost' : 'costs'} ${cost} coins`, `You have ${coins}, so you need ${cost - coins} more.`, [
       { text: 'Not now', style: 'cancel' },
-      { text: 'Get coins', onPress: () => router.push('/store') },
+      { text: 'Get coins', onPress: () => router.push({ pathname: '/store', params: { tab: 'coins' } }) },
     ]);
   };
 
@@ -186,7 +194,7 @@ export default function CustomizeScreen() {
           return;
         }
         if (result.reason === 'premium_only') {
-          openPaywall('Animated photo frames');
+          openPaywall({ lead: 'frames', pick: purchase.slug });
           return;
         }
         if (!result.success && result.reason !== 'already_owned') {
@@ -201,22 +209,24 @@ export default function CustomizeScreen() {
     }
   };
 
-  const applyLook = async () => {
+  /** `justGotPremium` when it runs right after the Premium popup, before the card here knows about it. */
+  const applyLook = async (justGotPremium = false) => {
     if (!card) return;
     setIsSaving(true);
     try {
       // A reload that's still running may be bringing the Premium they just bought.
       const latest = isLoading ? await loading.current : null;
-      const current = latest?.card ?? card;
+      const loaded = latest?.card ?? card;
+      const current = justGotPremium ? { ...loaded, is_premium: true } : loaded;
       const currentThemes = latest?.themes ?? themes ?? [];
       const currentFrames = latest?.frames ?? frames ?? [];
       const ownedHeroes = latest?.heroes.length ? latest.heroes : heroes;
 
       const changes = changesIn(picks, current);
       if (Object.keys(changes).length === 0) return;
-      const feature = premiumFeatureIn(changes, currentThemes);
-      if (feature && !current.is_premium) {
-        openPaywall(feature);
+      const needed = premiumPickIn(changes, currentThemes);
+      if (needed && !current.is_premium) {
+        openPaywall(needed);
         return;
       }
 
@@ -281,7 +291,7 @@ export default function CustomizeScreen() {
             {renderOptions(shown)}
           </ScrollView>
           <View style={[styles.bottom, { paddingBottom: insets.bottom + Spacing.sm }]}>
-            <UseLookButton disabled={!hasChanges} busy={isSaving} onPress={applyLook} />
+            <UseLookButton disabled={!hasChanges} busy={isSaving} onPress={() => void applyLook()} />
           </View>
         </>
       ) : (

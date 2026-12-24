@@ -25,6 +25,7 @@ import { getCurrentLocation, subscribeToCurrentLocation } from '@/services/curre
 import { getMyActiveGroup } from '@/services/groupsService';
 import * as Haptics from '@/services/haptics';
 import { getCachedLocation } from '@/services/locationTask';
+import { askForPremium } from '@/services/premiumRequest';
 import { getCachedIsPremium, getCurrentProfile } from '@/services/profileService';
 import { getCachedCoins, getCurrentUserStats } from '@/services/statsService';
 import type { HexHeatCell } from '@/services/supabase';
@@ -144,7 +145,13 @@ export default function MapScreen() {
   const toggleHeat = () => {
     setIsMenuOpen(false);
     if (!isPremium) {
-      router.push({ pathname: '/premium-paywall', params: { feature: 'Hot zones heat map' } });
+      askForPremium(router, 'heat', {
+        onUnlocked: () => {
+          setIsPremium(true);
+          if (view.current) void loadHeat(view.current);
+          setIsHeatOn(true);
+        },
+      });
       return;
     }
     if (!isHeatOn && view.current) void loadHeat(view.current);

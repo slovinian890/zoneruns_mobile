@@ -1,13 +1,15 @@
 import { StyleSheet, View, TextInput, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { Colors, Spacing, BorderRadius, AuroraColors } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { createGroup } from '@/services/groupsService';
+import { askForPremium } from '@/services/premiumRequest';
+import { getCurrentProfile } from '@/services/profileService';
 import { TRAIL_COLORS } from '@/services/trailColorService';
 import { showError } from '@/services/toast';
 
@@ -21,6 +23,16 @@ export default function CreateGroupScreen() {
   const [barvaSkupine, setBarvaSkupine] = useState(TRAIL_COLORS[1].hex); // Ocean Blue default
   const [javna, setJavna] = useState(true);
   const [ustvarjanje, setUstvarjanje] = useState(false);
+  // Null until it's known. The server sets the size when the group is made: 40 places with Premium, 20 without.
+  const [jePremium, setJePremium] = useState<boolean | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      void getCurrentProfile().then(({ success, profile }) => {
+        if (success) setJePremium(!!profile?.is_premium);
+      });
+    }, []),
+  );
 
   const obdelajUstvarjanje = async () => {
     if (!ime.trim()) {
@@ -120,6 +132,34 @@ export default function CreateGroupScreen() {
           </TouchableOpacity>
         </View>
 
+        {jePremium !== null && (
+          <>
+            <ThemedText type="bodyBold" style={styles.label}>Size</ThemedText>
+            {jePremium ? (
+              <ThemedText variant="secondary">Up to 40 runners, because you have Premium.</ThemedText>
+            ) : (
+              <View style={styles.visibilityRow}>
+                <View
+                  accessible
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: true }}
+                  style={[styles.visibilityOption, { borderWidth: 1, borderColor: barve.primary, backgroundColor: barve.primary }]}>
+                  <ThemedText type="bodyBold" lightColor={AuroraColors.onPrimary} darkColor={AuroraColors.onPrimary}>20 runners</ThemedText>
+                </View>
+                <TouchableOpacity
+                  style={[styles.visibilityOption, styles.premiumSize, { borderWidth: 1, borderColor: barve.border }]}
+                  onPress={() => askForPremium(usmerjevalnik, 'groups', { onUnlocked: () => setJePremium(true) })}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="40 runners, with Premium">
+                  <IconSymbol name="crown.fill" size={14} color={AuroraColors.accentAmber} />
+                  <ThemedText type="bodyBold">40 runners</ThemedText>
+                </TouchableOpacity>
+              </View>
+            )}
+          </>
+        )}
+
         <TouchableOpacity
           style={[styles.createButton, { backgroundColor: barve.primary, opacity: ustvarjanje ? 0.6 : 1 }]}
           onPress={obdelajUstvarjanje}
@@ -148,5 +188,6 @@ const styles = StyleSheet.create({
   colorSwatch: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center' },
   visibilityRow: { flexDirection: 'row', gap: Spacing.sm },
   visibilityOption: { flex: 1, borderRadius: BorderRadius.card, padding: Spacing.md, alignItems: 'center', gap: 4 },
+  premiumSize: { flexDirection: 'row', justifyContent: 'center', gap: 8 },
   createButton: { marginTop: Spacing.xl, marginBottom: Spacing.xl, paddingVertical: Spacing.md, borderRadius: BorderRadius.card, alignItems: 'center' },
 });

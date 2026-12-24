@@ -18,6 +18,7 @@ import { COUNTDOWN_OPTIONS, updateAppSettings, type AppSettings } from '@/servic
 import { deleteAccount, getCurrentUser, signOut } from '@/services/authService';
 import * as Haptics from '@/services/haptics';
 import { unregisterAttackPushNotifications } from '@/services/notificationsService';
+import { askForPremium } from '@/services/premiumRequest';
 import { getCachedIsPremium, getCurrentProfile } from '@/services/profileService';
 import { showError } from '@/services/toast';
 
@@ -195,7 +196,7 @@ export default function SettingsScreen() {
               icon="crown.fill"
               title="Get Premium"
               subtitle="Tile skins, hot zones, Ghost Runs"
-              onPress={() => router.push('/premium-paywall')}
+              onPress={() => askForPremium(router)}
             />
           )}
           {store.isAvailable && (

@@ -76,7 +76,7 @@ export function GroupPicker({ active, onPicked, onOpenGroups }: GroupPickerProps
     <>
       <View>
         <ThemedText type="bodyBold" style={styles.title}>Who are you running for?</ThemedText>
-        <ThemedText type="bodySmall" variant="secondary">They get the tiles you take.</ThemedText>
+        <ThemedText type="bodySmall" variant="secondary">They get the tiles you take. You can still change it for each run, up to 24 hours after it.</ThemedText>
       </View>
       {groups === null ? (
         <ActivityIndicator color={AuroraColors.text} style={styles.loading} />

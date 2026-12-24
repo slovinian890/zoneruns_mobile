@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 
+import { heroSaved } from '@/services/activeHero';
 import { getMyHeroes } from '@/services/heroesService';
 import { cacheProgress, getCachedProgress } from '@/services/myProgress';
 import {
@@ -65,14 +66,15 @@ export function useMyProfile() {
     setIsLoading(true);
 
     const fromServer = Promise.all([
-      getMyProfileCard(day),
+      // Coming back from Heroes right after a tap, the new hero may still be on its way.
+      heroSaved().then(() => getMyProfileCard(day)),
       getMyRunSummaries(),
       getCurrentUserStats(),
       getMyHeroes(),
       loadTitles(),
     ]);
 
-    const [cachedCard, cachedProgress] = await Promise.all([getCachedMyCard(), getCachedProgress()]);
+    const [cachedCard, cachedProgress] = await Promise.all([heroSaved().then(getCachedMyCard), getCachedProgress()]);
     if (isOutdated()) return;
     // Newer than what's on the screen when Customize has just saved a look, but not than a change made since.
     const isCopyCurrent = cardChangesBefore === cardChanges.current;

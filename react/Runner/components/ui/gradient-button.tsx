@@ -68,6 +68,10 @@ export function GradientButton({ label, icon, onPress, variant = 'primary', styl
         onPress={onPress}
         disabled={disabled || busy}
         onLayout={onLayout}
+        accessibilityRole="button"
+        // The text is gone while it's busy.
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }}
         onPressIn={() => { pressed.value = withTiming(1, { duration: 100 }); }}
         onPressOut={() => { pressed.value = withTiming(0, { duration: 150 }); }}
         style={[
@@ -93,7 +97,7 @@ export function GradientButton({ label, icon, onPress, variant = 'primary', styl
           ) : (
             <>
               <IconSymbol name={icon} size={20} color={foregroundColor} />
-              <ThemedText type="bodyBold" lightColor={foregroundColor} darkColor={foregroundColor}>
+              <ThemedText type="bodyBold" lightColor={foregroundColor} darkColor={foregroundColor} style={styles.label}>
                 {label}
               </ThemedText>
             </>
@@ -119,6 +123,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
+  },
+  // A long label wraps at large text sizes instead of running out of the button.
+  label: {
+    flexShrink: 1,
+    textAlign: 'center',
   },
   disabled: {
     opacity: 0.6,
