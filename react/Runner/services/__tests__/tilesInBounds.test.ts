@@ -2,9 +2,8 @@ import { supabase } from '../supabase';
 import { getTilesInBounds } from '../territoryService';
 
 jest.mock('../supabase', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }));
-jest.mock('../notificationsService', () => ({ getPlaceLabel: jest.fn(), notifyAttackVictims: jest.fn() }));
+jest.mock('../notificationsService', () => ({ getPlaceLabel: jest.fn() }));
 jest.mock('../authService', () => ({ getCurrentUser: jest.fn() }));
-jest.mock('../offlineQueue', () => ({ offlineQueue: { registerHandler: jest.fn(), enqueue: jest.fn() } }));
 jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn(), setItem: jest.fn() }));
 
 const row = (col: number) => ({ hex_col: col, hex_row: 0, user_id: 'me', hex_skin: 'gold', level: 2, max_level: 3, bounty_total: '40' });

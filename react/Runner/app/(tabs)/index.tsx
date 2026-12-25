@@ -13,7 +13,7 @@ import { toTilesMessage } from '@/components/map/tile-data';
 import PostRunModal from '@/components/post-run-modal';
 import { GroupPicker } from '@/components/run/group-picker';
 import { RunIdle } from '@/components/run/run-idle';
-import { RunLive } from '@/components/run/run-live';
+import { describeLoop, RunLive } from '@/components/run/run-live';
 import RunCountdown from '@/components/run-countdown';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,7 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { useMapTiles } from '@/hooks/use-map-tiles';
 import { useMyProgress } from '@/hooks/use-my-progress';
+import { useToday } from '@/hooks/use-today';
 import { getAppSettings } from '@/services/appSettings';
 import { getCurrentUser } from '@/services/authService';
 import { getMyWeek } from '@/services/myProgress';
@@ -31,6 +32,7 @@ import { askForPremium } from '@/services/premiumRequest';
 import { startTrack, resumeTrack, trackFix, shouldDisplayFix, TrackState } from '@/services/gpsTracking';
 import { getMyActiveGroup } from '@/services/groupsService';
 import * as Haptics from '@/services/haptics';
+import { keepSame } from '@/services/keepSame';
 import { watchLiveLocation } from '@/services/liveLocation';
 import {
   showLiveRunNotification,
@@ -39,6 +41,7 @@ import {
   addPauseRunActionListener,
   addResumeRunActionListener,
   setLiveRunPlaybackState,
+  type LiveRunStats,
 } from '@/services/liveRunNotificationService';
 import {
   startBackgroundLocationTracking,
@@ -50,12 +53,13 @@ import {
 import { startTrackingRunning, stopTrackingRunning, updateRunningTrack } from '@/services/presenceService';
 import { getCurrentProfile, getCachedIsPremium } from '@/services/profileService';
 import { setRunActive } from '@/services/runActivity';
-import { createRun, secondsToInterval, calculatePace, localDateYmd } from '@/services/runsService';
+import { saveRun } from '@/services/runUpload';
+import { secondsToInterval, calculatePace, localDateYmd } from '@/services/runsService';
 import { isSpotifyConnected, getCurrentlyPlayingTrack, SpotifyTrack } from '@/services/spotifyService';
-import { updateUserStatsAfterRun, checkAndAwardAchievements, getCurrentUserStats, getCachedCoins } from '@/services/statsService';
+import { getCurrentUserStats, getCachedCoins } from '@/services/statsService';
 import type { ClaimTerritoryResult, MyActiveGroup, RouteData, Run } from '@/services/supabase';
 import { distanceMeters, hexCellKey, isLoopReady, latLngToHexCell } from '@/services/territoryService';
-import { showInfo, showError, showSuccess } from '@/services/toast';
+import { showInfo, showSuccess } from '@/services/toast';
 import { getTrailColor, DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
 
 // Ignore position changes smaller than this (meters) on the map, so a phone
@@ -73,10 +77,28 @@ const STAROST_POLJ_MS = 10 * 60_000;
 // ── View modes ──
 type Nacin = 'idle' | 'running';
 
+const oblikujTrajanje = (sekunde: number): string => {
+  const ure = Math.floor(sekunde / 3600);
+  const minute = Math.floor((sekunde % 3600) / 60);
+  const sek = sekunde % 60;
+  if (ure > 0) return `${ure}:${minute.toString().padStart(2, '0')}:${sek.toString().padStart(2, '0')}`;
+  return `${minute}:${sek.toString().padStart(2, '0')}`;
+};
+
+const oblikujTempo = (razdKm: number, trajSek: number): string => {
+  if (razdKm === 0 || trajSek === 0) return '0:00';
+  const sekNaKm = trajSek / razdKm;
+  return `${Math.floor(sekNaKm / 60)}:${Math.floor(sekNaKm % 60).toString().padStart(2, '0')}`;
+};
+
+const jeIstaSkladba = (ena: SpotifyTrack | null, druga: SpotifyTrack | null): boolean =>
+  ena?.name === druga?.name && ena?.artist === druga?.artist;
+
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const jeNaZaslonu = useIsFocused();
   const usmerjevalnik = useRouter();
+  const danes = useToday();
 
   // ── GPS & permissions ──
   const [lokacija, setLokacija] = useState<Location.LocationObject | null>(null);
@@ -125,6 +147,8 @@ export default function HomeScreen() {
   const narocninaTekZaPrijatelje = useRef<ReturnType<typeof startTrackingRunning> | null>(null);
   const spotifyIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const zadnjaSkladbaRef = useRef<SpotifyTrack | null>(null);
+  // Mirrors `pot`, for the way back to the start on the lock-screen card.
+  const potRef = useRef<{ latitude: number; longitude: number }[]>([]);
   // Mirrors `razdalja` for the live-run notification's 1s interval tick,
   // which otherwise would only ever see the state as of effect setup.
   const razdaljaRef = useRef(0);
@@ -158,6 +182,28 @@ export default function HomeScreen() {
   const prekiniTekRef = useRef<() => void>(() => {});
   const nadaljujTekRef = useRef<() => void>(() => {});
   const spremembaPovezaveRef = useRef<(povezan: boolean) => void>(() => {});
+
+  // ── The run on the lock screen ──
+  // Only from refs, so the 1s tick and the buttons there always send the latest.
+  const podatkiZaKartico = useCallback((): LiveRunStats => {
+    const zacetek = potRef.current[0];
+    const tukaj = zadnjiFixRef.current?.coords;
+    const isLoopClosed = isLoopReady(potRef.current);
+    return {
+      distanceLabel: razdaljaRef.current.toFixed(2),
+      durationLabel: oblikujTrajanje(trajanjeRef.current),
+      durationSeconds: trajanjeRef.current,
+      startedAtMs: zacetniCasRef.current ?? Date.now(),
+      paceLabel: oblikujTempo(razdaljaRef.current, trajanjeRef.current),
+      hexCount: steviloPrecrtanihPoljRef.current,
+      hint: describeLoop({
+        metersToStart: zacetek && tukaj ? distanceMeters(tukaj, zacetek) : 0,
+        isLoopClosed,
+        isOffline: brezPovezaveRef.current,
+      }).title,
+      isLoopClosed,
+    };
+  }, []);
 
   // ── Post-run modal ──
   const [prikaziModalObjave, setPrikaziModalObjave] = useState(false);
@@ -199,13 +245,16 @@ export default function HomeScreen() {
       getCurrentUser().then((u) => {
         if (u) setUporabnikId(u.id);
       });
-      getMyActiveGroup().then(setMojaSkupina);
+      getMyActiveGroup().then((skupina) => setMojaSkupina((prej) => keepSame(prej, skupina)));
       getCurrentUserStats().then((rezultat) => {
         const danes = new Date().toISOString().split('T')[0];
         setDuhTekZeUporabljenDanes(!!rezultat.success && rezultat.stats?.last_ghost_run_date === danes);
         if (rezultat.success && rezultat.stats) setMojiKovanci(rezultat.stats.coins ?? 0);
       });
-      getCurrentProfile().then((rezultat) => setJePremium(!!rezultat.profile?.is_premium));
+      getCurrentProfile().then((rezultat) => {
+        // Offline, what the phone remembers from above stays.
+        if (rezultat.profile) setJePremium(!!rezultat.profile.is_premium);
+      });
       // The Map tab, a new skin or a rival may have changed the tiles meanwhile.
       void osveziPolja();
     }, [osveziPolja]),
@@ -340,17 +389,12 @@ export default function HomeScreen() {
       const trajanjeSek = Math.floor((Date.now() - (zacetniCasRef.current ?? zacetniCas)) / 1000);
       setTrajanje(trajanjeSek);
       trajanjeRef.current = trajanjeSek;
-      showLiveRunNotification({
-        distanceLabel: razdaljaRef.current.toFixed(2),
-        durationLabel: oblikujTrajanje(trajanjeSek),
-        paceLabel: oblikujTempo(razdaljaRef.current, trajanjeSek),
-        hexCount: steviloPrecrtanihPoljRef.current,
-      });
+      showLiveRunNotification(podatkiZaKartico());
     }, 1000);
 
     // Show the notification immediately (don't wait for the timer's first
     // tick) so the lock-screen UI appears as soon as the run starts.
-    showLiveRunNotification({ distanceLabel: '0.00', durationLabel: '0:00', paceLabel: '0:00', hexCount: 0 });
+    showLiveRunNotification(podatkiZaKartico());
     const stopActionNarocnina = addStopRunActionListener(() => ustaviTekRef.current());
     const pauseActionNarocnina = addPauseRunActionListener(() => prekiniTekRef.current());
     const resumeActionNarocnina = addResumeRunActionListener(() => nadaljujTekRef.current());
@@ -376,15 +420,7 @@ export default function HomeScreen() {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       }
 
-      showLiveRunNotification(
-        {
-          distanceLabel: razdaljaRef.current.toFixed(2),
-          durationLabel: oblikujTrajanje(trajanjeRef.current),
-          paceLabel: oblikujTempo(razdaljaRef.current, trajanjeRef.current),
-          hexCount: novoStevilo,
-        },
-        { justCaptured: true },
-      );
+      showLiveRunNotification(podatkiZaKartico(), { justCaptured: true });
     };
 
     // What counts as movement is decided in services/gpsTracking.
@@ -398,7 +434,8 @@ export default function HomeScreen() {
         setRazdalja(razdaljaRef.current);
       }
       if (point) {
-        setPot((prej) => [...prej, point]);
+        potRef.current = [...potRef.current, point];
+        setPot(potRef.current);
         oznaciPoljeKotPrecrtano(point.latitude, point.longitude);
       }
     };
@@ -425,7 +462,7 @@ export default function HomeScreen() {
       resumeActionNarocnina.remove();
       dismissLiveRunNotification();
     };
-  }, [nacin, zacetniCas, sprejmiFix]);
+  }, [nacin, zacetniCas, sprejmiFix, podatkiZaKartico]);
 
   // ── Start run ──
   const zacniTek = useCallback(() => {
@@ -434,15 +471,16 @@ export default function HomeScreen() {
     razdaljaRef.current = 0;
     setTrajanje(0);
     trajanjeRef.current = 0;
-    setPot([]);
+    potRef.current = [];
     precrtanaPoljaRef.current = new Set();
     steviloPrecrtanihPoljRef.current = 0;
     setSteviloPrecrtanihPolj(0);
     sledRef.current = startTrack(zadnjiFixRef.current);
     if (sledRef.current.anchor) {
       const { latitude, longitude } = sledRef.current.anchor;
-      setPot([{ latitude, longitude }]);
+      potRef.current = [{ latitude, longitude }];
     }
+    setPot(potRef.current);
     setNacin('running');
     if (uporabnikId && getAppSettings().shareLiveRun) {
       const kanal = startTrackingRunning(uporabnikId);
@@ -456,8 +494,7 @@ export default function HomeScreen() {
         const preveriSkladbo = async () => {
           const skladba = await getCurrentlyPlayingTrack();
           const prejsnja = zadnjaSkladbaRef.current;
-          const seSpremenila = skladba?.name !== prejsnja?.name || skladba?.artist !== prejsnja?.artist;
-          if (seSpremenila) {
+          if (!jeIstaSkladba(skladba, prejsnja)) {
             zadnjaSkladbaRef.current = skladba;
             updateRunningTrack(kanal, uporabnikId, skladba);
           }
@@ -505,14 +542,7 @@ export default function HomeScreen() {
 
     setShranjevanje(true);
 
-    try {
-      const uporabnik = await getCurrentUser();
-      if (!uporabnik) {
-        showError('Your run wasn’t saved', 'Sign in and try again.');
-        setShranjevanje(false);
-        return;
-      }
-
+    const shraniTek = async () => {
       const tempo = calculatePace(razdalja, trajanje);
       const trajanjeInterval = secondsToInterval(trajanje);
 
@@ -535,7 +565,7 @@ export default function HomeScreen() {
       // doesn't change anything about how phone runs themselves are saved or claimed.
       const zacetekTekaUtc = new Date(zacetniCas ?? zdaj.getTime() - trajanje * 1000).toISOString();
 
-      const rezultat = await createRun({
+      const rezultat = await saveRun({
         title: `Run – ${zdaj.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`,
         run_date: localDateYmd(zdaj),
         run_time: casTekaOblikovan,
@@ -548,58 +578,47 @@ export default function HomeScreen() {
         is_ghost: duhTek,
       });
 
-      if (rezultat.success) {
-        if (rezultat.run) {
-          const koncniTek = rezultat.run;
-          // Territory is captured from the popup, by its Competitive switch.
-          const odpriModalObjave = () => {
-            // The previous popup may have been closed before its result arrived.
-            setZadnjiRezultatOzemlja(null);
-            setZasluzeniKovanci(coinsForDistance(koncniTek.distance_km));
-            setShranjenTek(koncniTek);
-            setPrikaziModalObjave(true);
-          };
-
-          const rezultatStatistike = await updateUserStatsAfterRun(koncniTek);
-          const noveDosezki =
-            rezultatStatistike.success && rezultatStatistike.stats
-              ? await checkAndAwardAchievements(koncniTek, rezultatStatistike.stats)
-              : [];
-          odpriModalObjave();
-          if (noveDosezki.length > 0) {
-            showSuccess(
-              noveDosezki.length === 1 ? 'New badge' : `${noveDosezki.length} new badges`,
-              noveDosezki.map((d) => d.title).join(', '),
-            );
-          }
-          void osveziNapredek();
-        }
-
-        if (rezultat.queued) {
-          showInfo(
-            'Saved on your phone',
-            'It uploads when you’re back online. You can then make it competitive in your runs, up to 24 hours after the run.',
+      if (rezultat === 'waiting') {
+        showInfo(
+          'Saved on your phone',
+          'It uploads by itself when you’re back online. You can then make it competitive in your runs, up to 24 hours after the run.',
+        );
+      } else {
+        // Territory is captured from the popup, by its Competitive switch.
+        // The previous popup may have been closed before its result arrived.
+        setZadnjiRezultatOzemlja(null);
+        setZasluzeniKovanci(coinsForDistance(rezultat.run.distance_km));
+        setShranjenTek(rezultat.run);
+        setPrikaziModalObjave(true);
+        if (rezultat.newBadges.length > 0) {
+          showSuccess(
+            rezultat.newBadges.length === 1 ? 'New badge' : `${rezultat.newBadges.length} new badges`,
+            rezultat.newBadges.map((d) => d.title).join(', '),
           );
         }
-
-        setRazdalja(0); setTrajanje(0); setPot([]); setZacetniCas(null);
-        sledRef.current = startTrack(null);
-        pavziranoRef.current = false;
-        pavzaZacetekRef.current = null;
-        setPavzirano(false);
-        setDuhTek(false);
-        precrtanaPoljaRef.current = new Set();
-        steviloPrecrtanihPoljRef.current = 0;
-        setSteviloPrecrtanihPolj(0);
-      } else {
-        Alert.alert('Your run wasn’t saved', rezultat.error || 'Something went wrong.');
+        void osveziNapredek();
       }
-    } catch (napaka) {
+
+      setRazdalja(0); setTrajanje(0); setPot([]); setZacetniCas(null);
+      sledRef.current = startTrack(null);
+      pavziranoRef.current = false;
+      pavzaZacetekRef.current = null;
+      setPavzirano(false);
+      setDuhTek(false);
+      precrtanaPoljaRef.current = new Set();
+      steviloPrecrtanihPoljRef.current = 0;
+      setSteviloPrecrtanihPolj(0);
+    };
+
+    await shraniTek().catch((napaka) => {
       console.error('Error stopping run:', napaka);
-      Alert.alert('Your run wasn’t saved', 'Something went wrong.');
-    } finally {
-      setShranjevanje(false);
-    }
+      // The run is still in memory until the next one starts.
+      Alert.alert('Your run wasn’t saved', napaka instanceof Error ? napaka.message : 'Something went wrong.', [
+        { text: 'Discard', style: 'destructive' },
+        { text: 'Try again', onPress: () => ustaviTekRef.current() },
+      ]);
+    });
+    setShranjevanje(false);
   }, [trajanje, razdalja, pot, barvaSled, duhTek, zacetniCas, osveziNapredek]);
 
   // ── Pause & resume run ──
@@ -614,15 +633,6 @@ export default function HomeScreen() {
     pavziranoRef.current = true;
     pavzaZacetekRef.current = Date.now();
     setPavzirano(true);
-    showLiveRunNotification(
-      {
-        distanceLabel: razdaljaRef.current.toFixed(2),
-        durationLabel: oblikujTrajanje(trajanjeRef.current),
-        paceLabel: oblikujTempo(razdaljaRef.current, trajanjeRef.current),
-        hexCount: steviloPrecrtanihPoljRef.current,
-      },
-      { paused: true },
-    );
   }, []);
 
   const koncajPavzo = useCallback(() => {
@@ -636,24 +646,21 @@ export default function HomeScreen() {
     pavziranoRef.current = false;
     setPavzirano(false);
     setLiveRunPlaybackState(false);
-    showLiveRunNotification({
-      distanceLabel: razdaljaRef.current.toFixed(2),
-      durationLabel: oblikujTrajanje(trajanjeRef.current),
-      paceLabel: oblikujTempo(razdaljaRef.current, trajanjeRef.current),
-      hexCount: steviloPrecrtanihPoljRef.current,
-    });
   }, []);
 
   const posodobiPavzo = useCallback(() => {
     if (rocnaPavzaRef.current || brezPovezaveRef.current) {
       zacniPavzo();
+      // Also when it was paused already: losing the internet changes what the card says.
+      showLiveRunNotification(podatkiZaKartico(), { paused: true });
       // The lock screen may already show "playing" after a Resume tap that has
       // to wait for the connection.
       setLiveRunPlaybackState(true);
     } else {
       koncajPavzo();
+      showLiveRunNotification(podatkiZaKartico());
     }
-  }, [zacniPavzo, koncajPavzo]);
+  }, [zacniPavzo, koncajPavzo, podatkiZaKartico]);
 
   const prekiniTek = useCallback(() => {
     rocnaPavzaRef.current = true;
@@ -677,21 +684,6 @@ export default function HomeScreen() {
     prekiniTekRef.current = prekiniTek;
     nadaljujTekRef.current = nadaljujTek;
   }, [ustaviTek, prekiniTek, nadaljujTek, obSpremembiPovezave]);
-
-  // ── Formatters ──
-  const oblikujTrajanje = (sekunde: number): string => {
-    const ure = Math.floor(sekunde / 3600);
-    const minute = Math.floor((sekunde % 3600) / 60);
-    const sek = sekunde % 60;
-    if (ure > 0) return `${ure}:${minute.toString().padStart(2, '0')}:${sek.toString().padStart(2, '0')}`;
-    return `${minute}:${sek.toString().padStart(2, '0')}`;
-  };
-
-  const oblikujTempo = (razdKm: number, trajSek: number): string => {
-    if (razdKm === 0 || trajSek === 0) return '0:00';
-    const sekNaKm = trajSek / razdKm;
-    return `${Math.floor(sekNaKm / 60)}:${Math.floor(sekNaKm % 60).toString().padStart(2, '0')}`;
-  };
 
   const poljaNaKarti = useMemo(
     () => toTilesMessage(tiles, { userId: uporabnikId || null, groupId: mojaSkupina?.group_id ?? null }),
@@ -774,7 +766,7 @@ export default function HomeScreen() {
         />
       ) : (
         <RunIdle
-          week={napredek && getMyWeek(napredek, localDateYmd(new Date()))}
+          week={napredek && getMyWeek(napredek, danes)}
           coins={mojiKovanci}
           group={mojaSkupina}
           isGhost={duhTek}

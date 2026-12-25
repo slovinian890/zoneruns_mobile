@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Polygon, Rect, Stop } from 'react-native-svg';
 
@@ -8,6 +8,7 @@ import type { Look } from '@/components/profile/customize-look';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar } from '@/components/ui/avatar';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { Pressable } from '@/components/ui/pressable';
 import { FRAME_SCALE, NO_FRAME } from '@/constants/avatar-frames';
 import { BANNER_THEME_COLORS } from '@/constants/banner-themes';
 import { HEX_SKIN_STOPS } from '@/constants/hex-skins';

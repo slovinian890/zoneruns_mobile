@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { useMyGroup } from '@/hooks/use-my-group';
 import { useMyRank } from '@/hooks/use-my-rank';

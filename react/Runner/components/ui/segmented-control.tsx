@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { LayoutChangeEvent, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { LayoutChangeEvent, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, Easing } from 'react-native-reanimated';
 import * as Haptics from '@/services/haptics';
 
 import { ThemedText } from '@/components/themed-text';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 
 const EASE_IN_OUT = Easing.bezier(0.77, 0, 0.175, 1);

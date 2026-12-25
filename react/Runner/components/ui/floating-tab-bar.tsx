@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from '@/services/haptics';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withSpring } from 'react-native-reanimated';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 
 import { ThemedText } from '@/components/themed-text';
 import { NotificationBadge } from '@/components/ui/notification-badge';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, Shadows, Spacing } from '@/constants/theme';
 
 const TAB_COLOR = '#B4B4BA';
@@ -102,15 +103,42 @@ function LiquidPill({ slotWidth, index }: { slotWidth: number; index: number }) 
     right.set(withSpring(nextRight, movingRight ? lead : trail));
   }, [center, index, left, right, slotWidth]);
 
-  const style = useAnimatedStyle(() => {
+  const shape = useDerivedValue(() => {
     const width = Math.max(PILL_WIDTH * 0.7, right.get() - left.get());
     // Same amount of liquid: the further it stretches, the thinner it gets.
     const stretch = Math.max(0, width - PILL_WIDTH);
-    const height = PILL_HEIGHT * (1 - Math.min(0.5, stretch / 220));
-    return { left: left.get(), width, height, top: PILL_CENTER_Y - height / 2 };
+    return { left: left.get(), width, thickness: 1 - Math.min(0.5, stretch / 220) };
   });
 
-  return <Animated.View pointerEvents="none" style={[styles.pill, style]} />;
+  // Two round ends and a middle that are only moved and scaled. Changing the size
+  // of one pill would lay the screen out again on every frame of a tab switch.
+  const startStyle = useAnimatedStyle(() => {
+    const { left: x, thickness } = shape.get();
+    return { transform: [{ translateX: x + (PILL_HEIGHT * (thickness - 1)) / 2 }, { scale: thickness }] };
+  });
+  const endStyle = useAnimatedStyle(() => {
+    const { left: x, width, thickness } = shape.get();
+    return { transform: [{ translateX: x + width - (PILL_HEIGHT * (thickness + 1)) / 2 }, { scale: thickness }] };
+  });
+  const middleStyle = useAnimatedStyle(() => {
+    const { left: x, width, thickness } = shape.get();
+    const length = width - PILL_HEIGHT * thickness;
+    return {
+      transform: [
+        { translateX: x + width / 2 - PILL_WIDTH / 2 },
+        { scaleX: length / PILL_WIDTH },
+        { scaleY: thickness },
+      ],
+    };
+  });
+
+  return (
+    <View pointerEvents="none" style={styles.pill}>
+      <Animated.View style={[styles.pillEnd, startStyle]} />
+      <Animated.View style={[styles.pillMiddle, middleStyle]} />
+      <Animated.View style={[styles.pillEnd, endStyle]} />
+    </View>
+  );
 }
 
 /**
@@ -208,7 +236,20 @@ const styles = StyleSheet.create({
   },
   pill: {
     position: 'absolute',
+    left: 0,
+    top: PILL_CENTER_Y - PILL_HEIGHT / 2,
+  },
+  pillEnd: {
+    position: 'absolute',
+    width: PILL_HEIGHT,
+    height: PILL_HEIGHT,
     borderRadius: PILL_HEIGHT / 2,
+    backgroundColor: AuroraColors.chromeRaised,
+  },
+  pillMiddle: {
+    position: 'absolute',
+    width: PILL_WIDTH,
+    height: PILL_HEIGHT,
     backgroundColor: AuroraColors.chromeRaised,
   },
   label: {

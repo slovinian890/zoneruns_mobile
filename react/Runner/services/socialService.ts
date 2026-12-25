@@ -604,7 +604,7 @@ export const getFollowingCount = async (userId: string): Promise<number> => {
 export const getFollowers = async (
   userId: string,
   pagination: PaginationParams = {}
-): Promise<PaginatedResponse<Profile>> => {
+): Promise<PaginatedResponse<Profile> & { error?: string }> => {
   const { page = 1, limit = 20 } = pagination;
   const offset = (page - 1) * limit;
 
@@ -619,7 +619,7 @@ export const getFollowers = async (
 
     if (error) {
       console.error('Get followers error:', error);
-      return { data: [], count: 0, page, limit, hasMore: false };
+      return { data: [], count: 0, page, limit, hasMore: false, error: error.message };
     }
 
     const profiles = (data ?? []).map(f => f.follower as unknown as Profile);
@@ -634,7 +634,7 @@ export const getFollowers = async (
     };
   } catch (error) {
     console.error('Get followers error:', error);
-    return { data: [], count: 0, page, limit, hasMore: false };
+    return { data: [], count: 0, page, limit, hasMore: false, error: 'Could not load followers' };
   }
 };
 
@@ -644,7 +644,7 @@ export const getFollowers = async (
 export const getFollowing = async (
   userId: string,
   pagination: PaginationParams = {}
-): Promise<PaginatedResponse<Profile>> => {
+): Promise<PaginatedResponse<Profile> & { error?: string }> => {
   const { page = 1, limit = 20 } = pagination;
   const offset = (page - 1) * limit;
 
@@ -659,7 +659,7 @@ export const getFollowing = async (
 
     if (error) {
       console.error('Get following error:', error);
-      return { data: [], count: 0, page, limit, hasMore: false };
+      return { data: [], count: 0, page, limit, hasMore: false, error: error.message };
     }
 
     const profiles = (data ?? []).map(f => f.following as unknown as Profile);
@@ -674,7 +674,7 @@ export const getFollowing = async (
     };
   } catch (error) {
     console.error('Get following error:', error);
-    return { data: [], count: 0, page, limit, hasMore: false };
+    return { data: [], count: 0, page, limit, hasMore: false, error: 'Could not load following' };
   }
 };
 

@@ -1,10 +1,6 @@
-import { supabase, Run, CreateRunInput, UpdateRunInput, PaginationParams, PaginatedResponse } from './supabase';
-import { offlineQueue } from './offlineQueue';
+import { supabase, Run, UpdateRunInput, PaginationParams, PaginatedResponse } from './supabase';
 import { getCurrentUser } from './authService';
 import type { RunSummary } from './runProgress';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
-const LOCAL_RUNS_KEY = '@runner:local_runs';
 
 // ============================================
 // HELPER FUNCTIONS
@@ -66,55 +62,6 @@ export const localDateYmd = (date: Date): string =>
 // ============================================
 // RUN CRUD OPERATIONS
 // ============================================
-
-/**
- * Create a new run
- * If offline, queues the run for later sync
- */
-export const createRun = async (input: CreateRunInput): Promise<{ success: boolean; run?: Run; error?: string; queued?: boolean }> => {
-  try {
-    const user = await getCurrentUser();
-    if (!user) {
-      return { success: false, error: 'User not authenticated' };
-    }
-
-    const runData = {
-      user_id: user.id,
-      ...input,
-    };
-
-    const { data, error } = await supabase
-      .from('runs')
-      .insert(runData)
-      .select()
-      .single();
-
-    if (error) {
-      // If offline or network error, queue the run
-      if (error.message.includes('network') || error.message.includes('fetch')) {
-        const localId = await saveRunLocally(runData);
-        await offlineQueue.enqueue('CREATE_RUN', { ...runData, localId });
-        return { success: true, queued: true };
-      }
-      return { success: false, error: error.message };
-    }
-
-    return { success: true, run: data };
-  } catch (error) {
-    console.error('Create run error:', error);
-    
-    // Queue for offline sync
-    const user = await getCurrentUser();
-    if (user) {
-      const runData = { user_id: user.id, ...input };
-      const localId = await saveRunLocally(runData);
-      await offlineQueue.enqueue('CREATE_RUN', { ...runData, localId });
-      return { success: true, queued: true };
-    }
-    
-    return { success: false, error: 'An unexpected error occurred' };
-  }
-};
 
 /** Enough for a daily streak of more than a year. */
 const RUN_SUMMARY_LIMIT = 400;
@@ -305,101 +252,3 @@ export const deleteRun = async (runId: string): Promise<{ success: boolean; erro
     return { success: false, error: 'An unexpected error occurred' };
   }
 };
-
-// ============================================
-// OFFLINE SUPPORT
-// ============================================
-
-/**
- * Save a run locally when offline
- */
-const saveRunLocally = async (runData: CreateRunInput & { user_id: string }): Promise<string> => {
-  try {
-    const localId = `local_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-    const localRuns = await getLocalRuns();
-    
-    localRuns.push({
-      ...runData,
-      id: localId,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    } as Run);
-    
-    await AsyncStorage.setItem(LOCAL_RUNS_KEY, JSON.stringify(localRuns));
-    return localId;
-  } catch (error) {
-    console.error('Error saving run locally:', error);
-    throw error;
-  }
-};
-
-/**
- * Get locally stored runs (pending sync)
- */
-export const getLocalRuns = async (): Promise<Run[]> => {
-  try {
-    const data = await AsyncStorage.getItem(LOCAL_RUNS_KEY);
-    return data ? JSON.parse(data) : [];
-  } catch (error) {
-    console.error('Error getting local runs:', error);
-    return [];
-  }
-};
-
-/**
- * Remove a local run after successful sync
- */
-export const removeLocalRun = async (localId: string): Promise<void> => {
-  try {
-    const localRuns = await getLocalRuns();
-    const filtered = localRuns.filter(run => run.id !== localId);
-    await AsyncStorage.setItem(LOCAL_RUNS_KEY, JSON.stringify(filtered));
-  } catch (error) {
-    console.error('Error removing local run:', error);
-  }
-};
-
-/**
- * Get all runs (including local unsynced runs)
- */
-export const getAllRunsIncludingLocal = async (pagination?: PaginationParams): Promise<PaginatedResponse<Run>> => {
-  const [serverRuns, localRuns] = await Promise.all([
-    getUserRuns(undefined, pagination),
-    getLocalRuns(),
-  ]);
-
-  // Combine and sort by date (local runs first as they're more recent)
-  const allRuns = [...localRuns, ...serverRuns.data];
-  
-  return {
-    ...serverRuns,
-    data: allRuns,
-    count: serverRuns.count + localRuns.length,
-  };
-};
-
-// ============================================
-// REGISTER OFFLINE HANDLERS
-// ============================================
-
-// Register the handler for creating runs when coming back online
-offlineQueue.registerHandler('CREATE_RUN', async (payload: CreateRunInput & { user_id: string; localId?: string }) => {
-  const { localId, ...runData } = payload;
-  
-  const { data, error } = await supabase
-    .from('runs')
-    .insert(runData)
-    .select()
-    .single();
-
-  if (error) {
-    return { success: false, error: error.message };
-  }
-
-  // Remove local copy after successful sync
-  if (localId) {
-    await removeLocalRun(localId);
-  }
-
-  return { success: true };
-});

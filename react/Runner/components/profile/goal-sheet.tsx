@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -7,6 +7,7 @@ import { PillButton } from '@/components/profile/pill-button';
 import { ThemedText } from '@/components/themed-text';
 import { DragDismissSheet } from '@/components/ui/drag-dismiss-sheet';
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import * as Haptics from '@/services/haptics';
 import { updateWeeklyGoal } from '@/services/statsService';

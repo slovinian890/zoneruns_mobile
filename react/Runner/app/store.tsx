@@ -8,7 +8,7 @@
  * it's loaded again whenever the store credits something (entitlementVersion).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -26,6 +26,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { CoinPill } from '@/components/ui/coin-pill';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Pressable } from '@/components/ui/pressable';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { PRIVACY_URL, TERMS_URL } from '@/constants/store-products';

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Keyboard, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ViewShot from 'react-native-view-shot';
 
@@ -7,6 +7,7 @@ import { HeroPostCard, type HeroMoment } from '@/components/heroes/hero-post-car
 import { ThemedText } from '@/components/themed-text';
 import { DragDismissSheet } from '@/components/ui/drag-dismiss-sheet';
 import { Input } from '@/components/ui/input';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { useExportResolution } from '@/hooks/use-export-resolution';
 import { createPost, uploadPostImage } from '@/services/socialService';
@@ -36,6 +37,12 @@ interface HeroPostSheetProps {
   onClose: () => void;
 }
 
+async function capture(card: ViewShot | null): Promise<string> {
+  const pictureUri = await card?.capture?.();
+  if (!pictureUri) throw new Error('The card could not be captured');
+  return pictureUri;
+}
+
 /** Offers to post a new or maxed-out hero to the feed. Dragging it down skips it. */
 export function HeroPostSheet({ moment, onClose }: HeroPostSheetProps) {
   const insets = useSafeAreaInsets();
@@ -57,17 +64,15 @@ export function HeroPostSheet({ moment, onClose }: HeroPostSheetProps) {
     Keyboard.dismiss();
     setIsPosting(true);
     try {
-      const pictureUri = await cardRef.current?.capture?.();
-      if (!pictureUri) throw new Error('The card could not be captured');
+      const pictureUri = await capture(cardRef.current);
       await postPicture(pictureUri, headline(shown), caption);
       onClose();
       showSuccess('Posted to Feed');
     } catch (error) {
       console.error('Error posting hero:', error);
       showError(`${shown.hero.name} wasn’t posted`, 'Check your internet and try again.');
-    } finally {
-      setIsPosting(false);
     }
+    setIsPosting(false);
   };
 
   return (

@@ -16,6 +16,10 @@ export interface AppSettings {
   countdownSeconds: CountdownSeconds;
   keepScreenOn: boolean;
   attackAlerts: boolean;
+  /** Pushes for direct messages and group chats. */
+  messageAlerts: boolean;
+  /** Pushes for new followers, reactions and comments. */
+  socialAlerts: boolean;
   /** Friends see the live "running now" badge (and Spotify track) during a run. */
   shareLiveRun: boolean;
   haptics: boolean;
@@ -26,6 +30,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   countdownSeconds: 0,
   keepScreenOn: true,
   attackAlerts: true,
+  messageAlerts: true,
+  socialAlerts: true,
   shareLiveRun: true,
   haptics: true,
   movingBackground: true,
@@ -59,7 +65,15 @@ export function parseAppSettings(raw: string | null): AppSettings {
   const countdown = COUNTDOWN_OPTIONS.find((option) => option === countdownSeconds);
   if (countdown !== undefined) settings.countdownSeconds = countdown;
 
-  for (const key of ['keepScreenOn', 'attackAlerts', 'shareLiveRun', 'haptics', 'movingBackground'] as const) {
+  for (const key of [
+    'keepScreenOn',
+    'attackAlerts',
+    'messageAlerts',
+    'socialAlerts',
+    'shareLiveRun',
+    'haptics',
+    'movingBackground',
+  ] as const) {
     const value = switches[key];
     if (typeof value === 'boolean') settings[key] = value;
   }

@@ -8,6 +8,7 @@ import { AuroraColors } from '@/constants/theme';
 import type { WatchRuns } from '@/hooks/use-watch-runs';
 import { connectSpotify, disconnectSpotify, isSpotifyConnected } from '@/services/spotifyService';
 import { showError } from '@/services/toast';
+import { whileBusy } from '@/services/whileBusy';
 
 interface ProfileMenuProps {
   watchRuns: WatchRuns;
@@ -26,14 +27,11 @@ function useSpotifyConnection() {
   );
 
   const connect = async () => {
-    setBusy(true);
-    try {
+    await whileBusy(setBusy, async () => {
       const { success, error } = await connectSpotify();
       if (success) setConnected(true);
       else if (error !== 'canceled') showError('Spotify isn’t connected', error || 'Try again in a moment.');
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const disconnect = async () => {

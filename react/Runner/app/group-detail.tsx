@@ -1,4 +1,4 @@
-import { StyleSheet, View, TouchableOpacity, Alert, ScrollView, Share } from 'react-native';
+import { StyleSheet, View, Alert, ScrollView, Share } from 'react-native';
 import { useState, useCallback } from 'react';
 import { ThemedView } from '@/components/themed-view';
 import { RunnerAvatar, RunnerName } from '@/components/runner-look';
@@ -8,6 +8,7 @@ import { ScreenHeader } from '@/components/ui/screen-header';
 import { SkeletonPage } from '@/components/ui/skeleton';
 import { Colors, Spacing, BorderRadius, AuroraColors } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { TouchableOpacity } from '@/components/ui/pressable';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import {
   getGroup,
@@ -40,15 +41,9 @@ export default function GroupDetailScreen() {
   // see set_active_group / migrations/017_clan_hex_warfare.sql.
   const [mojAktivniKlan, setMojAktivniKlan] = useState<MyActiveGroup | null>(null);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (groupId) naloziPodatke();
-    }, [groupId])
-  );
-
-  const naloziPodatke = async () => {
+  const naloziPodatke = useCallback(async () => {
     if (!groupId) return;
-    try {
+    const nalozi = async () => {
       const [uporabnik, rezultatSkupine, statistikaClanov, aktivniKlan] = await Promise.all([
         getCurrentUser(),
         getGroup(groupId),
@@ -59,12 +54,16 @@ export default function GroupDetailScreen() {
       if (rezultatSkupine.success && rezultatSkupine.group) setSkupina(rezultatSkupine.group);
       setClani(statistikaClanov);
       setMojAktivniKlan(aktivniKlan);
-    } catch (napaka) {
-      console.error('Error loading group:', napaka);
-    } finally {
-      setNalaganje(false);
-    }
-  };
+    };
+    await nalozi().catch((napaka) => console.error('Error loading group:', napaka));
+    setNalaganje(false);
+  }, [groupId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      naloziPodatke();
+    }, [naloziPodatke])
+  );
 
   const jeLastnik = !!skupina && !!trenutniUporabnikId && skupina.created_by === trenutniUporabnikId;
   const jeClan = !!trenutniUporabnikId && clani.some((c) => c.user_id === trenutniUporabnikId);

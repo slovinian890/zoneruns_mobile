@@ -53,17 +53,16 @@ export function ShareProfileSheet({ visible, card, onClose }: ShareProfileSheetP
   const share = async () => {
     setBusyWith('share');
     try {
-      if (!(await Sharing.isAvailableAsync())) {
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(await capture(), { mimeType: 'image/png', dialogTitle: 'Share your profile' });
+      } else {
         showError('This phone can’t share pictures');
-        return;
       }
-      await Sharing.shareAsync(await capture(), { mimeType: 'image/png', dialogTitle: 'Share your profile' });
     } catch (error) {
       console.error('Error sharing profile:', error);
       showError('Your profile wasn’t shared', 'Try again in a moment.');
-    } finally {
-      setBusyWith(null);
     }
+    setBusyWith(null);
   };
 
   const post = async () => {
@@ -75,9 +74,8 @@ export function ShareProfileSheet({ visible, card, onClose }: ShareProfileSheetP
     } catch (error) {
       console.error('Error posting profile:', error);
       showError('Your profile wasn’t posted', 'Check your internet and try again.');
-    } finally {
-      setBusyWith(null);
     }
+    setBusyWith(null);
   };
 
   return (

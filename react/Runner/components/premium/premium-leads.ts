@@ -1,5 +1,7 @@
 import type { IconSymbolName } from '@/components/ui/icon-symbol';
 import type { PremiumLead } from '@/services/premiumRequest';
+import { TILE_DAYS } from '@/services/tileClocks';
+import { TILE_PRICE_FROM } from '@/services/tileShop';
 
 interface PremiumPerk {
   /** The lead that already shows it, or 'badge', which no lock is about. */
@@ -17,6 +19,8 @@ const PERKS: PremiumPerk[] = [
   { key: 'frames', icon: 'sparkles', name: 'Photo frames' },
   { key: 'skins', icon: 'hexagon.fill', name: 'Tile skins' },
   { key: 'groups', icon: 'person.2.fill', name: 'Groups of 40' },
+  { key: 'clock', icon: 'clock.fill', name: 'Tiles last longer' },
+  { key: 'tiles', icon: 'coins.fill', name: 'Buy free tiles' },
 ];
 
 /** What else comes with Premium, next to what was tapped. The popup shows tile skins when nothing was. */
@@ -74,6 +78,18 @@ export function leadWords(lead?: PremiumLead, pick?: string, coins?: number): Le
         text: 'Twice as many as now, in every group you make.',
         freeWay: 'Make it for 20',
         unlocked: { title: 'Your group gets 40 places', text: 'Welcome to Premium.' },
+      };
+    case 'clock':
+      return {
+        title: 'Twice the time for every tile',
+        text: `Your tiles keep their level for ${TILE_DAYS.premium} days without a run, not ${TILE_DAYS.free}.`,
+        unlocked: { title: `Your tiles now have ${TILE_DAYS.premium} days`, text: 'Welcome to Premium.' },
+      };
+    case 'tiles':
+      return {
+        title: 'Fill the gaps in your land',
+        text: `Buy free tiles next to yours with your coins, from ${TILE_PRICE_FROM} each.`,
+        unlocked: { title: 'You can now buy tiles', text: 'Welcome to Premium.' },
       };
     default:
       return { title: 'Do more with Premium', text: 'Your tiles in gold, and all of this:', unlocked: WELCOME };

@@ -35,7 +35,7 @@ export function formatWayBack(meters: number): string {
   return meters >= 950 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters / 10) * 10} m`;
 }
 
-function describeLoop({ metersToStart, isLoopClosed, isOffline }: Pick<RunLiveProps, 'metersToStart' | 'isLoopClosed' | 'isOffline'>): {
+export function describeLoop({ metersToStart, isLoopClosed, isOffline }: Pick<RunLiveProps, 'metersToStart' | 'isLoopClosed' | 'isOffline'>): {
   icon: IconSymbolName;
   title: string;
   text: string;

@@ -1,4 +1,4 @@
-import { StyleSheet, View, TouchableOpacity, Alert, KeyboardAvoidingView, Platform, Animated as RNAnimated, Image, Linking } from 'react-native';
+import { StyleSheet, View, Alert, KeyboardAvoidingView, Platform, Animated as RNAnimated, Image, Linking } from 'react-native';
 import { useState, useRef, useEffect } from 'react';
 import { router } from 'expo-router';
 import * as AppleAuthentication from 'expo-apple-authentication';
@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { GoogleSignInButton } from '@/components/ui/google-signin-button';
 import { Spacing, AuroraColors } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { TouchableOpacity } from '@/components/ui/pressable';
 import { signIn, signUp, signInWithApple, signInWithGoogle } from '@/services/authService';
 import { updateProfile } from '@/services/profileService';
 import { PRIVACY_URL, TERMS_URL } from '@/constants/store-products';

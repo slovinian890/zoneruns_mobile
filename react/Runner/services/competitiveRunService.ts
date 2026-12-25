@@ -7,7 +7,7 @@
 
 import { supabase, ClaimTerritoryResult, Run } from './supabase';
 import { claimTerritoryFromRun, getWeakenedLevels, territoryResultMessage } from './territoryService';
-import { getPlaceLabel, notifyAttackVictims } from './notificationsService';
+import { getPlaceLabel } from './notificationsService';
 
 /** How long after a run it can still be switched on. Same as claim_territory_from_run's limit. */
 export const COMPETITIVE_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -50,15 +50,11 @@ export async function getCompetitiveAllowance(localDateYmd: string): Promise<Com
   }
 }
 
-/** Captures the run's territory and alerts anyone who lost zones to it. */
+/** Captures the run's territory. The server alerts everyone whose tiles it took or weakened. */
 export async function makeRunCompetitive(run: Run): Promise<ClaimTerritoryResult> {
   const start = run.route_data?.startLocation ?? run.route_data?.coordinates[0] ?? null;
   const result = await claimTerritoryFromRun(run.id, await getPlaceLabel(start));
 
-  // The victims' in-app alert already exists in the database; this only adds the push.
-  if (result.success && (result.stolen?.length ?? 0) > 0) {
-    void notifyAttackVictims(run.id);
-  }
   if (result.success && result.weakened_count) {
     return { ...result, weakened_levels: await getWeakenedLevels(run.id, run.user_id) };
   }

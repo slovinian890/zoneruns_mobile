@@ -12,10 +12,12 @@ import { AmbientBackgroundProvider } from '@/components/ambient-background';
 import { AttackAlertProvider } from '@/components/attack-alert-provider';
 import { DailyLoginProvider } from '@/components/daily-login-provider';
 import { NotificationBadgesProvider } from '@/components/notification-badges-provider';
+import { PushProvider } from '@/components/push-provider';
 import { StoreProvider } from '@/components/store-provider';
 import { MapPicturePainter } from '@/components/feed/map-picture-painter';
 import { ToastHost } from '@/components/ui/toast-host';
 import { AuroraColors } from '@/constants/theme';
+import { startUploadingRuns } from '@/services/runUpload';
 // Registers the background-location task at module load, before any
 // screen mounts — required so Android/iOS can wake it while backgrounded.
 import '@/services/locationTask';
@@ -83,26 +85,7 @@ function AppStack() {
 }
 
 export default function RootLayout() {
-  useEffect(() => {
-    // Initialize offline queue on app start (lazy load to prevent blocking)
-    const initOfflineQueue = async () => {
-      try {
-        const { offlineQueue } = await import('@/services/offlineQueue');
-        await offlineQueue.init();
-      } catch (error) {
-        console.error('Failed to initialize offline queue:', error);
-      }
-    };
-    
-    initOfflineQueue();
-
-    // Cleanup on unmount
-    return () => {
-      import('@/services/offlineQueue').then(({ offlineQueue }) => {
-        offlineQueue.cleanup();
-      }).catch(() => {});
-    };
-  }, []);
+  useEffect(startUploadingRuns, []);
 
   return (
     <GestureHandlerRootView style={styles.root}>
@@ -113,13 +96,15 @@ export default function RootLayout() {
             <AuthGuard>
               <DailyLoginProvider>
                 <StoreProvider>
-                  <AttackAlertProvider>
-                    <NotificationBadgesProvider>
-                      <AppStack />
-                      <ToastHost />
-                      <StatusBar style="light" />
-                    </NotificationBadgesProvider>
-                  </AttackAlertProvider>
+                  <PushProvider>
+                    <AttackAlertProvider>
+                      <NotificationBadgesProvider>
+                        <AppStack />
+                        <ToastHost />
+                        <StatusBar style="light" />
+                      </NotificationBadgesProvider>
+                    </AttackAlertProvider>
+                  </PushProvider>
                 </StoreProvider>
               </DailyLoginProvider>
             </AuthGuard>

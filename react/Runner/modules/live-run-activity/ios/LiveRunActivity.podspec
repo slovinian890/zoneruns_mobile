@@ -3,7 +3,7 @@ require 'json'
 package = JSON.parse(File.read(File.join(__dir__, '..', 'package.json')))
 
 Pod::Spec.new do |s|
-  s.name           = 'LiveRunNowPlaying'
+  s.name           = 'LiveRunActivity'
   s.version        = package['version']
   s.summary        = package['description']
   s.description    = package['description']
@@ -16,6 +16,8 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
+  # The app also runs on iPhones from before Live Activities (iOS 16).
+  s.weak_frameworks = 'ActivityKit'
 
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',

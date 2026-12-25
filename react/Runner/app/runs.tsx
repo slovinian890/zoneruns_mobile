@@ -14,7 +14,9 @@ import { SearchBar } from '@/components/ui/search-bar';
 import { SkeletonPage } from '@/components/ui/skeleton';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { useMyProgress } from '@/hooks/use-my-progress';
+import { usePendingRuns } from '@/hooks/use-pending-runs';
 import { useRunCards } from '@/hooks/use-run-cards';
+import { useToday } from '@/hooks/use-today';
 import {
   compareWithLastMonth,
   formatKm,
@@ -24,11 +26,14 @@ import {
   nameRun,
   type RunSummary,
 } from '@/services/runProgress';
-import { localDateYmd } from '@/services/runsService';
+import type { PendingRun } from '@/services/pendingRuns';
 import type { RunCard } from '@/services/supabase';
+import { uploadPendingRuns } from '@/services/runUpload';
 
 /** How many more runs get their picture and tiles each time the end of the list comes near. */
 const PAGE = 30;
+
+const NO_RUNS: RunSummary[] = [];
 
 interface MonthCardProps {
   runs: RunSummary[];
@@ -66,15 +71,52 @@ function MonthCard({ runs, cards, today }: MonthCardProps) {
   );
 }
 
+const toCard = ({ route_data, distance_km, duration, pace, run_date, run_time }: PendingRun): RunCard => ({
+  route: route_data?.coordinates.map(({ latitude, longitude }) => [longitude, latitude]) ?? null,
+  center: null,
+  tiles: [],
+  captured: 0,
+  weakened: 0,
+  cleared: 0,
+  rankRuns: null,
+  groupName: null,
+  run: { distance_km, duration: duration ?? null, pace: pace ?? null, run_date, run_time: run_time ?? null, trail_color: route_data?.trailColor },
+});
+
+/** The runs that are still only on this phone. */
+function WaitingRuns({ runs, today }: { runs: PendingRun[]; today: string }) {
+  const rows = useMemo(
+    () =>
+      runs.map((run) => ({
+        card: toCard(run),
+        run: { ...run, title: run.title ?? null, run_time: run.run_time ?? null, duration: run.duration ?? null },
+      })),
+    [runs],
+  );
+  return (
+    <View>
+      <ThemedText type="bodySmall" variant="secondary" style={styles.week} accessibilityRole="header">
+        On this phone
+      </ThemedText>
+      <ThemedText type="bodySmall" variant="secondary" style={styles.waitingHint}>
+        {runs.length === 1 ? 'It uploads' : 'They upload'} by {runs.length === 1 ? 'itself' : 'themselves'} when you’re online.
+      </ThemedText>
+      {rows.map(({ run, card }) => <RunRow key={run.id} run={run} card={card} today={today} />)}
+    </View>
+  );
+}
+
 /** Every run you've made, newest first. */
 export default function RunsScreen() {
   useAmbientVariant('focus');
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const today = localDateYmd(new Date());
+  const today = useToday();
 
   const { progress, hasFailed, reload } = useMyProgress();
-  const runs = progress?.runs;
+  const waiting = usePendingRuns(reload);
+  // Offline there may be nothing to show but the runs that wait.
+  const runs = progress?.runs ?? (waiting.length > 0 ? NO_RUNS : undefined);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [search, setSearch] = useState('');
@@ -94,6 +136,7 @@ export default function RunsScreen() {
   const refresh = async () => {
     setIsRefreshing(true);
     forget();
+    await uploadPendingRuns();
     await reload();
     setIsRefreshing(false);
   };
@@ -127,7 +170,7 @@ export default function RunsScreen() {
         ) : (
           <SkeletonPage />
         )
-      ) : runs.length === 0 ? (
+      ) : runs.length === 0 && waiting.length === 0 ? (
         <EmptyState icon="figure.run" title="No runs yet" subtitle="Your first run shows up here." ctaLabel="Start a run" onPressCta={() => router.dismissTo('/(tabs)')} />
       ) : (
         <SectionList
@@ -140,9 +183,18 @@ export default function RunsScreen() {
             </ThemedText>
           )}
           stickySectionHeadersEnabled={false}
-          ListHeaderComponent={search.trim() ? null : <MonthCard runs={runs} cards={cards} today={today} />}
+          ListHeaderComponent={
+            search.trim() ? null : (
+              <>
+                {runs.length > 0 && <MonthCard runs={runs} cards={cards} today={today} />}
+                {waiting.length > 0 && <WaitingRuns runs={waiting} today={today} />}
+              </>
+            )
+          }
           ListEmptyComponent={
-            <ThemedText type="body" variant="secondary" style={styles.nothing}>No run has that in its name.</ThemedText>
+            search.trim() ? (
+              <ThemedText type="body" variant="secondary" style={styles.nothing}>No run has that in its name.</ThemedText>
+            ) : null
           }
           onEndReached={() => setPictures((shown) => Math.min(shown + PAGE, Math.max(shown, found.length)))}
           onEndReachedThreshold={1}
@@ -164,5 +216,6 @@ const styles = StyleSheet.create({
   monthKm: { fontSize: 38, lineHeight: 46, fontWeight: '700', letterSpacing: -1, fontVariant: ['tabular-nums'] },
   monthFacts: { marginLeft: 'auto' },
   week: { marginTop: Spacing.md, marginBottom: 2, marginHorizontal: Spacing.md, fontWeight: '600' },
+  waitingHint: { marginHorizontal: Spacing.md },
   nothing: { textAlign: 'center', padding: Spacing.xl },
 });

@@ -1,10 +1,11 @@
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Switch, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 
 import { RunTeamPicker } from '@/components/run/run-team-picker';
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import {
   competitiveFailureMessage,
@@ -17,9 +18,9 @@ import {
   undoCompetitiveRun,
   type CompetitiveAllowance,
 } from '@/services/competitiveRunService';
+import { useToday } from '@/hooks/use-today';
 import { getMyActiveGroup, getMyGroups } from '@/services/groupsService';
 import * as Haptics from '@/services/haptics';
-import { localDateYmd } from '@/services/runsService';
 import type { ClaimTerritoryResult, GroupWithRole, Run } from '@/services/supabase';
 import { territoryResultMessage } from '@/services/territoryService';
 import { showError, showSuccess } from '@/services/toast';
@@ -40,6 +41,7 @@ interface CompetitiveToggleProps {
  * `key={run.id}` when the parent stays mounted between runs.
  */
 export function CompetitiveToggle({ run, onCounted, onTeamChanged, onOpenPaywall }: CompetitiveToggleProps) {
+  const today = useToday();
   const [counted, setCounted] = useState(() => isCompetitiveRun(run));
   const [saving, setSaving] = useState(false);
   const [allowance, setAllowance] = useState<CompetitiveAllowance | null>(null);
@@ -133,7 +135,7 @@ export function CompetitiveToggle({ run, onCounted, onTeamChanged, onOpenPaywall
       ? groupName
         ? `This run counts for you and ${groupName}.`
         : 'This run counts.'
-      : competitiveHint(allowance, run.run_date === localDateYmd(new Date()), groupName, hasTeam);
+      : competitiveHint(allowance, run.run_date === today, groupName, hasTeam);
 
   return (
     <View style={[styles.card, counted && styles.cardCounted]}>

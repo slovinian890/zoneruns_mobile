@@ -11,7 +11,7 @@ jest.mock('expo-router', () => ({
 jest.mock('@/components/ui/icon-symbol', () => ({ IconSymbol: () => null }));
 jest.mock('@/services/haptics', () => ({ selectionAsync: jest.fn() }));
 jest.mock('@/services/groupsService', () => ({ getMyActiveGroup: jest.fn(), getMyGroups: jest.fn() }));
-jest.mock('@/services/notificationsService', () => ({ getPlaceLabel: jest.fn(), notifyAttackVictims: jest.fn() }));
+jest.mock('@/services/notificationsService', () => ({ getPlaceLabel: jest.fn() }));
 jest.mock('@/services/runsService', () => ({ localDateYmd: () => '2026-12-24' }));
 jest.mock('@/services/authService', () => ({}));
 jest.mock('@/services/supabase', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }));

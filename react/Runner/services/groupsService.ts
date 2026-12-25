@@ -26,6 +26,7 @@ import {
   MyActiveGroup,
 } from './supabase';
 import { getCurrentUser } from './authService';
+import { getCachedJSON, setCachedJSON } from './localCache';
 
 export const createGroup = async (
   name: string,
@@ -260,18 +261,23 @@ export const getGroupLeaderboard = async (limit: number = 20): Promise<GroupLead
  * now — null if they're running solo. See migrations/017_clan_hex_warfare.sql.
  */
 export const getMyActiveGroup = async (): Promise<MyActiveGroup | null> => {
+  const user = await getCurrentUser();
+  if (!user) return null;
+  const cacheKey = `active_group:${user.id}`;
   try {
     const { data, error } = await supabase.rpc('get_my_active_group');
-    if (error) {
-      console.warn('getMyActiveGroup error:', error.message);
-      return null;
+    if (!error) {
+      const row = (data ?? [])[0];
+      const group: MyActiveGroup | null = row ? { group_id: row.group_id, name: row.name, color: row.color } : null;
+      setCachedJSON(cacheKey, group);
+      return group;
     }
-    const row = (data ?? [])[0];
-    return row ? { group_id: row.group_id, name: row.name, color: row.color } : null;
+    console.warn('getMyActiveGroup error:', error.message);
   } catch (e) {
     console.warn('getMyActiveGroup exception:', e);
-    return null;
   }
+  // No answer doesn't mean no group: the next run still counts for the last one known.
+  return getCachedJSON<MyActiveGroup>(cacheKey);
 };
 
 /**
@@ -286,7 +292,10 @@ export const setActiveGroup = async (groupId: string | null): Promise<SetActiveG
       console.warn('setActiveGroup error:', error.message);
       return { success: false };
     }
-    return (data as SetActiveGroupResult) ?? { success: false };
+    const result = (data as SetActiveGroupResult) ?? { success: false };
+    // So the phone remembers the new one too.
+    if (result.success) void getMyActiveGroup();
+    return result;
   } catch (e) {
     console.warn('setActiveGroup exception:', e);
     return { success: false };

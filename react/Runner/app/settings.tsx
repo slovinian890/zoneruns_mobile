@@ -17,7 +17,7 @@ import { useAppSettings } from '@/hooks/use-app-settings';
 import { COUNTDOWN_OPTIONS, updateAppSettings, type AppSettings } from '@/services/appSettings';
 import { deleteAccount, getCurrentUser, signOut } from '@/services/authService';
 import * as Haptics from '@/services/haptics';
-import { unregisterAttackPushNotifications } from '@/services/notificationsService';
+import { unregisterFromPushes } from '@/services/notificationsService';
 import { askForPremium } from '@/services/premiumRequest';
 import { getCachedIsPremium, getCurrentProfile } from '@/services/profileService';
 import { showError } from '@/services/toast';
@@ -27,7 +27,7 @@ const COUNTDOWN_SEGMENTS = COUNTDOWN_OPTIONS.map((seconds) => ({
   label: seconds === 0 ? 'Off' : `${seconds}s`,
 }));
 
-/** Longest that signing out waits to stop this phone's attack alerts. */
+/** Longest that signing out waits to stop this phone's notifications. */
 const UNREGISTER_TIMEOUT_MS = 3000;
 
 export default function SettingsScreen() {
@@ -72,11 +72,11 @@ export default function SettingsScreen() {
   // While still signed in: afterwards the server no longer lets us remove this
   // phone, and it would keep getting this account's alerts. Offline it can't
   // be done, so it may not hold up signing out.
-  const stopAttackPushes = async () => {
+  const stopPushes = async () => {
     const user = await getCurrentUser();
     if (!user) return;
     await Promise.race([
-      unregisterAttackPushNotifications(user.id),
+      unregisterFromPushes(user.id),
       new Promise((resolve) => setTimeout(resolve, UNREGISTER_TIMEOUT_MS)),
     ]);
   };
@@ -89,7 +89,7 @@ export default function SettingsScreen() {
         style: 'destructive',
         onPress: async () => {
           closeSettings();
-          await stopAttackPushes();
+          await stopPushes();
           await signOut();
           router.replace('/signin');
         },
@@ -147,14 +147,31 @@ export default function SettingsScreen() {
           />
         </SettingsSection>
 
-        <SettingsSection title="Alerts and privacy">
+        <SettingsSection title="Notifications">
+          <SettingsSwitchRow
+            icon="bubble.left.fill"
+            title="Messages"
+            subtitle="From friends and your groups"
+            value={settings.messageAlerts}
+            onChange={(messageAlerts) => change({ messageAlerts })}
+          />
+          <SettingsSwitchRow
+            icon="heart.fill"
+            title="Followers and reactions"
+            subtitle="New followers, reactions and comments"
+            value={settings.socialAlerts}
+            onChange={(socialAlerts) => change({ socialAlerts })}
+          />
           <SettingsSwitchRow
             icon="bell.fill"
             title="Attack alerts"
-            subtitle="When someone takes your tiles"
+            subtitle="When someone takes or weakens your tiles"
             value={settings.attackAlerts}
             onChange={(attackAlerts) => change({ attackAlerts })}
           />
+        </SettingsSection>
+
+        <SettingsSection title="Privacy">
           <SettingsSwitchRow
             icon="dot.radiowaves.left.and.right"
             title="Show when I’m running"

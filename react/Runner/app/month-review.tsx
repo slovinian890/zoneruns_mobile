@@ -1,12 +1,13 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, useWindowDimensions, View, Pressable } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { getMonthPages, MonthReviewPage } from '@/components/profile/month-review-pages';
 import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Pressable } from '@/components/ui/pressable';
 import { HeaderIconButton } from '@/components/ui/screen-header';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { getMonthReview, type MonthReview } from '@/services/profileCardService';

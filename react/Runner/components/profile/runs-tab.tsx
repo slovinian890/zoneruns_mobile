@@ -1,11 +1,12 @@
 import { Fragment, useMemo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { RunRow } from '@/components/run/run-row';
 import { ThemedText } from '@/components/themed-text';
 import { GlassCard } from '@/components/ui/glass-card';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { listRowDividerStyle } from '@/components/ui/list-row';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { useRunCards } from '@/hooks/use-run-cards';
 import { formatKm, type RunSummary } from '@/services/runProgress';

@@ -4,6 +4,7 @@ import { useFocusEffect } from 'expo-router';
 
 import { heroSaved } from '@/services/activeHero';
 import { getMyHeroes } from '@/services/heroesService';
+import { keepSame } from '@/services/keepSame';
 import { cacheProgress, getCachedProgress } from '@/services/myProgress';
 import {
   cacheMyCard,
@@ -78,12 +79,14 @@ export function useMyProfile() {
     if (isOutdated()) return;
     // Newer than what's on the screen when Customize has just saved a look, but not than a change made since.
     const isCopyCurrent = cardChangesBefore === cardChanges.current;
-    setProfile((shown) => ({
-      ...shown,
-      card: (isCopyCurrent && cachedCard) || shown.card,
-      runs: shown.runs ?? cachedProgress?.runs ?? null,
-      stats: shown.stats ?? cachedProgress?.stats ?? null,
-    }));
+    setProfile((shown) =>
+      keepSame(shown, {
+        ...shown,
+        card: (isCopyCurrent && cachedCard) || shown.card,
+        runs: shown.runs ?? cachedProgress?.runs ?? null,
+        stats: shown.stats ?? cachedProgress?.stats ?? null,
+      }),
+    );
 
     const [firstCard, runs, { stats }, heroes, titles] = await fromServer;
     // Asking for the heroes gives a new runner their first one, and the card may have been put together just before.
@@ -93,16 +96,18 @@ export function useMyProfile() {
     // An answer that was already on its way doesn't know what the runner changed meanwhile.
     const isCardCurrent = cardChangesBefore === cardChanges.current;
     const isGoalCurrent = goalChangesBefore === goalChanges.current;
-    setProfile((shown) => ({
-      card: (isCardCurrent && card) || shown.card,
-      runs: runs ?? shown.runs,
-      stats:
-        stats && shown.stats && !isGoalCurrent
-          ? { ...stats, weekly_goal_km: shown.stats.weekly_goal_km }
-          : (stats ?? shown.stats),
-      heroes: heroes.length > 0 ? heroes : shown.heroes,
-      titles: titles ?? shown.titles,
-    }));
+    setProfile((shown) =>
+      keepSame(shown, {
+        card: (isCardCurrent && card) || shown.card,
+        runs: runs ?? shown.runs,
+        stats:
+          stats && shown.stats && !isGoalCurrent
+            ? { ...stats, weekly_goal_km: shown.stats.weekly_goal_km }
+            : (stats ?? shown.stats),
+        heroes: heroes.length > 0 ? heroes : shown.heroes,
+        titles: titles ?? shown.titles,
+      }),
+    );
     setIsLoading(false);
 
     // The map draws the trail in the colour the phone remembers. The server's is the one others see.

@@ -1,7 +1,8 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { HeroSprite } from '@/components/hero-sprite';
 import { ThemedText } from '@/components/themed-text';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, BorderRadius } from '@/constants/theme';
 import * as Haptics from '@/services/haptics';
 

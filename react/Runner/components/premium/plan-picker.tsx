@@ -1,7 +1,8 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import type { StorePrice } from '@/components/store-provider';
 import { ThemedText } from '@/components/themed-text';
+import { Pressable } from '@/components/ui/pressable';
 import { MONTHLY_PLAN, PREMIUM_PLANS, YEARLY_PLAN, yearlySaving, type PremiumPlan } from '@/constants/store-products';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import * as Haptics from '@/services/haptics';

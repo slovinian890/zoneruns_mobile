@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
 import * as Haptics from '@/services/haptics';
 
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, BorderRadius, Shadows, Spacing } from '@/constants/theme';
 
 // Reanimated 4.1.6's CSS transitions reject a custom cubicBezier() marker here —
@@ -39,7 +40,9 @@ export function SearchBar({ value, onChangeText, onSearch, placeholder, autoFocu
   // Debounce reads the latest onSearch via a ref so a parent re-render
   // (new inline function identity) can't restart or desync the timer.
   const onSearchRef = useRef(onSearch);
-  onSearchRef.current = onSearch;
+  useEffect(() => {
+    onSearchRef.current = onSearch;
+  }, [onSearch]);
 
   useEffect(() => {
     const trimmed = value.trim();

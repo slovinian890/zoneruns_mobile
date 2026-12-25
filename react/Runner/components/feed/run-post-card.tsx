@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { RunPicture } from '@/components/feed/run-picture';
@@ -7,9 +7,9 @@ import { RunnerName } from '@/components/runner-look';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar } from '@/components/ui/avatar';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { useRunnerLook } from '@/hooks/use-runner-look';
-import { formatTimeAgo } from '@/services/formatTimeAgo';
 import type { PostWithAuthor, ReactionKind } from '@/services/supabase';
 import { formatTileChange } from '@/services/tiles';
 import { DEFAULT_TRAIL_COLOR } from '@/services/trailColorService';
@@ -27,6 +27,8 @@ const REACTIONS: { kind: ReactionKind; emoji: string; label: string }[] = [
 
 interface RunPostCardProps {
   post: PostWithAuthor;
+  /** "6h ago" */
+  postedAgo: string;
   /** Empty when it wasn't recorded. */
   duration: string;
   /** Your own posts show the uncut route, which nobody else gets. */
@@ -44,6 +46,7 @@ interface RunPostCardProps {
 
 export function RunPostCard({
   post,
+  postedAgo,
   duration,
   isOwn,
   commentsOpen,
@@ -119,7 +122,7 @@ export function RunPostCard({
               </View>
               <ThemedText type="caption" variant="secondary">
                 {card?.rankRuns ? `🏅 ${card.rankRuns} runs · ` : ''}
-                {formatTimeAgo(post.created_at)}
+                {postedAgo}
               </ThemedText>
             </View>
           </Pressable>

@@ -5,6 +5,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from '@/services/haptics';
 import { uploadAvatar } from '@/services/profileService';
 import { showError, showInfo } from '@/services/toast';
+import { whileBusy } from '@/services/whileBusy';
 
 type PhotoSource = 'camera' | 'library';
 
@@ -39,24 +40,25 @@ async function pickPhoto(source: PhotoSource): Promise<ImagePicker.ImagePickerAs
 export function useAvatarPicker(onChanged: (url: string) => void) {
   const [uploading, setUploading] = useState(false);
 
+  const pickAndUpload = async (source: PhotoSource) => {
+    const photo = await pickPhoto(source);
+    if (!photo) return;
+    // The photo's own type: Android's crop screen often saves a PNG, also when the original was a JPEG.
+    const result = await whileBusy(setUploading, () => uploadAvatar(photo.uri, photo.mimeType));
+    if (!result.success || !result.url) {
+      showError('Photo not saved', 'Check your internet and try again.');
+      return;
+    }
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    onChanged(result.url);
+  };
+
   const change = async (source: PhotoSource) => {
     try {
-      const photo = await pickPhoto(source);
-      if (!photo) return;
-      setUploading(true);
-      // The photo's own type: Android's crop screen often saves a PNG, also when the original was a JPEG.
-      const result = await uploadAvatar(photo.uri, photo.mimeType);
-      if (!result.success || !result.url) {
-        showError('Photo not saved', 'Check your internet and try again.');
-        return;
-      }
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      onChanged(result.url);
+      await pickAndUpload(source);
     } catch (error) {
       console.error('Error changing the profile photo:', error);
       showError('Photo not saved', 'Try again in a moment.');
-    } finally {
-      setUploading(false);
     }
   };
 

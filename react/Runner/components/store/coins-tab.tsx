@@ -1,10 +1,11 @@
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { useStore } from '@/components/store-provider';
 import { packBuys } from '@/components/store/store-items';
 import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { Pressable } from '@/components/ui/pressable';
 import { COIN_PACKS, type CoinPack } from '@/constants/store-products';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { coinsForDistance } from '@/services/coinsService';

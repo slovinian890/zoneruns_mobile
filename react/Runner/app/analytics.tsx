@@ -1,4 +1,4 @@
-import { StyleSheet, View, ScrollView, TouchableOpacity, Modal, TextInput } from 'react-native';
+import { StyleSheet, View, ScrollView, Modal, TextInput } from 'react-native';
 import { useState, useCallback, useMemo, useRef } from 'react';
 import { Image } from 'expo-image';
 import ViewShot from 'react-native-view-shot';
@@ -11,12 +11,14 @@ import { ToastHost } from '@/components/ui/toast-host';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { AuroraColors, Colors, Spacing, BorderRadius } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { TouchableOpacity } from '@/components/ui/pressable';
 import { useExportResolution } from '@/hooks/use-export-resolution';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { getUserRuns, intervalToSeconds } from '@/services/runsService';
 import { createPost, uploadPostImage } from '@/services/socialService';
 import { Run } from '@/services/supabase';
 import { showError, showSuccess } from '@/services/toast';
+import { whileBusy } from '@/services/whileBusy';
 
 // ── Activity calendars (GitHub-style): current month + full year ──
 // Week starts on Monday, same as everywhere else in this app.
@@ -87,6 +89,16 @@ export default function AnalyticsScreen() {
   const letniDrsnikRef = useRef<ScrollView>(null);
   const { onLayout: onLayoutKartice, captureOptions } = useExportResolution();
 
+  const naloziTeke = async () => {
+    try {
+      const rezultat = await getUserRuns(undefined, { limit: 1000 });
+      setTeki(rezultat.data);
+    } catch (napaka) {
+      console.error('Error loading analytics:', napaka);
+    }
+    setNalaganje(false);
+  };
+
   // Reload on every focus so "longest run/time" update immediately when
   // you come back here after a new run that beats the existing record.
   useFocusEffect(
@@ -94,17 +106,6 @@ export default function AnalyticsScreen() {
       naloziTeke();
     }, [])
   );
-
-  const naloziTeke = async () => {
-    try {
-      const rezultat = await getUserRuns(undefined, { limit: 1000 });
-      setTeki(rezultat.data);
-    } catch (napaka) {
-      console.error('Error loading analytics:', napaka);
-    } finally {
-      setNalaganje(false);
-    }
-  };
 
   const steviloPoDnevih = useMemo(() => {
     const zemljevid = new Map<string, number>();
@@ -161,7 +162,7 @@ export default function AnalyticsScreen() {
     let km = 0;
     teki.forEach((t) => {
       if (t.run_date.startsWith(predpona)) {
-        stevilo++;
+        stevilo += 1;
         km += t.distance_km || 0;
       }
     });
@@ -231,9 +232,8 @@ export default function AnalyticsScreen() {
     } catch (napaka) {
       console.error('Error exporting:', napaka);
       showError('The picture wasn’t made', 'Try again in a moment.');
-    } finally {
-      setIzvazanje(false);
     }
+    setIzvazanje(false);
   };
 
   const deliNativno = async () => {
@@ -248,8 +248,7 @@ export default function AnalyticsScreen() {
 
   const objaviVFeed = async () => {
     if (!zajetaSlikaUri) return;
-    setObjavljanje(true);
-    try {
+    await whileBusy(setObjavljanje, async () => {
       const nalozitev = await uploadPostImage(zajetaSlikaUri);
       if (!nalozitev.success || !nalozitev.url) {
         showError('Your recap isn’t up yet', nalozitev.error || 'Check your internet and try again.');
@@ -268,9 +267,7 @@ export default function AnalyticsScreen() {
       } else {
         showError('Your recap isn’t up yet', rezultat.error || 'Check your internet and try again.');
       }
-    } finally {
-      setObjavljanje(false);
-    }
+    });
   };
 
   if (nalaganje) {

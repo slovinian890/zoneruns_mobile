@@ -42,7 +42,7 @@ export const getUnreadMessageCount = async (): Promise<number> => {
 // ============================================
 
 /**
- * All messages exchanged with one other user, oldest first.
+ * The newest messages exchanged with one other user, oldest first.
  */
 export const getMessages = async (
   otherUserId: string,
@@ -60,14 +60,14 @@ export const getMessages = async (
       .or(
         `and(sender_id.eq.${user.id},recipient_id.eq.${otherUserId}),and(sender_id.eq.${otherUserId},recipient_id.eq.${user.id})`
       )
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false })
       .limit(limit);
 
     if (error) {
       return { success: false, messages: [], error: error.message };
     }
 
-    return { success: true, messages: data ?? [] };
+    return { success: true, messages: (data ?? []).reverse() };
   } catch (error) {
     console.error('Get messages error:', error);
     return { success: false, messages: [], error: 'An unexpected error occurred' };

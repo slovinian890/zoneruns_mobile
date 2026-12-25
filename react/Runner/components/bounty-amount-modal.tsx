@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
+import { Pressable, TouchableOpacity } from '@/components/ui/pressable';
 import { ToastHost } from '@/components/ui/toast-host';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { useAndroidKeyboardOverlap } from '@/hooks/use-android-keyboard-overlap';

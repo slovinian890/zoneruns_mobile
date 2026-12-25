@@ -29,7 +29,8 @@ import {
   markFeedSeen,
   markFollowersSeen,
 } from '@/services/notificationCountsService';
-import { supabase } from '@/services/supabase';
+import { setAppIconBadge } from '@/services/notificationsService';
+import { supabase, watchSignedInUser } from '@/services/supabase';
 
 type NotificationBadgesValue = {
   /** Posts by other people since the feed was last loaded. */
@@ -79,8 +80,7 @@ export function NotificationBadgesProvider({ children }: PropsWithChildren) {
 
   // ── who is signed in ──
   useEffect(() => {
-    // Dedup against onAuthStateChange's immediate INITIAL_SESSION event (the
-    // same id getSession() already handled) and routine TOKEN_REFRESHED ones.
+    // The same id comes again with routine events like TOKEN_REFRESHED.
     const applySession = (id: string | null) => {
       if (id === userIdRef.current) return;
       userIdRef.current = id;
@@ -90,11 +90,7 @@ export function NotificationBadgesProvider({ children }: PropsWithChildren) {
       setMessageCount(0);
     };
 
-    supabase.auth.getSession().then(({ data }) => applySession(data.session?.user?.id ?? null));
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) =>
-      applySession(session?.user?.id ?? null)
-    );
-    return () => listener.subscription.unsubscribe();
+    return watchSignedInUser(applySession);
   }, []);
 
   // ── initial counts + live updates ──
@@ -146,6 +142,10 @@ export function NotificationBadgesProvider({ children }: PropsWithChildren) {
     });
     return () => subscription.remove();
   }, [refresh]);
+
+  useEffect(() => {
+    void setAppIconBadge(messageCount);
+  }, [messageCount]);
 
   const handleMarkFeedSeen = useCallback((upTo?: string) => {
     const id = userIdRef.current;

@@ -1,4 +1,4 @@
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
@@ -19,6 +19,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, Spacing, BorderRadius } from '@/constants/theme';
 import { HERO_TIER_COUNT } from '@/constants/hero-sprites';
 import { putHeroOnProfile } from '@/services/activeHero';
@@ -85,7 +86,7 @@ export default function HeroesScreen() {
 
   const naloziPodatke = useCallback(async () => {
     const menjavePrej = menjave.current;
-    try {
+    const nalozi = async () => {
       const [seznam, statsRez] = await Promise.all([getMyHeroes(), getCurrentUserStats()]);
       // A list asked for before the last tap still has the old active hero in it.
       setJunaki((prej) => {
@@ -95,11 +96,9 @@ export default function HeroesScreen() {
       });
       setIzbranId((prej) => ((jeIzbral.current || seznam.length === 0) && prej) || zacetniJunak(seznam));
       if (statsRez.success) setKovanci(statsRez.stats?.coins ?? 0);
-    } catch (napaka) {
-      console.error('Error loading heroes:', napaka);
-    } finally {
-      setNalaganje(false);
-    }
+    };
+    await nalozi().catch((napaka) => console.error('Error loading heroes:', napaka));
+    setNalaganje(false);
   }, []);
 
   useFocusEffect(

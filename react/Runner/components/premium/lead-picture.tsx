@@ -7,7 +7,7 @@ import Svg, { Path } from 'react-native-svg';
 import { HeroSprite } from '@/components/hero-sprite';
 import { TileBanner } from '@/components/profile/tile-banner';
 import { Avatar } from '@/components/ui/avatar';
-import { IconSymbol } from '@/components/ui/icon-symbol';
+import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
 import { HEAT_COLORS } from '@/constants/heat-colors';
 import { HEX_SKIN_STOPS } from '@/constants/hex-skins';
 import { AuroraColors, BorderRadius } from '@/constants/theme';
@@ -104,20 +104,29 @@ function BannerScene({ width, height, pick, card }: SceneProps) {
   );
 }
 
-function GhostScene({ width, height, card }: SceneProps) {
+/** A big symbol in front of the runner's tiles. */
+function SymbolScene({ width, height, card, icon, color }: SceneProps & { icon: IconSymbolName; color: string }) {
   return (
     <>
-      <TileBanner tiles={tilesOf(card)} color={AuroraColors.zoneRival} width={width} height={height} fadeFrom={1} />
+      <TileBanner tiles={tilesOf(card)} color={color} width={width} height={height} fadeFrom={1} />
       <View style={styles.middle}>
         <Breathing>
-          <View style={styles.ghost}>
-            <IconSymbol name="ghost.fill" size={44} color={AuroraColors.text} />
+          <View style={styles.symbol}>
+            <IconSymbol name={icon} size={44} color={AuroraColors.text} />
           </View>
         </Breathing>
       </View>
     </>
   );
 }
+
+const GhostScene = (props: SceneProps) => <SymbolScene {...props} icon="ghost.fill" color={AuroraColors.zoneRival} />;
+const ClockScene = (props: SceneProps) => (
+  <SymbolScene {...props} icon="clock.fill" color={props.card?.trail_color ?? DEFAULT_TRAIL_COLOR} />
+);
+const TilesScene = (props: SceneProps) => (
+  <SymbolScene {...props} icon="coins.fill" color={props.card?.trail_color ?? DEFAULT_TRAIL_COLOR} />
+);
 
 const HEAT_RADIUS = 17;
 const HEAT_PULSES = ['2.2s', '3s', '3.9s'];
@@ -222,6 +231,8 @@ const SCENES: Record<PremiumLead, (props: SceneProps) => ReactNode> = {
   ghost: GhostScene,
   competitive: CompetitiveScene,
   groups: GroupsScene,
+  clock: ClockScene,
+  tiles: TilesScene,
 };
 
 interface LeadPictureProps {
@@ -266,7 +277,7 @@ const styles = StyleSheet.create({
   fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 40 },
   middle: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row' },
-  ghost: {
+  symbol: {
     width: 88,
     height: 88,
     alignItems: 'center',

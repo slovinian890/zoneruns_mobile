@@ -6,6 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAmbientVariant } from '@/components/ambient-background';
 import BountyAmountModal from '@/components/bounty-amount-modal';
+import { BuySheet } from '@/components/map/buy-sheet';
+import { ClockCard } from '@/components/map/clock-card';
 import { LayersMenu } from '@/components/map/layers-menu';
 import { RoundButton } from '@/components/map/map-controls';
 import { MapSheet } from '@/components/map/map-sheet';
@@ -20,10 +22,12 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import { AuroraColors, BorderRadius, Shadows, Spacing } from '@/constants/theme';
 import { useLands } from '@/hooks/use-lands';
 import { useMapTiles } from '@/hooks/use-map-tiles';
+import { useTileOffer } from '@/hooks/use-tile-offer';
 import { getCurrentUser } from '@/services/authService';
 import { getCurrentLocation, subscribeToCurrentLocation } from '@/services/currentLocation';
 import { getMyActiveGroup } from '@/services/groupsService';
 import * as Haptics from '@/services/haptics';
+import { keepSame } from '@/services/keepSame';
 import { getCachedLocation } from '@/services/locationTask';
 import { askForPremium } from '@/services/premiumRequest';
 import { getCachedIsPremium, getCurrentProfile } from '@/services/profileService';
@@ -40,6 +44,8 @@ import {
   type HexCellId,
   type MapBounds,
 } from '@/services/territoryService';
+import { getTileClocks, TILE_DAYS, type TileClock } from '@/services/tileClocks';
+import { buyTiles, describeProblem } from '@/services/tileShop';
 import { showError, showSuccess } from '@/services/toast';
 
 const FORTIFY_PROBLEMS: Record<string, string> = {
@@ -75,7 +81,7 @@ export default function MapScreen() {
   const isOnScreen = useIsFocused();
 
   const location = useMyLocation();
-  const { tiles, view, showArea, reload } = useMapTiles();
+  const { tiles, area, view, showArea, reload } = useMapTiles();
   const lands = useLands(tiles);
 
   const [viewer, setViewer] = useState<Viewer>({ userId: null, groupId: null });
@@ -87,7 +93,14 @@ export default function MapScreen() {
   const [isHeatOn, setIsHeatOn] = useState(false);
   const [heatTiles, setHeatTiles] = useState<HexHeatCell[]>([]);
 
+  const [isClockOn, setIsClockOn] = useState(false);
+  const [myClocks, setMyClocks] = useState<TileClock[] | null>(null);
+  const [nearbyClocks, setNearbyClocks] = useState<TileClock[]>([]);
+
   const [openId, setOpenId] = useState<HexCellId | null>(null);
+  /** Free tiles the runner may want to buy. */
+  const [wanted, setWanted] = useState<HexCellId[]>([]);
+  const offer = useTileOffer(wanted, isPremium);
   const [isPicking, setIsPicking] = useState(false);
   const [picked, setPicked] = useState<HexCellId[]>([]);
   const [pickingProblem, setPickingProblem] = useState<string | null>(null);
@@ -110,12 +123,32 @@ export default function MapScreen() {
     setFocus(spot);
     setShownLand('you');
     setOpenId(null);
+    setWanted([]);
   }, [mapLat, mapLng, mapJump]);
 
   const refreshCoins = useCallback(async () => {
     const { stats } = await getCurrentUserStats();
     if (stats) setCoins(stats.coins ?? 0);
   }, []);
+
+  const loadMyClocks = useCallback(async () => {
+    const answer = await getTileClocks();
+    if (answer) setMyClocks((shown) => keepSame(shown, answer));
+    return !!answer;
+  }, []);
+
+  // Everybody's, for the tiles that were just loaded.
+  useEffect(() => {
+    if (!area) return;
+    let isLatest = true;
+    getTileClocks(area).then((answer) => isLatest && answer && setNearbyClocks((shown) => keepSame(shown, answer)));
+    return () => {
+      isLatest = false;
+    };
+  }, [area]);
+
+  /** For after something changed the tiles. */
+  const reloadAll = useCallback(() => Promise.all([reload(), loadMyClocks()]), [reload, loadMyClocks]);
 
   useFocusEffect(
     useCallback(() => {
@@ -124,18 +157,18 @@ export default function MapScreen() {
       void refreshCoins();
       getCurrentProfile().then(({ profile }) => setIsPremium(!!profile?.is_premium));
       Promise.all([getCurrentUser(), getMyActiveGroup()]).then(([user, group]) =>
-        setViewer({ userId: user?.id ?? null, groupId: group?.group_id ?? null }),
+        setViewer((shown) => keepSame(shown, { userId: user?.id ?? null, groupId: group?.group_id ?? null })),
       );
       // A run, a new skin or a rival may have changed the tiles meanwhile.
-      void reload();
-    }, [refreshCoins, reload]),
+      void reloadAll();
+    }, [refreshCoins, reloadAll]),
   );
 
   // ── Hot zones ──
-  const loadHeat = useCallback(async (bounds: MapBounds) => {
+  const loadHeat = async (bounds: MapBounds) => {
     const cells = await getHexHeatInBounds(bounds);
     if (view.current === bounds) setHeatTiles(cells);
-  }, [view]);
+  };
 
   const onMove = (bounds: MapBounds) => {
     showArea(bounds);
@@ -149,14 +182,41 @@ export default function MapScreen() {
         onUnlocked: () => {
           setIsPremium(true);
           if (view.current) void loadHeat(view.current);
+          setIsClockOn(false);
           setIsHeatOn(true);
         },
       });
       return;
     }
     if (!isHeatOn && view.current) void loadHeat(view.current);
+    setIsClockOn(false);
     setIsHeatOn(!isHeatOn);
   };
+
+  // ── How long the tiles have left ──
+  const toggleClock = async () => {
+    setIsMenuOpen(false);
+    setIsHeatOn(false);
+    setIsClockOn(!isClockOn);
+    if (isClockOn || myClocks || (await loadMyClocks())) return;
+    setIsClockOn(false);
+    showError('The days didn’t load', TRY_AGAIN);
+  };
+
+  const getMoreDays = () =>
+    askForPremium(router, 'clock', {
+      onUnlocked: () => {
+        setIsPremium(true);
+        void reloadAll();
+      },
+    });
+
+  // The nearby ones come last because they are the newest: the map and the sheet use the last one of a tile.
+  const clocks = useMemo(() => [...(myClocks ?? []), ...nearbyClocks], [myClocks, nearbyClocks]);
+  const hoursById = useMemo(
+    () => new Map(clocks.map(([col, row, hours]) => [hexCellKey({ col, row }), hours])),
+    [clocks],
+  );
 
   const heat = useMemo(
     () => (isHeatOn ? heatTiles.map((tile): [number, number, number] => [tile.hexCol, tile.hexRow, tile.flipCount]) : null),
@@ -197,21 +257,38 @@ export default function MapScreen() {
     Haptics.selectionAsync();
   };
 
-  const onTap = (id: HexCellId) => {
+  /** Taps on free tiles. With Premium they add up, so several can be bought at once. */
+  const want = (id: HexCellId) => {
+    const others = wanted.filter((other) => hexCellKey(other) !== hexCellKey(id));
+    const isNew = others.length === wanted.length;
+    setOpenId(null);
+    setWanted(isNew ? [...(isPremium ? others : []), id] : others);
+    Haptics.selectionAsync();
+  };
+
+  const onTap = (id: HexCellId, isCloseUp: boolean) => {
     setIsMenuOpen(false);
+    if (isBusy) return;
     if (isPicking) {
       pick(id);
       return;
     }
     const tile = tilesById.get(hexCellKey(id));
     const isShown = !!tile && (shownLand === 'you' || !!tile.ownerGroupId);
+    if (!tile && isCloseUp && shownLand === 'you') {
+      want(id);
+      return;
+    }
     if (isShown) Haptics.selectionAsync();
+    setWanted([]);
     setOpenId(isShown ? id : null);
   };
 
   const startPicking = (first: HexCellId[]) => {
     setIsMenuOpen(false);
+    setIsClockOn(false);
     setOpenId(null);
+    setWanted([]);
     setPicked(first);
     setPickingProblem(null);
     setIsPicking(true);
@@ -233,9 +310,25 @@ export default function MapScreen() {
     const result = await fortifyHex(openId.col, openId.row);
     if (result.success) {
       showSuccess(`Your tile is now level ${result.new_level}`, `−${result.cost} coins`);
-      await Promise.all([reload(), refreshCoins()]);
+      await Promise.all([reloadAll(), refreshCoins()]);
     } else {
       showError('The tile wasn’t raised', FORTIFY_PROBLEMS[result.reason ?? ''] ?? TRY_AGAIN);
+    }
+    setIsBusy(false);
+  };
+
+  const buy = async (total: number) => {
+    setIsBusy(true);
+    const result = await buyTiles(wanted, total);
+    if (result.success) {
+      showSuccess(result.bought === 1 ? 'The tile is yours' : `${result.bought} tiles are yours`, `−${result.total} coins`);
+      await Promise.all([reloadAll(), refreshCoins()]);
+      setWanted([]);
+    } else {
+      showError(wanted.length === 1 ? 'The tile wasn’t bought' : 'The tiles weren’t bought', describeProblem(result, wanted.length));
+      // The same tiles again, for a new price or the reason why not.
+      setWanted([...wanted]);
+      await reloadAll();
     }
     setIsBusy(false);
   };
@@ -272,7 +365,8 @@ export default function MapScreen() {
     await Promise.all([reload(), refreshCoins()]);
   };
 
-  const isSheetOpen = isPicking || !!openTile;
+  const isBuying = !isPicking && wanted.length > 0;
+  const isSheetOpen = isPicking || isBuying || !!openTile;
   const barHeight = TAB_BAR_HEIGHT + insets.bottom + Spacing.sm;
 
   if (!location && !focus) {
@@ -292,9 +386,10 @@ export default function MapScreen() {
         focus={focus}
         tiles={tilesMessage}
         onlyGroups={shownLand === 'groups'}
-        picked={picked}
-        openTile={openTile && openId}
+        picked={isPicking ? picked : wanted}
+        openTile={isBuying ? wanted[wanted.length - 1] : openTile && openId}
         heat={heat}
+        clocks={isClockOn ? clocks : null}
         isOnScreen={isOnScreen}
         coveredTop={insets.top + Spacing.sm + controlsHeight}
         coveredBottom={isSheetOpen ? Math.max(sheetHeight, barHeight) : barHeight}
@@ -314,9 +409,16 @@ export default function MapScreen() {
               onChange={(key) => {
                 setShownLand(key as ShownLand);
                 setOpenId(null);
+                setWanted([]);
               }}
             />
           </View>
+          <RoundButton
+            icon="clock.fill"
+            label="Show how long the tiles have left"
+            active={isClockOn}
+            onPress={toggleClock}
+          />
           <RoundButton
             icon="square.3.layers.3d"
             label="More on the map"
@@ -329,6 +431,9 @@ export default function MapScreen() {
             onPress={() => location && setFocus({ latitude: location.latitude, longitude: location.longitude })}
           />
         </View>
+        {isClockOn && myClocks && !isMenuOpen && (
+          <ClockCard myClocks={myClocks} isPremium={isPremium} onGetMoreDays={getMoreDays} />
+        )}
         {isMenuOpen && (
           <LayersMenu
             isHeatOn={isHeatOn}
@@ -342,8 +447,8 @@ export default function MapScreen() {
       {isSheetOpen && (
         <MapSheet
           // A new sheet slides in when picking starts, instead of the same one changing its contents.
-          key={isPicking ? 'picking' : 'tile'}
-          onClose={isPicking ? stopPicking : () => setOpenId(null)}
+          key={isPicking ? 'picking' : isBuying ? 'buying' : 'tile'}
+          onClose={isPicking ? stopPicking : isBuying ? () => setWanted([]) : () => setOpenId(null)}
           onHeight={setSheetHeight}>
           {isPicking ? (
             <PickingSheet
@@ -352,12 +457,25 @@ export default function MapScreen() {
               onCancel={stopPicking}
               onDone={() => setBountyTiles(picked)}
             />
+          ) : isBuying ? (
+            <BuySheet
+              count={wanted.length}
+              isPremium={isPremium}
+              offer={offer}
+              coins={coins}
+              isBusy={isBusy}
+              onBuy={buy}
+              onGetPremium={() => askForPremium(router, 'tiles', { onUnlocked: () => setIsPremium(true) })}
+              onGetCoins={() => router.push({ pathname: '/store', params: { tab: 'coins' } })}
+            />
           ) : (
             openTile && (
               <TileSheet
                 tile={openTile}
                 viewer={viewer}
                 land={lands.get(landKey(openTile))}
+                hoursLeft={openId ? hoursById.get(hexCellKey(openId)) : undefined}
+                fullDays={isPremium ? TILE_DAYS.premium : TILE_DAYS.free}
                 coins={coins}
                 isBusy={isBusy}
                 onOpenOwner={openOwner}

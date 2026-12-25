@@ -1,7 +1,7 @@
 {
-  "name": "live-run-now-playing",
+  "name": "live-run-activity",
   "version": "1.0.0",
-  "description": "Native iOS Now Playing / lock-screen media controls for the live run overlay",
+  "description": "The iPhone Live Activity (lock screen and Dynamic Island) of a run",
   "main": "index.js",
   "license": "UNLICENSED",
   "author": "ZoneRuns",

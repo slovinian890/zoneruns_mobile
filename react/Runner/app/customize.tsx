@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -11,6 +11,7 @@ import { CustomizePreview } from '@/components/profile/customize-preview';
 import { PillButton } from '@/components/profile/pill-button';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { Pressable } from '@/components/ui/pressable';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
@@ -33,6 +34,7 @@ import { getCurrentUserStats } from '@/services/statsService';
 import type { MyHero } from '@/services/supabase';
 import { setTrailColor } from '@/services/trailColorService';
 import { showError } from '@/services/toast';
+import { whileBusy } from '@/services/whileBusy';
 
 const TABS = [
   { key: 'trail', label: 'Trail' },
@@ -84,8 +86,8 @@ function UseLookButton({ disabled, busy, onPress }: { disabled: boolean; busy: b
       accessibilityState={{ disabled: disabled || busy, busy }}>
       <Animated.View
         style={[
-          styles.useButton,
-          disabled && styles.useButtonDisabled,
+          styles.saveButton,
+          disabled && styles.saveButtonDisabled,
           {
             transform: [{ scale: pressed ? 0.96 : 1 }],
             transitionProperty: 'transform',
@@ -96,7 +98,7 @@ function UseLookButton({ disabled, busy, onPress }: { disabled: boolean; busy: b
         {busy ? (
           <ActivityIndicator color={AuroraColors.onPrimary} />
         ) : (
-          <ThemedText type="bodyBold" style={styles.useButtonText}>Use this look</ThemedText>
+          <ThemedText type="bodyBold" style={styles.saveButtonText}>Use this look</ThemedText>
         )}
       </Animated.View>
     </Pressable>
@@ -185,8 +187,7 @@ export default function CustomizeScreen() {
   };
 
   const buyThenSave = async (purchases: Purchase[], save: () => Promise<void>) => {
-    setIsSaving(true);
-    try {
+    await whileBusy(setIsSaving, async () => {
       for (const purchase of purchases) {
         const result = await (purchase.kind === 'banner' ? buyBanner : buyFrame)(purchase.slug);
         if (result.reason === 'not_enough_coins' && result.coins !== undefined) {
@@ -204,16 +205,13 @@ export default function CustomizeScreen() {
         markOwned(purchase);
       }
       await save();
-    } finally {
-      setIsSaving(false);
-    }
+    });
   };
 
   /** `justGotPremium` when it runs right after the Premium popup, before the card here knows about it. */
   const applyLook = async (justGotPremium = false) => {
     if (!card) return;
-    setIsSaving(true);
-    try {
+    await whileBusy(setIsSaving, async () => {
       // A reload that's still running may be bringing the Premium they just bought.
       const latest = isLoading ? await loading.current : null;
       const loaded = latest?.card ?? card;
@@ -249,9 +247,7 @@ export default function CustomizeScreen() {
           { text: 'Buy', onPress: () => buyThenSave(purchases, save) },
         ]);
       }
-    } finally {
-      setIsSaving(false);
-    }
+    });
   };
 
   const renderOptions = (shown: ProfileCard) => {
@@ -312,7 +308,7 @@ const styles = StyleSheet.create({
   middle: { flex: 1, justifyContent: 'center', padding: Spacing.md },
   message: { alignItems: 'center', gap: Spacing.md },
   centered: { textAlign: 'center' },
-  useButton: {
+  saveButton: {
     minHeight: 50,
     alignItems: 'center',
     justifyContent: 'center',
@@ -320,6 +316,6 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.full,
     backgroundColor: AuroraColors.primary,
   },
-  useButtonDisabled: { opacity: 0.4 },
-  useButtonText: { color: AuroraColors.onPrimary },
+  saveButtonDisabled: { opacity: 0.4 },
+  saveButtonText: { color: AuroraColors.onPrimary },
 });

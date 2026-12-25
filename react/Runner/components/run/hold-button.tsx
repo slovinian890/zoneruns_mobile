@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { Alert, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Alert, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, BorderRadius } from '@/constants/theme';
 import * as Haptics from '@/services/haptics';
 
@@ -46,7 +47,7 @@ export function HoldButton({ label, onHold, question, disabled, style }: HoldBut
     }, HOLD_MS);
   };
 
-  const fillStyle = useAnimatedStyle(() => ({ width: `${progress.get() * 100}%` }));
+  const fillStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: progress.get() }] }));
 
   return (
     <Pressable
@@ -81,6 +82,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#3B2224',
   },
   disabled: { opacity: 0.5 },
-  fill: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: '#8E3B3C' },
+  fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, transformOrigin: 'left', backgroundColor: '#8E3B3C' },
   label: { fontSize: 14, lineHeight: 18, textAlign: 'center', color: AuroraColors.danger },
 });

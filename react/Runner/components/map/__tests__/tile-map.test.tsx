@@ -45,6 +45,7 @@ const props: Props = {
   picked: [],
   openTile: null,
   heat: null,
+  clocks: null,
   isOnScreen: true,
   coveredTop: 0,
   coveredBottom: 0,
@@ -121,13 +122,27 @@ it('sends the tiles once, and everything again to a page that starts over', asyn
   expect(sent('tiles')).toHaveLength(2);
 });
 
+it('shows and hides how long the tiles have left', async () => {
+  await show({ clocks: [[1, 2, 240], [5, 2, 60], [6, 2, 5]] });
+  await pageSays({ type: 'ready' });
+  await show();
+  expect(sent('clocks').map((message) => message.tiles)).toEqual([
+    [
+      [1, 2, '10 d', '10 days', 'calm'],
+      [5, 2, '3 d', '3 days', 'soon'],
+      [6, 2, '5 h', '5 hours', 'now'],
+    ],
+    null,
+  ]);
+});
+
 it('passes on taps and moves', async () => {
   const onTap = jest.fn();
   const onMove = jest.fn();
   await show({ onTap, onMove });
-  await pageSays({ type: 'tap', col: 3, row: 4 });
+  await pageSays({ type: 'tap', col: 3, row: 4, isCloseUp: true });
   await pageSays({ type: 'view', minLat: 1, minLng: 2, maxLat: 3, maxLng: 4 });
-  expect(onTap).toHaveBeenCalledWith({ col: 3, row: 4 });
+  expect(onTap).toHaveBeenCalledWith({ col: 3, row: 4 }, true);
   expect(onMove).toHaveBeenCalledWith(expect.objectContaining({ minLat: 1, maxLng: 4 }));
 });
 

@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { getPersonalBestRows, PersonalBestsList } from '@/components/profile/personal-bests';
 import { WeeksChart } from '@/components/profile/weeks-chart';
@@ -7,6 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import { GlassCard } from '@/components/ui/glass-card';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { listRowDividerStyle } from '@/components/ui/list-row';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import type { PersonalBests } from '@/services/profileCardService';
 import { firstDayOfLastMonth, getLastWeeks, monthName, type RunSummary } from '@/services/runProgress';

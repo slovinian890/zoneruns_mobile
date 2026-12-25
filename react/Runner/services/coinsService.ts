@@ -34,6 +34,8 @@ export function labelForCoinTransaction(tx: CoinTransaction): string {
       return 'profile banner';
     case 'frame':
       return 'photo frame';
+    case 'tile':
+      return 'free tiles';
     default:
       return `${tx.distance_km.toFixed(1)} km run`;
   }

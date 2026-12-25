@@ -1,18 +1,17 @@
 import {
   StyleSheet,
   View,
-  TouchableOpacity,
   FlatList,
   TextInput,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
 } from 'react-native';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { ThemedView } from '@/components/themed-view';
 import { RunnerName } from '@/components/runner-look';
 import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useOpenChat } from '@/hooks/use-open-chat';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { AuroraColors, Colors, Spacing, BorderRadius } from '@/constants/theme';
@@ -30,6 +29,7 @@ import { markGroupChatSeen } from '@/services/notificationCountsService';
 import { Group, GroupMessage, GroupMessageWithAuthor } from '@/services/supabase';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { showModerationMenu } from '@/components/moderation-actions';
+import { Pressable, TouchableOpacity } from '@/components/ui/pressable';
 
 export default function GroupChatScreen() {
   const colorScheme = useColorScheme();
@@ -88,6 +88,14 @@ export default function GroupChatScreen() {
       if (channelRef.current) unsubscribeFromGroupMessages(channelRef.current);
     };
   }, [groupId, pomakniNaKonec]);
+
+  useOpenChat('group_message', groupId, async () => {
+    if (!groupId) return;
+    const rezultat = await getGroupMessages(groupId);
+    if (!rezultat.success) return;
+    setSporocila(rezultat.messages);
+    pomakniNaKonec();
+  });
 
   // Every message that's on the screen now has been seen.
   useEffect(() => {

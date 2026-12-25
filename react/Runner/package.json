@@ -22,6 +22,7 @@
     ]
   },
   "dependencies": {
+    "@bacons/apple-targets": "^5.0.0",
     "@expo/vector-icons": "^15.0.3",
     "@kingstinct/react-native-healthkit": "^16.2.0",
     "@react-native-async-storage/async-storage": "^2.2.0",
@@ -59,7 +60,7 @@
     "expo-updates": "~29.0.20",
     "expo-web-browser": "~15.0.11",
     "gifenc": "^1.0.3",
-    "live-run-now-playing": "file:./modules/live-run-now-playing",
+    "live-run-activity": "file:modules/live-run-activity",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "react-native": "0.81.5",

@@ -1,4 +1,4 @@
-import { StyleSheet, View, TouchableOpacity, FlatList, RefreshControl } from 'react-native';
+import { StyleSheet, View, FlatList, RefreshControl } from 'react-native';
 import { useCallback, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
@@ -13,6 +13,7 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { AuroraColors, Shadows, Spacing } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { TouchableOpacity } from '@/components/ui/pressable';
 import { SearchBar } from '@/components/ui/search-bar';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
@@ -42,27 +43,25 @@ export default function GroupsScreen() {
   const [osvezevanje, setOsvezevanje] = useState(false);
   const [pridruzevanje, setPridruzevanje] = useState(false);
 
-  useFocusEffect(
-    useCallback(() => {
-      naloziPodatke();
-    }, [])
-  );
-
-  const naloziPodatke = async () => {
-    try {
+  const naloziPodatke = useCallback(async () => {
+    const nalozi = async () => {
       const [rezultatMojih, rezultatLestvice] = await Promise.all([
         getMyGroups(),
         getTileBoard({ of: 'groups', period: 'all-time' }),
       ]);
       if (rezultatMojih.success) setMojeSkupine(rezultatMojih.groups ?? []);
       if (rezultatLestvice) setLestvica(rezultatLestvice);
-    } catch (napaka) {
-      console.error('Error loading groups:', napaka);
-    } finally {
-      setNalaganje(false);
-      setOsvezevanje(false);
-    }
-  };
+    };
+    await nalozi().catch((napaka) => console.error('Error loading groups:', napaka));
+    setNalaganje(false);
+    setOsvezevanje(false);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      naloziPodatke();
+    }, [naloziPodatke])
+  );
 
   const osveziPodatke = () => {
     setOsvezevanje(true);

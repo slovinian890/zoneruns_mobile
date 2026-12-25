@@ -15,7 +15,7 @@ import { GlassCard } from '@/components/ui/glass-card';
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
-import { supabase } from '@/services/supabase';
+import { watchSignedInUser } from '@/services/supabase';
 import { claimDailyLogin, besedaZaKovance } from '@/services/coinsService';
 
 const AUTO_DISMISS_MS = 5000;
@@ -38,20 +38,14 @@ export function DailyLoginProvider({ children }: PropsWithChildren) {
     }
   }, []);
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      const uid = data.session?.user?.id;
-      if (uid) claimFor(uid);
-    });
-
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      const uid = session?.user?.id;
-      if (uid) claimFor(uid);
-      else claimedForUserRef.current = null;
-    });
-
-    return () => authListener.subscription.unsubscribe();
-  }, [claimFor]);
+  useEffect(
+    () =>
+      watchSignedInUser((userId) => {
+        if (userId) claimFor(userId);
+        else claimedForUserRef.current = null;
+      }),
+    [claimFor],
+  );
 
   const dismiss = useCallback(() => setReward(null), []);
 

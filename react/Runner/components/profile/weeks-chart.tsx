@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { GlassCard } from '@/components/ui/glass-card';
 import { listRowDividerStyle } from '@/components/ui/list-row';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import * as Haptics from '@/services/haptics';
 import {

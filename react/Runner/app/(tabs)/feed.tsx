@@ -1,10 +1,10 @@
-import { FlatList, StyleSheet, View, TouchableOpacity, RefreshControl, Modal, Platform } from 'react-native';
-import { useState, useEffect, useCallback } from 'react';
+import { FlatList, StyleSheet, View, RefreshControl, Modal } from 'react-native';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Image } from 'expo-image';
 import { RunMap } from '@/components/feed/run-map';
-import { formatDuration } from '@/components/run/run-row';
-import { RunPostCard } from '@/components/feed/run-post-card';
+import { FeedPost, type FeedPostActions } from '@/components/feed/feed-post';
+import { NewPostModal } from '@/components/feed/new-post-modal';
+import { describeDuration } from '@/components/feed/run-duration';
 import { ThemedView } from '@/components/themed-view';
 import { RunnerAvatar, RunnerName } from '@/components/runner-look';
 import { ThemedText } from '@/components/themed-text';
@@ -12,29 +12,26 @@ import { useAmbientVariant } from '@/components/ambient-background';
 import { GettingStartedCard } from '@/components/getting-started-card';
 import { useNotificationBadges } from '@/components/notification-badges-provider';
 import { EmptyState } from '@/components/ui/empty-state';
-import { GlassCard } from '@/components/ui/glass-card';
-import { Input } from '@/components/ui/input';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SkeletonPosts } from '@/components/ui/skeleton';
 import { StatBlock } from '@/components/ui/stat-block';
-import { ToastHost } from '@/components/ui/toast-host';
-import { Button } from '@/components/ui/button';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { getFeedPosts, likePost, setReaction, getPostComments, addComment, createPost } from '@/services/socialService';
+import { useToday } from '@/hooks/use-today';
+import { getFeedPosts, likePost, setReaction, getPostComments, addComment } from '@/services/socialService';
 import { getCurrentUser } from '@/services/authService';
 import { formatTimeAgo as oblikujCasPred } from '@/services/formatTimeAgo';
 import { dismissGettingStarted, getGettingStarted, type GettingStartedSteps } from '@/services/gettingStartedService';
+import { keepSame } from '@/services/keepSame';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { PostWithAuthor, PostCommentWithAuthor, ReactionKind } from '@/services/supabase';
 import { describeWhen } from '@/services/runProgress';
-import { intervalToSeconds, localDateYmd } from '@/services/runsService';
 import { showError } from '@/services/toast';
 import * as Haptics from '@/services/haptics';
 import { applyReaction, type PostReactions } from '@/services/runCardsService';
-import { showModerationMenu } from '@/components/moderation-actions';
+import { TouchableOpacity } from '@/components/ui/pressable';
 
 const FEED_CACHE_KEY = 'feed';
 
@@ -51,6 +48,7 @@ const zadnjiKomentar = (komentarji: PostCommentWithAuthor[]): PostWithAuthor['la
 export default function FeedScreen() {
   const insets = useSafeAreaInsets();
   const usmerjevalnik = useRouter();
+  const danes = useToday();
   const { markFeedSeen: oznaciFeedVideno } = useNotificationBadges();
   const [objave, setObjave] = useState<PostWithAuthor[]>([]);
   const [nalaganje, setNalaganje] = useState(true);
@@ -64,7 +62,7 @@ export default function FeedScreen() {
   const [komentarji, setKomentarji] = useState<{ [key: string]: PostCommentWithAuthor[] }>({});
 
   // After a block, drop that runner's posts and comments from what is already on screen.
-  const skrijBlokiranega = (uporabnikId: string) => {
+  const skrijBlokiranega = useCallback((uporabnikId: string) => {
     setObjave((prej) =>
       prej
         .filter((o) => o.user_id !== uporabnikId)
@@ -75,21 +73,41 @@ export default function FeedScreen() {
         Object.entries(prej).map(([objavaId, seznam]) => [objavaId, seznam.filter((k) => k.user_id !== uporabnikId)])
       )
     );
-  };
-  const [besediloKomentarja, setBesediloKomentarja] = useState<{ [key: string]: string }>({});
-  const [posiljamKomentar, setPosiljamKomentar] = useState(false);
+  }, []);
+  const [osnutki] = useState(() => new Map<string, string>());
+  // Posts whose comments were asked for already.
+  const zahtevaniKomentarji = useRef(new Set<string>());
+  // When the posts last loaded. Makes the list write "6h ago" anew, also when no post changed.
+  const [nalozenoOb, setNalozenoOb] = useState(0);
 
   // Details modal state
   const [podrobnostiObjave, setPodrobnostiObjave] = useState<PostWithAuthor | null>(null);
 
   // New post composer state
   const [prikaziUrejevalnik, setPrikaziUrejevalnik] = useState(false);
-  const [besediloNoveObjave, setBesediloNoveObjave] = useState('');
-  const [objavljanje, setObjavljanje] = useState(false);
 
   useEffect(() => {
-    naloziUporabnika();
+    getCurrentUser().then((uporabnik) => uporabnik && setTrenutniUporabnikId(uporabnik.id));
   }, []);
+
+  const naloziObjave = useCallback(async () => {
+    const { data, error } = await getFeedPosts({ page: 1, limit: 20 }).catch((napaka) => {
+      console.error('[FeedScreen] Error loading posts:', napaka);
+      return { data: [], error: napaka instanceof Error ? napaka.message : 'Failed to load feed' };
+    });
+    // Without internet the posts already on screen stay.
+    setNapakaFeeda(error ?? null);
+    if (!error) {
+      setObjave((prej) => keepSame(prej, data ?? []));
+      setCachedJSON(FEED_CACHE_KEY, data ?? []);
+      // Everything up to the newest post just shown counts as seen, so the
+      // tab badge clears — and anything posted after this moment still counts.
+      oznaciFeedVideno(data?.[0]?.created_at);
+    }
+    setNalozenoOb(Date.now());
+    setNalaganje(false);
+    setOsvezevanje(false);
+  }, [oznaciFeedVideno]);
 
   // Paint the last-known feed instantly, before the real fetch below even
   // starts — avoids a blocking spinner on cold start / first visit.
@@ -105,37 +123,9 @@ export default function FeedScreen() {
   useFocusEffect(
     useCallback(() => {
       naloziObjave();
-      getGettingStarted().then(setPrviKoraki);
-    }, [])
+      getGettingStarted().then((koraki) => setPrviKoraki((prej) => keepSame(prej, koraki)));
+    }, [naloziObjave])
   );
-
-  const naloziUporabnika = async () => {
-    const uporabnik = await getCurrentUser();
-    if (uporabnik) setTrenutniUporabnikId(uporabnik.id);
-  };
-
-  const naloziObjave = async () => {
-    try {
-      const rezultat = await getFeedPosts({ page: 1, limit: 20 });
-      if (rezultat.error) {
-        setNapakaFeeda(rezultat.error);
-        setObjave([]);
-      } else {
-        setNapakaFeeda(null);
-        setObjave(rezultat.data ?? []);
-        setCachedJSON(FEED_CACHE_KEY, rezultat.data ?? []);
-        // Everything up to the newest post just shown counts as seen, so the
-        // tab badge clears — and anything posted after this moment still counts.
-        oznaciFeedVideno(rezultat.data?.[0]?.created_at);
-      }
-    } catch (napaka) {
-      console.error('[FeedScreen] Error loading posts:', napaka);
-      setNapakaFeeda(napaka instanceof Error ? napaka.message : 'Failed to load feed');
-    } finally {
-      setNalaganje(false);
-      setOsvezevanje(false);
-    }
-  };
 
   const osveziPodatke = () => {
     setOsvezevanje(true);
@@ -148,30 +138,8 @@ export default function FeedScreen() {
     if (trenutniUporabnikId) dismissGettingStarted(trenutniUporabnikId);
   };
 
-  // Post a new text post to the feed
-  const objaviNaFeed = async () => {
-    const besedilo = besediloNoveObjave.trim();
-    if (!besedilo) return;
-    if (!trenutniUporabnikId) {
-      showError('Sign in to post');
-      return;
-    }
-
-    setObjavljanje(true);
-    const rezultat = await createPost({ type: 'social', content: besedilo });
-    setObjavljanje(false);
-
-    if (rezultat.success) {
-      setBesediloNoveObjave('');
-      setPrikaziUrejevalnik(false);
-      naloziObjave();
-    } else {
-      showError('Your post isn’t up yet', rezultat.error || 'Check your internet and try again.');
-    }
-  };
-
   // Shows the reaction right away and puts the old one back if the server refuses it.
-  const obdelajReakcijo = async (objava: PostWithAuthor, vrsta: ReactionKind) => {
+  const obdelajReakcijo = useCallback(async (objava: PostWithAuthor, vrsta: ReactionKind) => {
     if (!trenutniUporabnikId) {
       showError('Sign in to react');
       return;
@@ -197,33 +165,27 @@ export default function FeedScreen() {
     const rezultat =
       potem.mine && !prej.counts ? await likePost(objava.id) : await setReaction(objava.id, potem.mine);
     if (!rezultat.success) nastavi(prej);
-  };
+  }, [trenutniUporabnikId]);
 
-  const preklopiKomentarje = async (objavaId: string) => {
-    if (razsirjenaObjavaId === objavaId) {
-      setRazsirjenaObjavaId(null);
-    } else {
-      setRazsirjenaObjavaId(objavaId);
-      if (!komentarji[objavaId]) {
-        const rezultat = await getPostComments(objavaId);
-        setKomentarji(prej => ({ ...prej, [objavaId]: rezultat.data }));
-      }
-    }
-  };
+  const preklopiKomentarje = useCallback(async (objavaId: string) => {
+    setRazsirjenaObjavaId((prej) => (prej === objavaId ? null : objavaId));
+    if (zahtevaniKomentarji.current.has(objavaId)) return;
+    zahtevaniKomentarji.current.add(objavaId);
+    const rezultat = await getPostComments(objavaId);
+    setKomentarji(prej => ({ ...prej, [objavaId]: rezultat.data }));
+  }, []);
 
-  const dodajKomentar = async (objavaId: string) => {
-    const besedilo = besediloKomentarja[objavaId]?.trim();
-    if (!besedilo) return;
+  const dodajKomentar = useCallback(async (objavaId: string, besedilo: string) => {
     if (!trenutniUporabnikId) {
       showError('Sign in to comment');
-      return;
+      return false;
     }
-    setPosiljamKomentar(true);
     const rezultat = await addComment({ post_id: objavaId, content: besedilo });
-    setPosiljamKomentar(false);
-    if (rezultat.success) {
-      setBesediloKomentarja(prej => ({ ...prej, [objavaId]: '' }));
-      const rezultatKomentarjev = await getPostComments(objavaId);
+    if (!rezultat.success) {
+      showError('Your comment isn’t up yet', rezultat.error || 'Check your internet and try again.');
+      return false;
+    }
+    getPostComments(objavaId).then((rezultatKomentarjev) => {
       setKomentarji(prej => ({ ...prej, [objavaId]: rezultatKomentarjev.data }));
       setObjave(prej =>
         prej.map(o =>
@@ -232,24 +194,30 @@ export default function FeedScreen() {
             : o
         )
       );
-    } else {
-      showError('Your comment isn’t up yet', rezultat.error || 'Check your internet and try again.');
-    }
-  };
+    });
+    return true;
+  }, [trenutniUporabnikId]);
 
-  /** Empty when nothing was recorded. */
-  const oblikujTrajanje = (interval: string | null): string => {
-    const sekunde = intervalToSeconds(interval);
-    return sekunde > 0 ? formatDuration(sekunde) : '';
-  };
-
-  const obdelajPritiskUporabnika = (uporabnikId: string) => {
+  const obdelajPritiskUporabnika = useCallback((uporabnikId: string) => {
     if (uporabnikId === trenutniUporabnikId) {
       usmerjevalnik.push('/(tabs)/profile');
     } else {
       usmerjevalnik.push({ pathname: '/user-profile', params: { userId: uporabnikId } });
     }
-  };
+  }, [trenutniUporabnikId, usmerjevalnik]);
+
+  const dejanja = useMemo<FeedPostActions>(
+    () => ({
+      openRun: setPodrobnostiObjave,
+      openRunner: obdelajPritiskUporabnika,
+      react: obdelajReakcijo,
+      toggleComments: preklopiKomentarje,
+      drafts: osnutki,
+      sendComment: dodajKomentar,
+      hideRunner: skrijBlokiranega,
+    }),
+    [obdelajPritiskUporabnika, obdelajReakcijo, preklopiKomentarje, osnutki, dodajKomentar, skrijBlokiranega],
+  );
 
   // ── Details modal ──
   const izrisiModalPodrobnosti = () => {
@@ -273,7 +241,7 @@ export default function FeedScreen() {
                   </RunnerName>
                   <ThemedText type="caption" variant="muted">
                     {tek?.run_date
-                      ? describeWhen(tek.run_date, tek.run_time, localDateYmd(new Date()))
+                      ? describeWhen(tek.run_date, tek.run_time, danes)
                       : oblikujCasPred(podrobnostiObjave.created_at)}
                   </ThemedText>
                 </View>
@@ -296,7 +264,7 @@ export default function FeedScreen() {
                 <StatBlock
                   stats={[
                     { value: Number(tek.distance_km).toFixed(2), label: 'km' },
-                    { value: oblikujTrajanje(tek.duration ?? null) || '–', label: 'time' },
+                    { value: describeDuration(tek.duration) || '–', label: 'time' },
                     { value: tek.pace ?? '–', label: 'per km' },
                   ]}
                 />
@@ -331,164 +299,16 @@ export default function FeedScreen() {
     );
   };
 
-  const izrisiKomentarje = (item: PostWithAuthor) => (
-      <View style={styles.commentsSection}>
-        {komentarji[item.id] && komentarji[item.id].length > 0 && (
-          <View style={styles.commentsList}>
-            {komentarji[item.id].map((komentar) => (
-              <View key={komentar.id} style={styles.commentItem}>
-                <TouchableOpacity
-                  style={styles.commentHeader}
-                  onPress={() => obdelajPritiskUporabnika(komentar.user_id)}
-                  onLongPress={
-                    komentar.user_id === trenutniUporabnikId
-                      ? undefined
-                      : () =>
-                          showModerationMenu(
-                            { contentType: 'comment', reportedUserId: komentar.user_id, contentId: komentar.id },
-                            komentar.profiles?.display_name || komentar.profiles?.username || 'this runner',
-                            () => skrijBlokiranega(komentar.user_id)
-                          )
-                  }
-                  activeOpacity={0.7}>
-                  <RunnerAvatar userId={komentar.user_id} uri={komentar.profiles?.avatar_url} size={28} />
-                  <View style={styles.commentContent}>
-                    <RunnerName userId={komentar.user_id} type="bodySmall" variant="primary">
-                      {komentar.profiles?.display_name || komentar.profiles?.username || 'Unknown'}
-                    </RunnerName>
-                    <ThemedText type="bodySmall" style={styles.commentText}>
-                      {komentar.content}
-                    </ThemedText>
-                    <ThemedText type="caption" variant="muted">
-                      {oblikujCasPred(komentar.created_at)}
-                    </ThemedText>
-                  </View>
-                </TouchableOpacity>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {/* Comment input */}
-        <View style={styles.commentInputRow}>
-          <View style={styles.commentInputWrap}>
-            <Input
-              value={besediloKomentarja[item.id] || ''}
-              onChangeText={(besedilo) => setBesediloKomentarja((prej) => ({ ...prej, [item.id]: besedilo }))}
-              placeholder="Add a comment..."
-              multiline
-              editable={!posiljamKomentar}
-              style={styles.commentInput}
-            />
-          </View>
-          <TouchableOpacity
-            onPress={() => dodajKomentar(item.id)}
-            disabled={!besediloKomentarja[item.id]?.trim() || posiljamKomentar}
-            style={[styles.sendButton, (!besediloKomentarja[item.id]?.trim() || posiljamKomentar) && { opacity: 0.5 }]}
-            activeOpacity={0.7}>
-            <IconSymbol name="arrow.up.circle.fill" size={32} color={AuroraColors.primary} />
-          </TouchableOpacity>
-        </View>
-      </View>
+  const izrisiObjavo = ({ item }: { item: PostWithAuthor }) => (
+    <FeedPost
+      post={item}
+      postedAgo={oblikujCasPred(item.created_at)}
+      myId={trenutniUporabnikId}
+      commentsOpen={razsirjenaObjavaId === item.id}
+      comments={razsirjenaObjavaId === item.id ? komentarji[item.id] : undefined}
+      actions={dejanja}
+    />
   );
-
-  // ── Post card ──
-  const izrisiObjavo = ({ item }: { item: PostWithAuthor }) => {
-    if (!item) return null;
-    const profil = item.profiles;
-    const odpriMeni = () =>
-      showModerationMenu(
-        { contentType: 'post', reportedUserId: item.user_id, contentId: item.id },
-        profil?.display_name || profil?.username || 'this runner',
-        () => skrijBlokiranega(item.user_id)
-      );
-
-    if (item.runs) {
-      return (
-        <RunPostCard
-          post={item}
-          duration={oblikujTrajanje(item.runs.duration ?? null)}
-          isOwn={item.user_id === trenutniUporabnikId}
-          commentsOpen={razsirjenaObjavaId === item.id}
-          onOpenRun={() => setPodrobnostiObjave(item)}
-          onOpenAuthor={() => obdelajPritiskUporabnika(item.user_id)}
-          onReact={(vrsta) => obdelajReakcijo(item, vrsta)}
-          onToggleComments={() => preklopiKomentarje(item.id)}
-          onOpenMenu={item.user_id === trenutniUporabnikId ? undefined : odpriMeni}>
-          {razsirjenaObjavaId === item.id && izrisiKomentarje(item)}
-        </RunPostCard>
-      );
-    }
-
-    return (
-      <GlassCard style={styles.postCard}>
-        {/* User header */}
-        <View style={styles.postHeader}>
-          <TouchableOpacity style={styles.userInfo} onPress={() => obdelajPritiskUporabnika(item.user_id)} activeOpacity={0.7}>
-            <RunnerAvatar userId={item.user_id} uri={profil?.avatar_url} size={40} />
-            <View style={styles.userDetails}>
-              <RunnerName userId={item.user_id} type="bodyBold">
-                {profil?.display_name || profil?.username || 'Unknown'}
-              </RunnerName>
-              <ThemedText type="caption" variant="muted">
-                {oblikujCasPred(item.created_at)}
-              </ThemedText>
-            </View>
-          </TouchableOpacity>
-          {item.user_id !== trenutniUporabnikId && (
-            <TouchableOpacity
-              onPress={odpriMeni}
-              hitSlop={10}
-              style={styles.postMenuButton}
-              accessibilityRole="button"
-              accessibilityLabel="Report or block">
-              <IconSymbol name="ellipsis" size={18} color={AuroraColors.textMuted} />
-            </TouchableOpacity>
-          )}
-        </View>
-
-        {/* Post text */}
-        {item.content && (
-          <ThemedText type="body" style={styles.description}>
-            {item.content}
-          </ThemedText>
-        )}
-
-        {/* Attached image (e.g. an exported monthly overview from Analytics) */}
-        {item.image_url && (
-          <View style={styles.postImageContainer}>
-            <Image source={{ uri: item.image_url }} style={styles.postImage} contentFit="contain" />
-          </View>
-        )}
-
-        {/* Like and comment buttons */}
-        <View style={styles.postActions}>
-          <TouchableOpacity style={styles.actionButton} onPress={() => obdelajReakcijo(item, item.my_reaction ?? 'fire')} activeOpacity={0.7}>
-            <IconSymbol
-              name={item.is_liked ? 'heart.fill' : 'heart'}
-              size={20}
-              color={item.is_liked ? AuroraColors.primary : AuroraColors.textMuted}
-            />
-            <ThemedText type="bodySmall" variant={item.is_liked ? 'primary' : 'muted'}>
-              {item.likes_count || ''}
-            </ThemedText>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.actionButton} onPress={() => preklopiKomentarje(item.id)} activeOpacity={0.7}>
-            <IconSymbol
-              name="bubble.left"
-              size={20}
-              color={razsirjenaObjavaId === item.id ? AuroraColors.primary : AuroraColors.textMuted}
-            />
-            <ThemedText type="bodySmall" variant={razsirjenaObjavaId === item.id ? 'primary' : 'muted'}>
-              {item.comments_count || ''}
-            </ThemedText>
-          </TouchableOpacity>
-        </View>
-
-        {razsirjenaObjavaId === item.id && izrisiKomentarje(item)}
-      </GlassCard>
-    );
-  };
 
   if (nalaganje) {
     return (
@@ -503,7 +323,7 @@ export default function FeedScreen() {
     <ThemedView style={styles.container}>
       <ScreenHeader title="Feed" actions={[{ icon: 'plus', onPress: () => setPrikaziUrejevalnik(true), accessibilityLabel: 'New post' }]} />
 
-      {napakaFeeda ? (
+      {napakaFeeda && objave.length === 0 ? (
         <EmptyState
           icon="exclamationmark.triangle.fill"
           title="Couldn't load feed"
@@ -515,7 +335,9 @@ export default function FeedScreen() {
         <FlatList
           data={objave}
           renderItem={izrisiObjavo}
+          extraData={nalozenoOb}
           initialNumToRender={3}
+          maxToRenderPerBatch={3}
           windowSize={7}
           keyExtractor={(element) => element.id}
           ListHeaderComponent={
@@ -546,119 +368,20 @@ export default function FeedScreen() {
 
       {izrisiModalPodrobnosti()}
 
-      <Modal visible={prikaziUrejevalnik} transparent animationType="slide" onRequestClose={() => setPrikaziUrejevalnik(false)}>
-        <View style={styles.detailOverlay}>
-          <ThemedView style={styles.composerModal}>
-            <View style={styles.sheetHandle} />
-            <View style={styles.detailHeader}>
-              <ThemedText type="h3">New post</ThemedText>
-              <TouchableOpacity onPress={() => setPrikaziUrejevalnik(false)} style={styles.closeButton} hitSlop={8}>
-                <IconSymbol name="xmark" size={22} color={AuroraColors.text} />
-              </TouchableOpacity>
-            </View>
-            <View style={styles.composerContent}>
-              <Input
-                value={besediloNoveObjave}
-                onChangeText={setBesediloNoveObjave}
-                placeholder="What's new?"
-                multiline
-                maxLength={280}
-                autoFocus
-                editable={!objavljanje}
-              />
-              <ThemedText type="caption" variant="muted" style={styles.composerCharCount}>
-                {besediloNoveObjave.length}/280
-              </ThemedText>
-              <Button
-                label={objavljanje ? 'Posting...' : 'Post'}
-                onPress={objaviNaFeed}
-                disabled={!besediloNoveObjave.trim() || objavljanje}
-                loading={objavljanje}
-              />
-            </View>
-          </ThemedView>
-          <ToastHost />
-        </View>
-      </Modal>
+      <NewPostModal
+        visible={prikaziUrejevalnik}
+        isSignedIn={!!trenutniUporabnikId}
+        onClose={() => setPrikaziUrejevalnik(false)}
+        onPosted={() => void naloziObjave()}
+      />
     </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: 'transparent' },
-  composerModal: {
-    backgroundColor: AuroraColors.bgElevated,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-  },
-  composerContent: {
-    padding: Spacing.md,
-  },
-  composerCharCount: {
-    textAlign: 'right',
-    marginTop: Spacing.xs,
-    marginBottom: Spacing.md,
-  },
   postsList: { padding: Spacing.md },
-  postCard: {
-    marginBottom: Spacing.md,
-  },
-  postHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.sm,
-  },
-  userInfo: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   userDetails: { flex: 1 },
-  description: { marginBottom: Spacing.sm },
-  postImageContainer: {
-    width: '100%',
-    aspectRatio: 0.8,
-    borderRadius: BorderRadius.small,
-    overflow: 'hidden',
-    marginBottom: Spacing.sm,
-  },
-  postImage: { width: '100%', height: '100%' },
-  postActions: {
-    flexDirection: 'row',
-    paddingTop: Spacing.xs,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: AuroraColors.border,
-    gap: Spacing.lg,
-  },
-  actionButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    paddingVertical: 4,
-  },
-  postMenuButton: { padding: Spacing.xs, marginLeft: 'auto' },
-  commentsSection: {
-    marginTop: Spacing.sm,
-    paddingTop: Spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: AuroraColors.border,
-  },
-  commentsList: { marginBottom: Spacing.sm },
-  commentItem: { marginBottom: Spacing.sm },
-  commentHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.xs },
-  commentContent: { flex: 1 },
-  commentText: { marginTop: 2, marginBottom: 2 },
-  commentInputRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: Spacing.xs,
-  },
-  commentInputWrap: { flex: 1 },
-  commentInput: {
-    maxHeight: 100,
-    fontFamily: Platform.select({
-      ios: 'SF Pro Text',
-      default: undefined,
-    }),
-  },
-  sendButton: { paddingBottom: Spacing.xs },
   detailOverlay: {
     flex: 1,
     backgroundColor: AuroraColors.scrim,

@@ -4,6 +4,7 @@ import { useFocusEffect } from 'expo-router';
 import { getCurrentUser } from '@/services/authService';
 import { getGroupStats, getMyActiveGroup, getMyGroups } from '@/services/groupsService';
 import { getTileBoard } from '@/services/leaderboardService';
+import { keepSame } from '@/services/keepSame';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { getNewGroupMessageCount } from '@/services/notificationCountsService';
 import { tilesFromArea } from '@/services/tiles';
@@ -64,7 +65,7 @@ export function useMyGroup() {
     getCachedJSON<MyGroups>(key).then((cached) => cached && setGroups((shown) => shown ?? cached));
     const latest = await loadMyGroups(user.id);
     if (!latest) return;
-    setGroups(latest);
+    setGroups((shown) => keepSame(shown, latest));
     setCachedJSON(key, latest);
   }, []);
 

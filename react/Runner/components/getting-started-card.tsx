@@ -1,9 +1,10 @@
-import { StyleSheet, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { GlassCard } from '@/components/ui/glass-card';
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
 import { ListRow } from '@/components/ui/list-row';
+import { TouchableOpacity } from '@/components/ui/pressable';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import type { GettingStartedSteps } from '@/services/gettingStartedService';
 

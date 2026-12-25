@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, type PropsWithChildren } from 'react';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
@@ -19,23 +19,10 @@ export interface AvatarProps {
 
 export function Avatar({ uri, size = 44, active, frame, animatedFrame }: AvatarProps) {
   const inner = active ? size - 4 : size;
-
-  const pulse = useSharedValue(0);
-  useEffect(() => {
-    if (active) {
-      pulse.value = withRepeat(withTiming(1, { duration: 900, easing: Easing.inOut(Easing.ease) }), -1, true);
-    } else {
-      pulse.value = 0;
-    }
-  }, [active, pulse]);
-
-  const pulseStyle = useAnimatedStyle(() => ({
-    opacity: 0.55 + pulse.value * 0.45,
-    transform: [{ scale: 1 + pulse.value * 0.08 }],
-  }));
+  const Ring = active ? PulsingRing : View;
 
   return (
-    <Animated.View
+    <Ring
       style={[
         styles.ring,
         {
@@ -45,7 +32,6 @@ export function Avatar({ uri, size = 44, active, frame, animatedFrame }: AvatarP
           borderWidth: active ? 2 : 0,
           borderColor: active ? AuroraColors.primary : 'transparent',
         },
-        active && pulseStyle,
       ]}>
       {uri ? (
         <Image source={{ uri }} style={{ width: inner, height: inner, borderRadius: inner / 2 }} />
@@ -59,8 +45,23 @@ export function Avatar({ uri, size = 44, active, frame, animatedFrame }: AvatarP
         </View>
       )}
       {frame && <AvatarFrame slug={frame} size={inner} animated={animatedFrame} />}
-    </Animated.View>
+    </Ring>
   );
+}
+
+/** Apart from the avatar, so the many that don't pulse carry no animation around. */
+function PulsingRing({ style, children }: PropsWithChildren<{ style: StyleProp<ViewStyle> }>) {
+  const pulse = useSharedValue(0);
+  useEffect(() => {
+    pulse.set(withRepeat(withTiming(1, { duration: 900, easing: Easing.inOut(Easing.ease) }), -1, true));
+  }, [pulse]);
+
+  const pulseStyle = useAnimatedStyle(() => ({
+    opacity: 0.55 + pulse.get() * 0.45,
+    transform: [{ scale: 1 + pulse.get() * 0.08 }],
+  }));
+
+  return <Animated.View style={[style, pulseStyle]}>{children}</Animated.View>;
 }
 
 const styles = StyleSheet.create({

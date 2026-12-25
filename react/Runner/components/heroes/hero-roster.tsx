@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated from 'react-native-reanimated';
 
 import { HeroSprite } from '@/components/hero-sprite';
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { Pressable } from '@/components/ui/pressable';
 import { HERO_TIER_COUNT } from '@/constants/hero-sprites';
 import { getHeroTraits } from '@/constants/hero-traits';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';

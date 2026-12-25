@@ -2,6 +2,7 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Crypto from 'expo-crypto';
 import * as AuthSession from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
+import { dropAllPendingRuns } from './pendingRuns';
 import { supabase, Session, User, AuthChangeEvent } from './supabase';
 
 // ============================================
@@ -263,6 +264,7 @@ export const deleteAccount = async (): Promise<{ success: boolean; error?: strin
     const { error } = await supabase.rpc('delete_my_account');
     if (error) return { success: false, error: error.message };
 
+    await dropAllPendingRuns(user.id).catch((error) => console.warn('Could not remove waiting runs:', error));
     await supabase.auth.signOut({ scope: 'local' });
     return { success: true };
   } catch (error) {

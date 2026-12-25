@@ -1,10 +1,11 @@
 /** The map of the Map tab: everybody's tiles, with names on the land. */
 import { useMemo, useState, type Ref } from 'react';
 
-import { buildMapPage } from '@/components/map/map-page';
+import { buildMapPage, toClocksMessage } from '@/components/map/map-page';
 import { MapPageView, type MapMessage, type MapPageHandle } from '@/components/map/map-page-view';
 import type { MapSpot } from '@/components/profile/map-spot';
 import { hexCellKey, type HexCellId, type MapBounds } from '@/services/territoryService';
+import type { TileClock } from '@/services/tileClocks';
 
 const SCRIPT = `
 var labels = [];
@@ -12,6 +13,7 @@ var labels = [];
 function updateLabels(){
   labels.forEach(function(label){ map.removeLayer(label); });
   labels = [];
+  if (clocks) return; // a name would cover the days
   var m = measure(), size = map.getSize();
   var from = map.containerPointToLayerPoint([0, pad.top]), to = map.containerPointToLayerPoint([size.x, size.y - pad.bottom]);
   var lands = {};
@@ -80,12 +82,20 @@ on('heat', function(d){
   }
   repaintTiles();
 });
+on('clocks', function(d){
+  clocks = null;
+  if (d.tiles) {
+    clocks = {};
+    d.tiles.forEach(function(t){ clocks[keyOf(t[0], t[1])] = { short: t[2], long: t[3], urgency: t[4] }; });
+  }
+  repaintTiles();
+  updateLabels();
+});
 
 /** Moves the map up when the sheet about the open tile would cover that tile. */
 function uncoverOpenTile(){
-  var tile = openTile && tiles[openTile];
-  if (!tile) return;
-  var m = measure(), at = map.layerPointToContainerPoint([m.x(tile.c), m.y(tile.c, tile.r)]);
+  if (!openTile) return;
+  var place = placeOf(openTile), m = measure(), at = map.layerPointToContainerPoint([m.x(place[0]), m.y(place[0], place[1])]);
   var hidden = at.y + m.r + 24 - (map.getSize().y - pad.bottom);
   if (hidden > 0) map.panBy([0, hidden], { duration: 0.25 });
 }
@@ -94,7 +104,7 @@ function onPad(){ uncoverOpenTile(); updateLabels(); }
 
 map.on('moveend', updateLabels);
 map.on('zoomend', function(){ document.body.classList.toggle('far', map.getZoom() < 15); });
-map.on('click', function(e){ var tile = tileAt(e.latlng); post({ type: 'tap', col: tile.col, row: tile.row }); });
+map.on('click', function(e){ var tile = tileAt(e.latlng); post({ type: 'tap', col: tile.col, row: tile.row, isCloseUp: measure().r >= GRID_FROM_R }); });
 `;
 
 const CSS = `
@@ -120,12 +130,15 @@ interface TileMapProps {
   openTile: HexCellId | null;
   /** The hot zones as [col, row, how often it changed hands], or null when they're off. */
   heat: [number, number, number][] | null;
+  /** How long the runner's tiles have left, or null when that isn't shown. */
+  clocks: TileClock[] | null;
   isOnScreen: boolean;
   /** How much of the map is covered, in points. */
   coveredTop: number;
   coveredBottom: number;
   onMove: (view: MapBounds) => void;
-  onTap: (tile: HexCellId) => void;
+  /** Close up, the grid is there and every tile is big enough to hit. */
+  onTap: (tile: HexCellId, isCloseUp: boolean) => void;
   ref?: Ref<MapPageHandle>;
 }
 
@@ -137,6 +150,7 @@ export function TileMap({
   picked,
   openTile,
   heat,
+  clocks,
   isOnScreen,
   coveredTop,
   coveredBottom,
@@ -161,13 +175,14 @@ export function TileMap({
     useMemo(() => ({ type: 'onlyGroups', on: onlyGroups }), [onlyGroups]),
     tiles,
     useMemo(() => ({ type: 'heat', tiles: heat }), [heat]),
+    useMemo(() => toClocksMessage(clocks), [clocks]),
     useMemo(() => ({ type: 'picked', keys: picked.map(hexCellKey) }), [picked]),
     useMemo(() => ({ type: 'open', key: openKey }), [openKey]),
   ];
 
   const onEvent = (event: MapMessage) => {
     if (event.type === 'view') onMove(event as unknown as MapBounds);
-    if (event.type === 'tap') onTap({ col: event.col as number, row: event.row as number });
+    if (event.type === 'tap') onTap({ col: event.col as number, row: event.row as number }, event.isCloseUp === true);
   };
 
   return <MapPageView ref={ref} html={html} state={state} onEvent={onEvent} />;

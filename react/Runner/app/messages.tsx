@@ -1,4 +1,4 @@
-import { ActivityIndicator, StyleSheet, View, TouchableOpacity, FlatList, RefreshControl } from 'react-native';
+import { ActivityIndicator, StyleSheet, View, FlatList, RefreshControl } from 'react-native';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
@@ -11,6 +11,7 @@ import { ScreenHeader } from '@/components/ui/screen-header';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { NotificationBadge } from '@/components/ui/notification-badge';
 import { EmptyState } from '@/components/ui/empty-state';
+import { TouchableOpacity } from '@/components/ui/pressable';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { SearchBar } from '@/components/ui/search-bar';
 import { useFocusEffect, useRouter } from 'expo-router';

@@ -338,7 +338,7 @@ export interface MapBounds {
   maxLng: number;
 }
 
-const toBoundsArgs = ({ minLat, minLng, maxLat, maxLng }: MapBounds) => ({
+export const toBoundsArgs = ({ minLat, minLng, maxLat, maxLng }: MapBounds) => ({
   min_lat: minLat,
   min_lng: minLng,
   max_lat: maxLat,

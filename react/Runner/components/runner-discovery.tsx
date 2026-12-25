@@ -2,11 +2,12 @@
  * The Social tab's people cards — see services/runnerDiscoveryService.ts for
  * who ends up in them.
  */
-import { ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { RunnerAvatar, RunnerName } from '@/components/runner-look';
 import { ThemedText } from '@/components/themed-text';
 import { GlassCard } from '@/components/ui/glass-card';
+import { TouchableOpacity } from '@/components/ui/pressable';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { formatTimeAgo } from '@/services/formatTimeAgo';
 import type { TileBoardEntry } from '@/services/leaderboardService';

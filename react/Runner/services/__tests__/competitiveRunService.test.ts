@@ -10,9 +10,8 @@ import { localDateYmd } from '../runsService';
 import { supabase, type Run } from '../supabase';
 
 jest.mock('../supabase', () => ({ supabase: { rpc: jest.fn(), from: jest.fn() } }));
-jest.mock('../notificationsService', () => ({ getPlaceLabel: jest.fn(), notifyAttackVictims: jest.fn() }));
+jest.mock('../notificationsService', () => ({ getPlaceLabel: jest.fn() }));
 jest.mock('../authService', () => ({ getCurrentUser: jest.fn() }));
-jest.mock('../offlineQueue', () => ({ offlineQueue: { registerHandler: jest.fn(), enqueue: jest.fn() } }));
 jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn(), setItem: jest.fn() }));
 
 const free = (used: number) => ({ unlimited: false, dailyLimit: 2, used });

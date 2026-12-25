@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { HeroSprite } from '@/components/hero-sprite';
@@ -9,6 +9,7 @@ import type { StoreItem } from '@/components/store/store-items';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar } from '@/components/ui/avatar';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { Pressable } from '@/components/ui/pressable';
 import { MONTHLY_PLAN, YEARLY_PLAN } from '@/constants/store-products';
 import { HERO_TIER_COUNT } from '@/constants/hero-sprites';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';

@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { ActivityIndicator, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
+import Animated from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, BorderRadius, Shadows, Spacing } from '@/constants/theme';
 
 type GradientButtonVariant = 'primary' | 'outline' | 'danger';
@@ -27,7 +28,7 @@ interface GradientButtonProps {
  * with just a border so the glow stays reserved for filled actions.
  */
 export function GradientButton({ label, icon, onPress, variant = 'primary', style, disabled, busy }: GradientButtonProps) {
-  const pressed = useSharedValue(0);
+  const [pressed, setPressed] = useState(false);
   // react-native-svg's percentage width/height can't reliably resolve against
   // a parent whose own size comes from content (this Pressable has no
   // explicit height, just padding) — measure it and feed the gradient exact
@@ -38,15 +39,7 @@ export function GradientButton({ label, icon, onPress, variant = 'primary', styl
     setSize({ width, height });
   };
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: 1 - pressed.value * 0.04 }],
-  }));
-  // A neon spark on the rim, press-in only — the one warm accent against an
-  // otherwise all-cool palette, kept rare so it still reads as a spark.
-  const neonEdgeStyle = useAnimatedStyle(() => ({
-    opacity: pressed.value,
-    transform: [{ scale: 0.97 + pressed.value * 0.035 }],
-  }));
+  const transition = { transitionDuration: pressed ? '100ms' : '150ms', transitionTimingFunction: 'ease-in-out' } as const;
 
   const isPrimary = variant === 'primary';
   const isDanger = variant === 'danger';
@@ -63,7 +56,8 @@ export function GradientButton({ label, icon, onPress, variant = 'primary', styl
   const glow = isDanger ? Shadows.glowDanger : isPrimary ? Shadows.glowPrimary : Shadows.card;
 
   return (
-    <Animated.View style={[animatedStyle, glow, style]}>
+    <Animated.View
+      style={[{ ...transition, transitionProperty: 'transform', transform: [{ scale: pressed ? 0.96 : 1 }] }, glow, style]}>
       <Pressable
         onPress={onPress}
         disabled={disabled || busy}
@@ -72,8 +66,8 @@ export function GradientButton({ label, icon, onPress, variant = 'primary', styl
         // The text is gone while it's busy.
         accessibilityLabel={label}
         accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }}
-        onPressIn={() => { pressed.value = withTiming(1, { duration: 100 }); }}
-        onPressOut={() => { pressed.value = withTiming(0, { duration: 150 }); }}
+        onPressIn={() => setPressed(true)}
+        onPressOut={() => setPressed(false)}
         style={[
           styles.base,
           !isFilled && { borderWidth: 1.5, borderColor: AuroraColors.primary, backgroundColor: AuroraColors.surface },
@@ -103,7 +97,20 @@ export function GradientButton({ label, icon, onPress, variant = 'primary', styl
             </>
           )}
         </View>
-        <Animated.View pointerEvents="none" style={[styles.neonEdge, neonEdgeStyle]} />
+        {/* A neon spark on the rim, press-in only — the one warm accent against an
+            otherwise all-cool palette, kept rare so it still reads as a spark. */}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.neonEdge,
+            {
+              ...transition,
+              transitionProperty: ['opacity', 'transform'],
+              opacity: pressed ? 1 : 0,
+              transform: [{ scale: pressed ? 1.005 : 0.97 }],
+            },
+          ]}
+        />
       </Pressable>
     </Animated.View>
   );

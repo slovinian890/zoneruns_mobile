@@ -3,7 +3,7 @@
  * shared from here, made competitive for 24 hours, and deleted.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,16 +16,18 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Pressable } from '@/components/ui/pressable';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SkeletonPage } from '@/components/ui/skeleton';
 import { StatBlock } from '@/components/ui/stat-block';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { useExportResolution } from '@/hooks/use-export-resolution';
 import { useRunCards } from '@/hooks/use-run-cards';
+import { useToday } from '@/hooks/use-today';
 import { isWithinCompetitiveWindow } from '@/services/competitiveRunService';
 import { askForPremium } from '@/services/premiumRequest';
 import { describeWhen, formatKm, formatPace, nameRun } from '@/services/runProgress';
-import { deleteRun, getRun, intervalToSeconds, localDateYmd } from '@/services/runsService';
+import { deleteRun, getRun, intervalToSeconds } from '@/services/runsService';
 import type { Run } from '@/services/supabase';
 import { formatTiles } from '@/services/tiles';
 import { showError, showSuccess } from '@/services/toast';
@@ -49,9 +51,16 @@ function useRun(runId: string | undefined) {
   return { run, load };
 }
 
+async function sharePicture(picture: ViewShot | null) {
+  const uri = await picture?.capture?.();
+  if (uri && (await Sharing.isAvailableAsync())) await Sharing.shareAsync(uri);
+  else showError('This phone can’t share pictures');
+}
+
 export default function RunScreen() {
   const { runId } = useLocalSearchParams<{ runId: string }>();
   const router = useRouter();
+  const today = useToday();
   const insets = useSafeAreaInsets();
   const { run, load } = useRun(runId);
   const { cards, forget } = useRunCards(useMemo(() => (runId ? [runId] : []), [runId]));
@@ -71,15 +80,12 @@ export default function RunScreen() {
   const share = async () => {
     setIsSharing(true);
     try {
-      const uri = await picture.current?.capture?.();
-      if (uri && (await Sharing.isAvailableAsync())) await Sharing.shareAsync(uri);
-      else showError('This phone can’t share pictures');
+      await sharePicture(picture.current);
     } catch (error) {
       console.error('Error sharing a run:', error);
       showError('The run wasn’t shared', 'Try again in a moment.');
-    } finally {
-      setIsSharing(false);
     }
+    setIsSharing(false);
   };
 
   const remove = async () => {
@@ -144,7 +150,7 @@ export default function RunScreen() {
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.lg }]}
         showsVerticalScrollIndicator={false}>
         <ThemedText type="body" variant="secondary">
-          {describeWhen(run.run_date, run.run_time, localDateYmd(new Date()))}
+          {describeWhen(run.run_date, run.run_time, today)}
         </ThemedText>
 
         <ViewShot ref={picture} options={captureOptions} onLayout={onPictureLayout} style={styles.card}>
@@ -168,7 +174,7 @@ export default function RunScreen() {
             // The run took tiles, gave them back, or has another group's name on it.
             onCounted={forget}
             onTeamChanged={forget}
-            onOpenPaywall={() => askForPremium(router, 'competitive', { pick: run.run_date === localDateYmd(new Date()) ? 'today' : undefined })}
+            onOpenPaywall={() => askForPremium(router, 'competitive', { pick: run.run_date === today ? 'today' : undefined })}
           />
         )}
 

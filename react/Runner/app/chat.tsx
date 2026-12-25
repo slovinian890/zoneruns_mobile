@@ -1,12 +1,10 @@
 import {
   StyleSheet,
   View,
-  TouchableOpacity,
   FlatList,
   TextInput,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
 } from 'react-native';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { ThemedView } from '@/components/themed-view';
@@ -15,6 +13,7 @@ import { ThemedText } from '@/components/themed-text';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
+import { useOpenChat } from '@/hooks/use-open-chat';
 import { AuroraColors, Colors, Spacing, BorderRadius } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -30,6 +29,7 @@ import { getCurrentUser } from '@/services/authService';
 import { Message, Profile } from '@/services/supabase';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { showModerationMenu } from '@/components/moderation-actions';
+import { Pressable, TouchableOpacity } from '@/components/ui/pressable';
 
 export default function ChatScreen() {
   const headerTopPadding = useHeaderTopPadding();
@@ -95,6 +95,15 @@ export default function ChatScreen() {
       if (channelRef.current) unsubscribeFromMessages(channelRef.current);
     };
   }, [otherUserId, scrollToEnd]);
+
+  useOpenChat('message', otherUserId, async () => {
+    if (!otherUserId) return;
+    const result = await getMessages(otherUserId);
+    if (!result.success) return;
+    setMessages(result.messages);
+    markConversationRead(otherUserId);
+    scrollToEnd();
+  });
 
   useEffect(() => {
     if (!loading) scrollToEnd();

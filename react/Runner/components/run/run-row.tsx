@@ -1,8 +1,9 @@
 import { memo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { RouteThumb } from '@/components/run/route-thumb';
 import { ThemedText } from '@/components/themed-text';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { describeWhen, formatKm, formatPace, nameRun, type RunSummary } from '@/services/runProgress';
 import { intervalToSeconds } from '@/services/runsService';
@@ -20,7 +21,8 @@ interface RunRowProps {
   card: RunCard | undefined;
   /** YYYY-MM-DD */
   today: string;
-  onOpen: (runId: string) => void;
+  /** Missing for a run that is still only on the phone: there is nothing to open yet. */
+  onOpen?: (runId: string) => void;
 }
 
 /** One run in one row: its shape, when it was, how far and how fast, and what it took. */
@@ -33,7 +35,9 @@ export const RunRow = memo(function RunRow({ run, card, today, onOpen }: RunRowP
   const when = describeWhen(run.run_date, run.run_time, today);
   const effort = [formatDuration(seconds), pace].filter(Boolean).join(' · ');
   const km = `${formatKm(distance)} km`;
-  const took = !isCompetitive
+  const took = !onOpen
+    ? 'Not uploaded yet'
+    : !isCompetitive
     ? 'Not competitive'
     : card?.captured
       ? `+${card.captured} ${card.captured === 1 ? 'tile' : 'tiles'}`
@@ -41,9 +45,10 @@ export const RunRow = memo(function RunRow({ run, card, today, onOpen }: RunRowP
 
   return (
     <Pressable
-      onPress={() => onOpen(run.id)}
+      onPress={onOpen && (() => onOpen(run.id))}
+      disabled={!onOpen}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-      accessibilityRole="button"
+      accessibilityRole={onOpen ? 'button' : undefined}
       accessibilityLabel={[title, when, km, effort, took].join(', ')}>
       <RouteThumb route={card?.route} color={card?.run.trail_color} />
       <View style={styles.texts}>

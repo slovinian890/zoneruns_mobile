@@ -2,6 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient, Session, User, AuthChangeEvent } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 
+import { keepSignedInOffline, readSavedSession, sessionStorageKey, watchSession } from './savedSession';
+
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL!;
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!;
 
@@ -25,11 +27,22 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
       }
     : {
         storage: AsyncStorage,
+        storageKey: sessionStorageKey(supabaseUrl),
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,
       },
 });
+
+if (!isServerRender) keepSignedInOffline(supabase, AsyncStorage, sessionStorageKey(supabaseUrl));
+
+/** Who is signed in, now and on every change. Use this instead of onAuthStateChange, which says "nobody" when the phone is offline. */
+export const watchSignedInUser = (onUser: (userId: string | null) => void): (() => void) =>
+  watchSession(
+    supabase,
+    async () => (isServerRender ? null : readSavedSession(AsyncStorage, sessionStorageKey(supabaseUrl))),
+    (session) => onUser(session?.user.id ?? null),
+  );
 
 // Re-export useful types from Supabase
 export type { Session, User, AuthChangeEvent };
@@ -508,7 +521,7 @@ export interface CoinTransaction {
   run_id: string | null;
   amount: number;
   distance_km: number;
-  kind: 'run' | 'login' | 'fortify' | 'bounty_place' | 'bounty_payout' | 'bounty_refund' | 'purchase' | 'purchase_refund' | 'banner' | 'frame';
+  kind: 'run' | 'login' | 'fortify' | 'bounty_place' | 'bounty_payout' | 'bounty_refund' | 'purchase' | 'purchase_refund' | 'banner' | 'frame' | 'tile';
   created_at: string;
 }
 
@@ -564,16 +577,16 @@ export interface WeeklyGroupLeaderboardEntry {
 // ATTACK NOTIFICATION TYPES
 // ============================================
 
-/** One "someone stole your territory" event (see migrations/009_attack_notifications.sql) */
-export interface AttackNotification {
+/** What one competitive run did to your tiles (see migrations/054_attack_alerts.sql). At least one of the two counts is above 0. */
+export interface AttackAlert {
   id: string;
   victim_id: string;
   attacker_id: string;
-  attacker_username: string;
-  attacker_display_name: string | null;
-  run_id: string | null;
-  area_m2: number;
-  zones_lost: number;
+  attacker_name: string;
+  run_id: string;
+  tiles_taken: number;
+  /** Still yours, but a level lower. */
+  tiles_weakened: number;
   place_label: string | null;
   read_at: string | null;
   created_at: string;

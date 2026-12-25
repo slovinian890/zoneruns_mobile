@@ -9,6 +9,8 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { ComponentProps } from 'react';
 import { OpaqueColorValue, type StyleProp, type TextStyle } from 'react-native';
 
+import { IconTap } from '@/components/ui/icon-tap';
+
 // Icon library type
 type IconLibrary = 'fa' | 'fa5' | 'fa6' | 'ion' | 'material' | 'mci';
 
@@ -138,8 +140,17 @@ interface IconSymbolProps {
 /**
  * A cross-platform icon component that maps SF Symbol names to FontAwesome icons.
  * Falls back to a circle if the icon is not found in the mapping.
+ * Inside a button from components/ui/pressable.tsx it plays a little move when tapped.
  */
 export function IconSymbol({ name, size = 24, color, style }: IconSymbolProps) {
+  return (
+    <IconTap name={name} size={size}>
+      <Glyph name={name} size={size} color={color} style={style} />
+    </IconTap>
+  );
+}
+
+function Glyph({ name, size, color, style }: IconSymbolProps) {
   const iconConfig = ICON_MAPPING[name] || DEFAULT_ICON;
   
   switch (iconConfig.library) {

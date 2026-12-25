@@ -1,11 +1,12 @@
 import { Children, Fragment, useState, type PropsWithChildren, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Switch, View, type AccessibilityProps } from 'react-native';
+import { StyleSheet, Switch, View, type AccessibilityProps } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
 import { GlassCard } from '@/components/ui/glass-card';
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
 import { listRowDividerStyle } from '@/components/ui/list-row';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, Spacing } from '@/constants/theme';
 
 const ICON_SIZE = 34;

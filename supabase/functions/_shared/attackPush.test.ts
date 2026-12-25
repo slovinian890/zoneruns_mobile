@@ -1,56 +1,38 @@
 // Run with: deno test --allow-env supabase/functions/_shared/attackPush.test.ts
 // Expo is replaced by a fake, so nothing here reaches a real phone.
 
-import { assertEquals } from "jsr:@std/assert";
-import { attackMessage, type AttackRow, formatArea, sendAttackPushes, ticketErrors } from "./attackPush.ts";
+import { assert, assertEquals } from "jsr:@std/assert";
+import { type AttackPush, attackMessage, attackPushContent, sendAttackPushes } from "./attackPush.ts";
+import { ticketErrors } from "./expoPush.ts";
 
-const row = (over: Partial<AttackRow> = {}): AttackRow => ({
-  id: "a1",
-  victim_id: "victim",
+const RUN = "11111111-1111-4111-8111-111111111111";
+const attack = (over: Partial<AttackPush> = {}): AttackPush => ({
+  run_id: RUN,
   attacker_id: "attacker",
-  attacker_username: "marko",
-  attacker_display_name: "Marko",
-  area_m2: 2341.8,
+  attacker_name: "Marko",
+  tiles_taken: 3,
+  tiles_weakened: 0,
   place_label: "Tivoli Park",
+  tokens: ["phone-1"],
   ...over,
 });
 
-/** Just the query shapes attackPush.ts uses. */
-function fakeAdmin(attacks: AttackRow[], phones: { user_id: string; token: string }[]) {
-  const log = { filters: [] as unknown[], pushed: [] as string[], deleted: [] as string[] };
+/** Hands out one batch per claim, like claim_attack_pushes. */
+function fakeAdmin(batches: AttackPush[][]) {
+  const log = { claims: [] as string[], deleted: [] as string[] };
   const admin = {
-    from: (table: string) => {
-      if (table === "push_tokens") {
-        return {
-          select: () => ({
-            in: (_: string, ids: string[]) =>
-              Promise.resolve({ data: phones.filter((p) => ids.includes(p.user_id)), error: null }),
-          }),
-          delete: () => ({
-            in: (_: string, tokens: string[]) => {
-              log.deleted.push(...tokens);
-              return Promise.resolve({ error: null });
-            },
-          }),
-        };
-      }
-      const query = {
-        eq: (column: string, value: string) => {
-          log.filters.push([column, value]);
-          return query;
-        },
-        is: () => Promise.resolve({ data: attacks, error: null }),
-      };
-      return {
-        select: () => query,
-        update: () => ({
-          in: (_: string, ids: string[]) => {
-            log.pushed.push(...ids);
-            return Promise.resolve({ error: null });
-          },
-        }),
-      };
+    rpc: (name: string) => {
+      log.claims.push(name);
+      return Promise.resolve({ data: batches.shift() ?? [], error: null });
     },
+    from: () => ({
+      delete: () => ({
+        in: (_: string, tokens: string[]) => {
+          log.deleted.push(...tokens);
+          return Promise.resolve({ error: null });
+        },
+      }),
+    }),
   };
   // deno-lint-ignore no-explicit-any
   return { admin: admin as any, log };
@@ -73,17 +55,20 @@ async function withExpo<T>(reply: (messages: { to: string }[]) => Response, run:
 
 const accepted = (messages: unknown[]) => Response.json({ data: messages.map((_, i) => ({ status: "ok", id: `${i}` })) });
 
-Deno.test("message: English, with area and place", () => {
-  assertEquals(attackMessage(row()).title, "⚔️ Under attack!");
+// The same wording as the app's services/__tests__/notificationsService.test.ts.
+Deno.test("wording: taken, weakened, or both", () => {
+  assertEquals(attackMessage(attack()), "Marko took 3 of your tiles near Tivoli Park");
+  assertEquals(attackMessage(attack({ tiles_taken: 0, tiles_weakened: 1, place_label: null })), "Marko weakened 1 of your tiles");
   assertEquals(
-    attackMessage(row()).body,
-    "Marko just took 2,342 m² near Tivoli Park from you — and they're not stopping!",
+    attackMessage(attack({ tiles_taken: 1, tiles_weakened: 5 })),
+    "Marko took 1 of your tiles and weakened 5 near Tivoli Park",
   );
-  assertEquals(
-    attackMessage(row({ attacker_display_name: null, place_label: null })).body,
-    "marko just took 2,342 m² from you — and they're not stopping!",
-  );
-  assertEquals(formatArea(25_000), "0.03 km²");
+});
+
+Deno.test("one notification per run, within Apple's 64 bytes", () => {
+  const { collapseId } = attackPushContent(attack());
+  assert(collapseId!.includes(RUN));
+  assert(new TextEncoder().encode(collapseId).length <= 64);
 });
 
 Deno.test("ticketErrors: reads failures Expo reports inside a 200", () => {
@@ -94,53 +79,35 @@ Deno.test("ticketErrors: reads failures Expo reports inside a 200", () => {
   assertEquals(ticketErrors(null, 1), ["no_ticket"]);
 });
 
-Deno.test("sends to every phone of the victim and marks the alert pushed", async () => {
-  const { admin, log } = fakeAdmin([row()], [
-    { user_id: "victim", token: "phone-1" },
-    { user_id: "victim", token: "phone-2" },
-    { user_id: "someone-else", token: "phone-3" },
-  ]);
-  const { result, requests } = await withExpo(accepted, () => sendAttackPushes(admin, "run", "attacker"));
-  assertEquals(requests[0].map((m) => m.to), ["phone-1", "phone-2"]);
-  assertEquals(result, { sent: 2, recipients: 2, errors: [] });
-  assertEquals(log.pushed, ["a1"]);
-  assertEquals(log.filters, [["run_id", "run"], ["attacker_id", "attacker"]]);
+Deno.test("sends to every phone of every victim", async () => {
+  const { admin, log } = fakeAdmin([[attack({ tokens: ["phone-1", "phone-2"] }), attack({ tokens: ["phone-3"] })]]);
+  const { result, requests } = await withExpo(accepted, () => sendAttackPushes(admin));
+  assertEquals(requests.map((r) => r.map((m) => m.to)), [["phone-1", "phone-2", "phone-3"]]);
+  assertEquals(requests[0][0].title, "⚔️ Under attack!");
+  assertEquals(result, { sent: 3, failed: 0 });
+  assertEquals(log.claims, ["claim_attack_pushes"]);
 });
 
-Deno.test("a dead phone is forgotten and its alert stays unsent", async () => {
-  const { admin, log } = fakeAdmin([row(), row({ id: "a2", victim_id: "victim-2" })], [
-    { user_id: "victim", token: "dead" },
-    { user_id: "victim-2", token: "alive" },
-  ]);
+Deno.test("a victim without a phone, or with alerts off, is skipped", async () => {
+  const { admin } = fakeAdmin([[attack({ tokens: [] })]]);
+  const { result, requests } = await withExpo(accepted, () => sendAttackPushes(admin));
+  assertEquals([result, requests.length], [{ sent: 0, failed: 0 }, 0]);
+});
+
+Deno.test("a dead phone is forgotten", async () => {
+  const { admin, log } = fakeAdmin([[attack({ tokens: ["dead", "alive"] })]]);
   const { result } = await withExpo(
     () => Response.json({ data: [{ status: "error", details: { error: "DeviceNotRegistered" } }, { status: "ok" }] }),
-    () => sendAttackPushes(admin, "run", "attacker"),
+    () => sendAttackPushes(admin),
   );
-  assertEquals(result, { sent: 1, recipients: 2, errors: ["DeviceNotRegistered"] });
-  assertEquals(log.pushed, ["a2"]);
+  assertEquals(result, { sent: 1, failed: 1 });
   assertEquals(log.deleted, ["dead"]);
 });
 
-Deno.test("Expo being down loses nothing", async () => {
-  const { admin, log } = fakeAdmin([row()], [{ user_id: "victim", token: "phone-1" }]);
-  const { result } = await withExpo(
-    () => new Response("nope", { status: 503 }),
-    () => sendAttackPushes(admin, "run", "attacker"),
-  );
-  assertEquals(result, { sent: 0, recipients: 1, errors: ["http_503"] });
-  assertEquals([log.pushed, log.deleted], [[], []]);
-});
-
-Deno.test("more than 100 phones are split into several requests", async () => {
-  const phones = Array.from({ length: 230 }, (_, i) => ({ user_id: "victim", token: `t${i}` }));
-  const { admin } = fakeAdmin([row()], phones);
-  const { result, requests } = await withExpo(accepted, () => sendAttackPushes(admin, "run", "attacker"));
-  assertEquals(requests.map((r) => r.length), [100, 100, 30]);
-  assertEquals(result.sent, 230);
-});
-
-Deno.test("no attacks, no request", async () => {
-  const { admin } = fakeAdmin([], []);
-  const { result, requests } = await withExpo(accepted, () => sendAttackPushes(admin, "run", "attacker"));
-  assertEquals([result.recipients, requests.length], [0, 0]);
+Deno.test("more than 100 alerts are collected in rounds", async () => {
+  const full = Array.from({ length: 100 }, (_, i) => attack({ tokens: [`t${i}`] }));
+  const { admin, log } = fakeAdmin([full, [attack({ tokens: ["last"] })]]);
+  const { result, requests } = await withExpo(accepted, () => sendAttackPushes(admin));
+  assertEquals(requests.map((r) => r.length), [100, 1]);
+  assertEquals([result.sent, log.claims.length], [101, 2]);
 });

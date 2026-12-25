@@ -10,7 +10,7 @@ import { supabase, GroupMessage, GroupMessageWithAuthor } from './supabase';
 import { getCurrentUser } from './authService';
 import { RealtimeChannel } from '@supabase/supabase-js';
 
-/** All messages in a group's thread, oldest first. */
+/** The newest messages in a group's thread, oldest first. */
 export const getGroupMessages = async (
   groupId: string,
   limit: number = 100,
@@ -20,14 +20,14 @@ export const getGroupMessages = async (
       .from('group_messages')
       .select('*, profiles:sender_id(username, display_name, avatar_url)')
       .eq('group_id', groupId)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false })
       .limit(limit);
 
     if (error) {
       return { success: false, messages: [], error: error.message };
     }
 
-    return { success: true, messages: (data as any) ?? [] };
+    return { success: true, messages: ((data as any) ?? []).reverse() };
   } catch (error) {
     console.error('Get group messages error:', error);
     return { success: false, messages: [], error: 'An unexpected error occurred' };

@@ -1,4 +1,4 @@
-import { StyleSheet, View, TouchableOpacity, ScrollView, RefreshControl } from 'react-native';
+import { StyleSheet, View, ScrollView, RefreshControl } from 'react-native';
 import { useCallback, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -9,11 +9,13 @@ import { useAmbientVariant } from '@/components/ambient-background';
 import { GlassCard } from '@/components/ui/glass-card';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SkeletonPage } from '@/components/ui/skeleton';
+import { useToday } from '@/hooks/use-today';
 import { describeDay, describeWhen } from '@/services/runProgress';
 import { localDateYmd } from '@/services/runsService';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import { IconSymbol, getAchievementIconName } from '@/components/ui/icon-symbol';
 import { BadgeIcon, tierForRunnerRank, type BadgeTier } from '@/components/badge-icon';
+import { TouchableOpacity } from '@/components/ui/pressable';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import {
   getAllAchievements,
@@ -37,6 +39,7 @@ export default function BadgesScreen() {
   useAmbientVariant('default');
   const insets = useSafeAreaInsets();
   const usmerjevalnik = useRouter();
+  const danes = useToday();
 
   const [vrstice, setVrstice] = useState<Row[]>([]);
   const [statistika, setStatistika] = useState<UserStats | null>(null);
@@ -45,7 +48,7 @@ export default function BadgesScreen() {
   const [osvezevanje, setOsvezevanje] = useState(false);
 
   const naloziPodatke = useCallback(async () => {
-    try {
+    const nalozi = async () => {
       const [dosezkiRez, statsRez, mojiDosezki, kovanci] = await Promise.all([
         getAllAchievements(),
         getCurrentUserStats(),
@@ -73,12 +76,10 @@ export default function BadgesScreen() {
       );
 
       setVrstice(sestavljeneVrstice);
-    } catch (napaka) {
-      console.error('Error loading achievements:', napaka);
-    } finally {
-      setNalaganje(false);
-      setOsvezevanje(false);
-    }
+    };
+    await nalozi().catch((napaka) => console.error('Error loading achievements:', napaka));
+    setNalaganje(false);
+    setOsvezevanje(false);
   }, []);
 
   useFocusEffect(
@@ -152,7 +153,7 @@ export default function BadgesScreen() {
                 {zgodovinaKovancev.slice(0, 3).map((tx) => (
                   <View key={tx.id} style={styles.coinHistoryRow}>
                     <ThemedText type="bodySmall" variant="muted">
-                      {describeWhen(localDateYmd(new Date(tx.created_at)), null, localDateYmd(new Date()))} · {labelForCoinTransaction(tx)}
+                      {describeWhen(localDateYmd(new Date(tx.created_at)), null, danes)} · {labelForCoinTransaction(tx)}
                     </ThemedText>
                     <ThemedText
                       type="bodySmall"

@@ -15,6 +15,7 @@ import {
 import { syncNow } from '@/services/healthImport/sync';
 import type { PendingWatchRun } from '@/services/healthImport/types';
 import { showInfo } from '@/services/toast';
+import { whileBusy } from '@/services/whileBusy';
 
 /** How many runs there were when the review opened, and how many are done. */
 interface ReviewCount {
@@ -77,8 +78,7 @@ export function useWatchRuns() {
     const user = await getCurrentUser();
     if (!user) return;
 
-    setBusy(true);
-    try {
+    await whileBusy(setBusy, async () => {
       await requestReadAccess();
       await setHealthImportEnabled(user.id, true);
       setEnabled(true);
@@ -88,20 +88,13 @@ export function useWatchRuns() {
       if (ran && waiting.length === 0) {
         showInfo('No runs found?', 'Check Health → Sharing → Apps → ZoneRuns to confirm access is turned on.');
       }
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const checkNow = async () => {
     const user = await getCurrentUser();
     if (!user) return;
-    setBusy(true);
-    try {
-      await check(user.id);
-    } finally {
-      setBusy(false);
-    }
+    await whileBusy(setBusy, () => check(user.id));
   };
 
   const turnOff = async () => {

@@ -1,4 +1,4 @@
-import { StyleSheet, View, TextInput, TouchableOpacity, Alert, Keyboard, Switch } from 'react-native';
+import { StyleSheet, View, TextInput, Alert, Keyboard, Switch } from 'react-native';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +12,7 @@ import { HexTerritoryPreview } from '@/components/hex-territory-preview';
 import { CompetitiveToggle } from '@/components/competitive-toggle';
 import { RunTileStats } from '@/components/run-tile-stats';
 import { DragDismissSheet } from '@/components/ui/drag-dismiss-sheet';
+import { TouchableOpacity } from '@/components/ui/pressable';
 import { StatBlock } from '@/components/ui/stat-block';
 import { useExportResolution } from '@/hooks/use-export-resolution';
 import { createPost } from '@/services/socialService';

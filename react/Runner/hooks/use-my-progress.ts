@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 
+import { keepSame } from '@/services/keepSame';
 import { cacheProgress, getCachedProgress, type MyProgress } from '@/services/myProgress';
 import { getMyRunSummaries } from '@/services/runsService';
 import { getCurrentUserStats } from '@/services/statsService';
@@ -15,7 +16,7 @@ export function useMyProgress() {
     setHasFailed(!runs || !stats);
     if (!runs || !stats) return;
     const latest = { userId: stats.user_id, runs, stats };
-    setProgress(latest);
+    setProgress((shown) => keepSame(shown, latest));
     cacheProgress(latest);
   }, []);
 

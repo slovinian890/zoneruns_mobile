@@ -1,4 +1,4 @@
-import { StyleSheet, View, TextInput, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
+import { StyleSheet, View, TextInput, ScrollView, ActivityIndicator } from 'react-native';
 import { useCallback, useState } from 'react';
 import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
@@ -6,6 +6,7 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { Colors, Spacing, BorderRadius, AuroraColors } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { TouchableOpacity } from '@/components/ui/pressable';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { createGroup } from '@/services/groupsService';
 import { askForPremium } from '@/services/premiumRequest';

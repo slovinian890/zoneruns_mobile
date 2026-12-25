@@ -13,7 +13,7 @@
  * close it on this screen.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Linking, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -26,6 +26,7 @@ import { BottomSheet, type BottomSheetHandle } from '@/components/ui/bottom-shee
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { Pressable } from '@/components/ui/pressable';
 import { PRIVACY_URL, TERMS_URL, YEARLY_PLAN } from '@/constants/store-products';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { finishPremiumRequest, type PremiumLead } from '@/services/premiumRequest';

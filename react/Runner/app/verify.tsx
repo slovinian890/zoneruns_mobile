@@ -1,4 +1,4 @@
-import { StyleSheet, View, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, Animated } from 'react-native';
+import { StyleSheet, View, TextInput, KeyboardAvoidingView, Platform, Animated } from 'react-native';
 import { useState, useRef, useEffect } from 'react';
 import { router } from 'expo-router';
 import { ThemedView } from '@/components/themed-view';
@@ -7,6 +7,7 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
 import { Colors, Spacing, BorderRadius, AuroraColors } from '@/constants/theme';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { TouchableOpacity } from '@/components/ui/pressable';
 import { sendPasswordReset } from '@/services/authService';
 import { showError } from '@/services/toast';
 

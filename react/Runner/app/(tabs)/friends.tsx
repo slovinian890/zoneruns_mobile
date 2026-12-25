@@ -22,13 +22,14 @@ import { SkeletonPage } from '@/components/ui/skeleton';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { useMyGroup } from '@/hooks/use-my-group';
 import { useMyProgress } from '@/hooks/use-my-progress';
+import { useToday } from '@/hooks/use-today';
 import { getCurrentUser } from '@/services/authService';
+import { keepSame } from '@/services/keepSame';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import { subscribeToRunningFriends, unsubscribeFromRunningFriends, type RunningFriend } from '@/services/presenceService';
 import { searchProfiles } from '@/services/profileService';
 import { describeActivity, getRunnerActivity, type RunnerActivity } from '@/services/runnerActivityService';
 import { getRunnerDiscovery, type RunnerDiscovery } from '@/services/runnerDiscoveryService';
-import { localDateYmd } from '@/services/runsService';
 import { followUser, getFollowerCount, getFollowers, getFollowing, getFollowingCount } from '@/services/socialService';
 import type { Profile } from '@/services/supabase';
 import { showError } from '@/services/toast';
@@ -51,6 +52,8 @@ async function loadFollowLists(userId: string): Promise<FollowLists> {
     getFollowerCount(userId),
     getFollowingCount(userId),
   ]);
+  // Shown as empty, a list that couldn't load would replace the one the phone remembers.
+  if (following.error || followers.error) throw new Error(following.error ?? followers.error);
   return { following: following.data, followers: followers.data, followingCount, followerCount };
 }
 
@@ -66,10 +69,11 @@ function useFollowLists() {
     setMyId(user.id);
     try {
       const latest = await loadFollowLists(user.id);
-      setLists(latest);
+      setLists((shown) => keepSame(shown, latest));
       setCachedJSON(LISTS_CACHE_KEY, latest);
       const people = new Set([...latest.following, ...latest.followers].map(({ id }) => id));
-      setActivity(await getRunnerActivity([...people]));
+      const did = await getRunnerActivity([...people]);
+      setActivity((shown) => keepSame(shown, did));
     } catch (error) {
       console.error('Error loading follow lists:', error);
       setLists((shown) => shown ?? { following: [], followers: [], followingCount: 0, followerCount: 0 });
@@ -104,7 +108,7 @@ function useRunnerSearch(myId: string | null) {
 export default function SocialScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const today = localDateYmd(new Date());
+  const today = useToday();
 
   const { myId, lists, activity, reload: reloadLists } = useFollowLists();
   const { groups, reload: reloadGroup } = useMyGroup();
@@ -139,8 +143,8 @@ export default function SocialScreen() {
   }, []);
 
   const reloadPeople = useCallback(async () => {
-    await Promise.all([reloadLists(), getRunnerDiscovery().then(setDiscovery)]);
-    setJustFollowed(new Set());
+    await Promise.all([reloadLists(), getRunnerDiscovery().then((found) => setDiscovery((shown) => keepSame(shown, found)))]);
+    setJustFollowed((ids) => (ids.size > 0 ? new Set() : ids));
   }, [reloadLists]);
 
   useFocusEffect(

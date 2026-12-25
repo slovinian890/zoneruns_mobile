@@ -37,7 +37,7 @@ import Purchases, {
 
 import { IN_APP_PRODUCT_IDS, SUBSCRIPTION_PRODUCT_IDS } from '@/constants/store-products';
 import { waitForTransactionCredit } from '@/services/storeService';
-import { supabase } from '@/services/supabase';
+import { watchSignedInUser } from '@/services/supabase';
 import { showError, showInfo, showSuccess } from '@/services/toast';
 
 export type StorePrice = {
@@ -137,13 +137,7 @@ export function StoreProvider({ children }: PropsWithChildren) {
   }, [isIos, storeEnabled]);
 
   // ── who is signed in ──
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setUserId(data.session?.user?.id ?? null));
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUserId(session?.user?.id ?? null);
-    });
-    return () => listener.subscription.unsubscribe();
-  }, []);
+  useEffect(() => watchSignedInUser(setUserId), []);
 
   // ── keep RevenueCat's app_user_id equal to the Supabase user id ──
   useEffect(() => {

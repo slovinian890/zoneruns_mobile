@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import Svg, { Polygon } from 'react-native-svg';
 
@@ -8,6 +8,7 @@ import { HeroSprite } from '@/components/hero-sprite';
 import { ThemedText } from '@/components/themed-text';
 import { GlassCard } from '@/components/ui/glass-card';
 import { getAchievementIconName, IconSymbol } from '@/components/ui/icon-symbol';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import type { ShowcaseItem } from '@/services/profileCardService';
 import { MAX_SHOWCASE_ITEMS } from '@/services/profileLookService';

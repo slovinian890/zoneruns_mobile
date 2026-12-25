@@ -11,8 +11,16 @@ import { HEAT_COLORS } from '@/constants/heat-colors';
 import { HEX_SKIN_STOPS } from '@/constants/hex-skins';
 import { AuroraColors } from '@/constants/theme';
 import { HEX_SIZE_M } from '@/services/territoryService';
+import { formatTimeLeft, formatTimeLeftShort, urgencyOf, type TileClock } from '@/services/tileClocks';
 
 const GROUND = AuroraColors.mapGround;
+
+/** The days on the tiles, or null to take them off. The page only knows how to draw them. */
+export const toClocksMessage = (clocks: TileClock[] | null) => ({
+  type: 'clocks',
+  tiles:
+    clocks?.map(([col, row, hours]) => [col, row, formatTimeLeftShort(hours), formatTimeLeft(hours), urgencyOf(hours)]) ?? null,
+});
 
 /**
  * Streets from OpenFreeMap (free, no key). Their dark style is almost black,
@@ -81,6 +89,8 @@ var CORNERS = [0,1,2,3,4,5].map(function(i){ return [Math.cos(i * Math.PI / 3), 
 var owners = [];
 var tiles = {};       // 'col,row' -> { c, r, o: place in owners, l: level, b: bounty }
 var heat = null;      // 'col,row' -> 0 to 1, while hot zones are on
+var clocks = null;    // 'col,row' -> { short, long, urgency }, while the clock is on
+var CLOCK_COLOURS = { soon: '${AuroraColors.warning}', now: '${AuroraColors.danger}' };
 var picked = {};
 var openTile = null;
 var crossed = {};
@@ -88,6 +98,8 @@ var crossedColour = '#ffffff';
 var onlyGroups = false;
 
 var keyOf = function(c, r){ return c + ',' + r; };
+var placeOf = function(key){ return key.split(',').map(Number); };
+var GRID_FROM_R = 9; // the smallest tile, in points, that still gets the grid
 
 /** Whose land a tile is, or null when it counts as empty. */
 function ownerOf(tile){
@@ -181,9 +193,35 @@ function paintPill(pen, x, y, text){
   pen.fillText(text, x, y + 0.5);
 }
 
+/** How long a tile has left, and its level under it. */
+function paintClock(pen, x, y, r, clock, level){
+  var isBig = r >= 40;
+  [
+    [isBig ? clock.long : clock.short, isBig ? 15 : 12, y - Math.min(0.3 * r, 10), 700],
+    [(isBig ? 'Level ' : 'Lv ') + level, isBig ? 12 : 10, y + Math.min(0.36 * r, 10), 600]
+  ].forEach(function(line){
+    pen.font = line[3] + ' ' + line[1] + 'px sans-serif';
+    pen.lineWidth = 3;
+    pen.lineJoin = 'round';
+    pen.strokeStyle = 'rgba(0,0,0,.7)';
+    pen.strokeText(line[0], x, line[2]);
+    pen.fillStyle = '#ffffff';
+    pen.fillText(line[0], x, line[2]);
+  });
+}
+
+function paintChosen(pen, x, y, r, isPicked){
+  pen.beginPath();
+  trace(pen, x, y, r);
+  if (isPicked) { pen.fillStyle = 'rgba(255,255,255,.28)'; pen.fill(); }
+  pen.strokeStyle = '#ffffff';
+  pen.lineWidth = 3;
+  pen.stroke();
+}
+
 function paintTiles(pen, min, max){
   var m = measure();
-  if (m.r >= 9) paintGrid(pen, m, min, max);
+  if (m.r >= GRID_FROM_R) paintGrid(pen, m, min, max);
 
   var borders = {}, shown = [];
   for (var key in tiles) {
@@ -195,12 +233,15 @@ function paintTiles(pen, min, max){
 
     // Skinned tiles have a canvas of their own (paintSkins), except under the hot zones.
     var warmth = heat && heat[key];
-    if (warmth !== undefined && warmth !== null || !owner.skin || heat) {
+    if (warmth !== undefined && warmth !== null || !owner.skin || heat || clocks) {
       pen.beginPath();
       trace(pen, x, y, m.r);
       if (warmth !== undefined && warmth !== null) {
         pen.fillStyle = heatColour(warmth);
         pen.globalAlpha = 0.55 + 0.25 * warmth;
+      } else if (clocks && clocks[key] && clocks[key].urgency !== 'calm') {
+        pen.fillStyle = CLOCK_COLOURS[clocks[key].urgency];
+        pen.globalAlpha = 0.8;
       } else {
         pen.fillStyle = owner.colour;
         // The higher the level, the fuller the colour. Far out a tile is a dot, and has to show at all.
@@ -240,16 +281,16 @@ function paintTiles(pen, min, max){
 
   pen.textAlign = 'center';
   pen.textBaseline = 'middle';
+  // Free tiles can be picked too, to buy them.
+  Object.keys(picked).forEach(function(key){
+    var place = placeOf(key);
+    if (!ownerOf(tiles[key])) paintChosen(pen, m.x(place[0]), m.y(place[0], place[1]), m.r, true);
+  });
   shown.forEach(function(spot){
-    if (picked[spot.key] || openTile === spot.key) {
-      pen.beginPath();
-      trace(pen, spot.x, spot.y, m.r);
-      if (picked[spot.key]) { pen.fillStyle = 'rgba(255,255,255,.28)'; pen.fill(); }
-      pen.strokeStyle = '#ffffff';
-      pen.lineWidth = 3;
-      pen.stroke();
-    }
-    if (spot.tile.b > 0) {
+    if (picked[spot.key] || openTile === spot.key) paintChosen(pen, spot.x, spot.y, m.r, picked[spot.key]);
+    if (clocks && clocks[spot.key]) {
+      if (m.r >= 14) paintClock(pen, spot.x, spot.y, m.r, clocks[spot.key], spot.tile.l);
+    } else if (spot.tile.b > 0) {
       if (m.r >= 14) paintPill(pen, spot.x, spot.y, String(spot.tile.b));
       else if (m.r >= 4) { pen.beginPath(); pen.arc(spot.x, spot.y, 3, 0, 7); pen.fillStyle = '${AuroraColors.accentAmber}'; pen.fill(); }
     } else if (m.r >= 50) {
@@ -268,7 +309,7 @@ var SKIN_TURN_MS = 6000;
 var skinsShown = false;
 function paintSkins(pen, min, max){
   skinsShown = false;
-  if (heat) return;
+  if (heat || clocks) return;
   var m = measure(), angle = Date.now() % SKIN_TURN_MS / SKIN_TURN_MS * 2 * Math.PI;
   var dx = Math.cos(angle) * m.r, dy = Math.sin(angle) * m.r;
   for (var key in tiles) {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { keepSame } from '@/services/keepSame';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
 import type { HexCell } from '@/services/supabase';
 import { getTilesInBounds, type MapBounds } from '@/services/territoryService';
@@ -25,6 +26,7 @@ export const contains = (outer: MapBounds, inner: MapBounds): boolean =>
  */
 export function useMapTiles({ maxAgeMs = 60_000 } = {}) {
   const [tiles, setTiles] = useState<HexCell[]>([]);
+  const [area, setArea] = useState<MapBounds | null>(null);
   const view = useRef<MapBounds | null>(null);
   const loaded = useRef<{ area: MapBounds; at: number } | null>(null);
   const latestLoad = useRef(0);
@@ -39,17 +41,19 @@ export function useMapTiles({ maxAgeMs = 60_000 } = {}) {
   const reload = useCallback(async () => {
     if (!view.current) return;
     const thisLoad = ++latestLoad.current;
-    const area = widen(view.current);
+    const newArea = widen(view.current);
     const before = loaded.current;
     // Counts as loaded from the start: the map reports its place every second during a run.
-    loaded.current = { area, at: Date.now() };
-    const answer = await getTilesInBounds(area);
+    loaded.current = { area: newArea, at: Date.now() };
+    const answer = await getTilesInBounds(newArea);
     if (thisLoad !== latestLoad.current) return;
     if (!answer) {
       loaded.current = before;
       return;
     }
-    setTiles(answer);
+    // Mostly the same tiles as before, and then the map has nothing to paint again.
+    setTiles((shown) => keepSame(shown, answer));
+    setArea(newArea);
     setCachedJSON(CACHE_KEY, answer);
   }, []);
 
@@ -63,5 +67,6 @@ export function useMapTiles({ maxAgeMs = 60_000 } = {}) {
     [reload, maxAgeMs],
   );
 
-  return { tiles, view, showArea, reload };
+  /** `area` is what the tiles were loaded for: a new object after every load, null before the first. */
+  return { tiles, area, view, showArea, reload };
 }

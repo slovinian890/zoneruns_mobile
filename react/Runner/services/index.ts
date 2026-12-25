@@ -66,15 +66,11 @@ export {
 
 // Runs
 export {
-  createRun,
   getRun,
   getUserRuns,
   getRecentRuns,
   updateRun,
   deleteRun,
-  getLocalRuns,
-  removeLocalRun,
-  getAllRunsIncludingLocal,
   secondsToInterval,
   intervalToSeconds,
   calculatePace,
@@ -120,6 +116,5 @@ export {
   getAchievementProgress,
 } from './statsService';
 
-// Offline Queue
-export { offlineQueue } from './offlineQueue';
-export type { QueueItem, QueueActionType } from './offlineQueue';
+// Saving runs
+export { saveRun, uploadPendingRuns } from './runUpload';

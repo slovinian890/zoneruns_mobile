@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { BadgeIcon } from '@/components/badge-icon';
 import { EarnedBadges } from '@/components/profile/earned-badges';
 import { ThemedText } from '@/components/themed-text';
 import { GlassCard } from '@/components/ui/glass-card';
 import { getAchievementIconName, IconSymbol } from '@/components/ui/icon-symbol';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import type { ProfileCard } from '@/services/profileCardService';
 import type { RunnerTitle } from '@/services/profileLookService';

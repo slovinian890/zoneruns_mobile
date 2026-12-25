@@ -1,11 +1,11 @@
 /**
  * Global "under attack" banner — mounted once at the app root (inside
  * AuthGuard, so a session already exists). Shows attacks as they happen,
- * catches up on the ones missed while the app was closed, and registers the
- * phone for pushes (see services/notificationsService.ts's header comment).
+ * and catches up on the ones missed while the app was closed (see
+ * services/notificationsService.ts's header comment). Pushes are push-provider's job.
  */
 import { useCallback, useEffect, useRef, useState, type PropsWithChildren } from 'react';
-import { AppState, StyleSheet, View, Pressable } from 'react-native';
+import { AppState, StyleSheet, View } from 'react-native';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -14,37 +14,35 @@ import * as Haptics from '@/services/haptics';
 import { GlassCard } from '@/components/ui/glass-card';
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { useAppSettings } from '@/hooks/use-app-settings';
-import { supabase, AttackNotification } from '@/services/supabase';
+import { openPushTarget } from '@/services/pushRoutes';
+import { watchSignedInUser, type AttackAlert } from '@/services/supabase';
 import {
-  configureNotificationHandler,
-  registerForAttackPushNotifications,
-  unregisterAttackPushNotifications,
-  subscribeToAttackNotifications,
-  unsubscribeFromAttackNotifications,
-  addAttackNotificationResponseListener,
+  subscribeToAttacks,
+  unsubscribeFromAttacks,
   formatMissedAttacks,
-  getUnreadAttackNotifications,
-  markAttackNotificationsRead,
+  getUnreadAttacks,
+  markAttacksRead,
 } from '@/services/notificationsService';
 
 const AUTO_DISMISS_MS = 6000;
 
-interface AttackAlert {
+interface AttackBannerItem {
   id: string;
   message: string;
 }
 
 export function AttackAlertProvider({ children }: PropsWithChildren) {
-  const [queue, setQueue] = useState<AttackAlert[]>([]);
+  const [queue, setQueue] = useState<AttackBannerItem[]>([]);
   // An attack can arrive both live and as an unread row.
   const shownIds = useRef(new Set<string>());
   const [userId, setUserId] = useState<string | null>(null);
   const { attackAlerts } = useAppSettings();
   const router = useRouter();
 
-  const showAttacks = useCallback((rows: AttackNotification[]) => {
+  const showAttacks = useCallback((rows: AttackAlert[]) => {
     // Not on screen: leave them unread, they show when the app is opened again.
     if (AppState.currentState !== 'active') return;
     const fresh = rows.filter((row) => !shownIds.current.has(row.id));
@@ -52,67 +50,38 @@ export function AttackAlertProvider({ children }: PropsWithChildren) {
 
     const ids = fresh.map((row) => row.id);
     ids.forEach((id) => shownIds.current.add(id));
-    markAttackNotificationsRead(ids);
+    markAttacksRead(ids);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
     setQueue((q) => [...q, { id: ids[0], message: formatMissedAttacks(fresh) }]);
   }, []);
 
   const goToMap = useCallback(() => {
-    router.navigate('/(tabs)/map');
+    openPushTarget(router, { tab: '/(tabs)/map' });
   }, [router]);
 
+  // Repeated events for the same user (INITIAL_SESSION, TOKEN_REFRESHED) set
+  // the same id, so the subscription below isn't rebuilt for them.
+  useEffect(() => watchSignedInUser(setUserId), []);
+
   useEffect(() => {
-    configureNotificationHandler();
-
-    // Repeated events for the same user (INITIAL_SESSION, TOKEN_REFRESHED)
-    // set the same id, so the subscription below isn't rebuilt for them.
-    supabase.auth.getSession().then(({ data }) => setUserId(data.session?.user?.id ?? null));
-
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUserId(session?.user?.id ?? null);
-    });
-
-    const tapSub = addAttackNotificationResponseListener(goToMap);
-
-    return () => {
-      tapSub.remove();
-      authListener.subscription.unsubscribe();
-    };
-  }, [goToMap]);
-
-  // Both delivery paths follow the "Attack alerts" switch in Settings.
-  useEffect(() => {
-    if (!userId) return;
-    if (!attackAlerts) {
-      unregisterAttackPushNotifications(userId);
-      return;
-    }
+    if (!userId || !attackAlerts) return;
 
     let isCurrent = true;
     const catchUp = () =>
-      getUnreadAttackNotifications(userId).then((rows) => {
+      getUnreadAttacks(userId).then((rows) => {
         if (isCurrent) showAttacks(rows);
       });
 
-    let isRegistered = false;
-    const register = async (ask: boolean) => {
-      isRegistered = (await registerForAttackPushNotifications({ ask })) !== null;
-    };
-
-    register(true);
     catchUp();
-    const channel = subscribeToAttackNotifications(userId, (row) => showAttacks([row]));
+    const channel = subscribeToAttacks(userId, (row) => showAttacks([row]));
     const appStateSub = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') return;
-      catchUp();
-      // They may be coming back from allowing notifications in the phone's settings.
-      if (!isRegistered) register(false);
+      if (state === 'active') catchUp();
     });
 
     return () => {
       isCurrent = false;
       appStateSub.remove();
-      unsubscribeFromAttackNotifications(channel);
+      unsubscribeFromAttacks(channel);
       // The next account must not see alerts meant for this one.
       setQueue([]);
     };

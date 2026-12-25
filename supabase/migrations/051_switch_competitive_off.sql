@@ -143,17 +143,20 @@ begin
     delete from public.coin_transactions where run_id = p_run_id and kind = 'bounty_payout';
   end if;
 
-  delete from public.hex_claims where run_id = p_run_id;
-  -- Whatever was deleted meanwhile (a run, a group, a runner) can't be pointed at anymore.
-  insert into public.hex_claims (hex_col, hex_row, user_id, run_id, claimed_at, level, max_level, owner_group_id)
-  select old.hex_col, old.hex_row, old.user_id,
-    (select r.id from public.runs r where r.id = old.run_id),
-    old.claimed_at, old.level, old.max_level,
-    (select g.id from public.groups g where g.id = old.owner_group_id)
-  from jsonb_populate_recordset(null::public.hex_claims, v_undo.claims_before) old
-  join public.profiles p on p.id = old.user_id
-  where not exists (
-    select 1 from public.hex_claims hc where hc.hex_col = old.hex_col and hc.hex_row = old.hex_row);
+  -- Every tile it touched, also one it only kept from fading (053). They're all still as the run left them, see above.
+  delete from public.hex_claims hc
+    using jsonb_array_elements(v_undo.cells) cell
+    where hc.hex_col = (cell->>0)::int and hc.hex_row = (cell->>1)::int;
+  -- Whole rows, so the days a tile had left (053) come back too. Whatever was deleted
+  -- meanwhile (a run, a group, a runner) can't be pointed at anymore.
+  insert into public.hex_claims
+  select tile.*
+  from jsonb_array_elements(v_undo.claims_before) old
+  join public.profiles p on p.id = (old->>'user_id')::uuid
+  cross join lateral jsonb_populate_record(null::public.hex_claims,
+    jsonb_build_object('kept_at', now()) || old || jsonb_build_object(
+      'run_id', (select r.id from public.runs r where r.id = (old->>'run_id')::uuid),
+      'owner_group_id', (select g.id from public.groups g where g.id = (old->>'owner_group_id')::uuid))) tile;
 
   insert into public.hex_bounties (id, hex_col, hex_row, placer_id, target_user_id, amount, created_at, target_group_id)
   select old.id, old.hex_col, old.hex_row, old.placer_id,

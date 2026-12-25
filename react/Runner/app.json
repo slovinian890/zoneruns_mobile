@@ -20,7 +20,8 @@
         "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": [
           "location"
-        ]
+        ],
+        "NSSupportsLiveActivities": true
       },
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": [
@@ -117,7 +118,8 @@
           "NSHealthUpdateUsageDescription": "ZoneRuns does not write any data back to Apple Health.",
           "background": true
         }
-      ]
+      ],
+      "@bacons/apple-targets"
     ],
     "experiments": {
       "typedRoutes": true,

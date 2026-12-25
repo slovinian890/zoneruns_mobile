@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -7,6 +7,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
 import { NotificationBadge } from '@/components/ui/notification-badge';
+import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { useHeaderTopPadding } from '@/hooks/use-header-top-padding';
 import { useIslandTarget } from '@/hooks/use-island-target';
@@ -99,10 +100,14 @@ export function ScreenHeader({ title, subtitle, onBack, actions, children, meltW
     };
   });
 
+  // Only when it melts: Reanimated goes through every view with a moving style on
+  // every change of the screen, also while a list scrolls.
+  const isMelting = meltWith !== undefined;
+
   return (
     // Once melted, the page shows through here, so only the buttons may take touches.
     <View style={[styles.container, { paddingTop: headerTopPadding }]} pointerEvents={meltWith ? 'box-none' : 'auto'}>
-      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, barStyle]}>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFillObject, isMelting && barStyle]}>
         <BlurView intensity={28} tint="dark" style={StyleSheet.absoluteFillObject} />
         <View style={[StyleSheet.absoluteFillObject, styles.barTint]} />
         <LinearGradient
@@ -125,7 +130,7 @@ export function ScreenHeader({ title, subtitle, onBack, actions, children, meltW
         )}
         <View style={styles.titleBlock} pointerEvents="none">
           <Animated.View
-            style={[styles.titleWrap, titleStyle]}
+            style={[styles.titleWrap, isMelting && titleStyle]}
             onLayout={(event: LayoutChangeEvent) => titleWidth.set(event.nativeEvent.layout.width)}>
             <ThemedText style={styles.title} numberOfLines={1}>{title}</ThemedText>
           </Animated.View>
@@ -136,7 +141,7 @@ export function ScreenHeader({ title, subtitle, onBack, actions, children, meltW
           )}
         </View>
         {actions && (
-          <Animated.View style={[styles.actions, actionsStyle]} pointerEvents="box-none">
+          <Animated.View style={[styles.actions, isMelting && actionsStyle]} pointerEvents="box-none">
             {actions.map((action, i) => <HeaderIconButton key={i} {...action} />)}
           </Animated.View>
         )}
