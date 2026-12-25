@@ -7,6 +7,8 @@ import { deliverPushes, type PushMessage } from "./expoPush.ts";
 const ALERTS_PER_ROUND = 100;
 /** Stops a flood from keeping one call running; the next call takes the rest. */
 const MAX_ROUNDS = 20;
+/** Bundled with the app (app.json). App versions without it play the phone's normal sound. */
+const ATTACK_SOUND = "tiles_attacked.wav";
 
 /** One row of claim_attack_pushes. */
 export interface AttackPush {
@@ -15,7 +17,6 @@ export interface AttackPush {
   attacker_name: string;
   tiles_taken: number;
   tiles_weakened: number;
-  place_label: string | null;
   tokens: string[];
 }
 
@@ -23,9 +24,8 @@ export interface AttackPush {
 // the push and the banner inside the app read the same.
 export function attackMessage(attack: AttackPush): string {
   const { attacker_name: name, tiles_taken: taken, tiles_weakened: weakened } = attack;
-  const place = attack.place_label ? ` near ${attack.place_label}` : "";
-  if (taken === 0) return `${name} weakened ${weakened} of your tiles${place}`;
-  return `${name} took ${taken} of your tiles${weakened > 0 ? ` and weakened ${weakened}` : ""}${place}`;
+  if (taken === 0) return `${name} weakened ${weakened} of your tiles`;
+  return `${name} took ${taken} of your tiles${weakened > 0 ? ` and weakened ${weakened}` : ""}`;
 }
 
 export function attackPushContent(attack: AttackPush): Omit<PushMessage, "to"> {
@@ -34,6 +34,7 @@ export function attackPushContent(attack: AttackPush): Omit<PushMessage, "to"> {
     body: attackMessage(attack),
     data: { type: "attack", attackerId: attack.attacker_id },
     channelId: "attacks",
+    sound: ATTACK_SOUND,
     // Switching the same run off and on again stays one notification.
     collapseId: `attack:${attack.run_id}`,
     threadId: "attack",

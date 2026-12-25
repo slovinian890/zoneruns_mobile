@@ -15,6 +15,8 @@ export interface PushMessage {
   data: { type: string } & Record<string, string>;
   /** Android's notification category, created by the app. */
   channelId: string;
+  /** iOS: a sound file bundled with the app, otherwise the phone's normal sound. Android takes it from the channel. */
+  sound?: string;
   /** iOS: a newer push with the same id takes the place of the older one. At most 64 bytes. */
   collapseId?: string;
   /** iOS: pushes with the same id are stacked together. */
@@ -46,7 +48,7 @@ async function postToExpo(messages: PushMessage[]): Promise<(string | null)[]> {
         Accept: "application/json",
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
-      body: JSON.stringify(messages.map((message) => ({ ...message, sound: "default", priority: "high" }))),
+      body: JSON.stringify(messages.map((message) => ({ sound: "default", priority: "high", ...message }))),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {

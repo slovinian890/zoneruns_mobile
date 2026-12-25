@@ -88,7 +88,8 @@ async function ensureAndroidChannels(): Promise<void> {
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 250, 250, 250],
       lightColor: '#FF5252',
-      sound: 'default',
+      // Bundled by the expo-notifications plugin in app.json; iOS gets the name in the push.
+      sound: 'tiles_attacked.wav',
     }),
     Notifications.setNotificationChannelAsync('messages', {
       name: 'Messages',
@@ -258,11 +259,11 @@ export async function markAttacksRead(ids: string[]): Promise<void> {
 }
 
 /**
- * Best-effort reverse geocode of where a loop closed, for "near X" in the
- * attack message. Uses the device's native geocoder (no API key, already
+ * Best-effort reverse geocode of where a loop closed, saved with the claim
+ * and its alerts. Uses the device's native geocoder (no API key, already
  * covered by the location permission this app already asks for) — so it
  * can fail quietly (no network, no Play services on some emulators) and
- * the message just drops the place clause.
+ * the claim is just saved without a place.
  */
 export async function getPlaceLabel(coord?: { latitude: number; longitude: number } | null): Promise<string | null> {
   if (!coord) return null;
@@ -283,9 +284,8 @@ export async function getPlaceLabel(coord?: { latitude: number; longitude: numbe
 /** Same wording as the push (supabase/functions/_shared/attackPush.ts). */
 export function formatAttackMessage(attack: AttackAlert): string {
   const { attacker_name: name, tiles_taken: taken, tiles_weakened: weakened } = attack;
-  const place = attack.place_label ? ` near ${attack.place_label}` : '';
-  if (taken === 0) return `${name} weakened ${weakened} of your tiles${place}`;
-  return `${name} took ${taken} of your tiles${weakened > 0 ? ` and weakened ${weakened}` : ''}${place}`;
+  if (taken === 0) return `${name} weakened ${weakened} of your tiles`;
+  return `${name} took ${taken} of your tiles${weakened > 0 ? ` and weakened ${weakened}` : ''}`;
 }
 
 /** One line for everything that happened while the app was closed. `rows` is newest first, never empty. */

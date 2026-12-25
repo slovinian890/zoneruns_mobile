@@ -126,11 +126,11 @@ describe('formatMissedAttacks', () => {
   // The same wording as the push: supabase/functions/_shared/attackPush.test.ts.
   it('words a single attack like the push', () => {
     expect(formatMissedAttacks([attack({ tiles_taken: 3, place_label: 'Tivoli Park' })])).toBe(
-      'Marko took 3 of your tiles near Tivoli Park',
+      'Marko took 3 of your tiles',
     );
     expect(formatMissedAttacks([attack({ tiles_weakened: 1 })])).toBe('Marko weakened 1 of your tiles');
     expect(formatMissedAttacks([attack({ tiles_taken: 1, tiles_weakened: 5, place_label: 'Tivoli Park' })])).toBe(
-      'Marko took 1 of your tiles and weakened 5 near Tivoli Park',
+      'Marko took 1 of your tiles and weakened 5',
     );
   });
 

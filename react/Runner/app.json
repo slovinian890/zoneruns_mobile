@@ -107,7 +107,10 @@
       [
         "expo-notifications",
         {
-          "color": "#FF5252"
+          "color": "#FF5252",
+          "sounds": [
+            "./assets/audio/tiles_attacked.wav"
+          ]
         }
       ],
       "expo-secure-store",

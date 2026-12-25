@@ -12,7 +12,6 @@ const attack = (over: Partial<AttackPush> = {}): AttackPush => ({
   attacker_name: "Marko",
   tiles_taken: 3,
   tiles_weakened: 0,
-  place_label: "Tivoli Park",
   tokens: ["phone-1"],
   ...over,
 });
@@ -40,7 +39,7 @@ function fakeAdmin(batches: AttackPush[][]) {
 
 async function withExpo<T>(reply: (messages: { to: string }[]) => Response, run: () => Promise<T>) {
   const realFetch = globalThis.fetch;
-  const requests: { to: string; title: string; body: string }[][] = [];
+  const requests: { to: string; title: string; body: string; sound: string }[][] = [];
   globalThis.fetch = ((_url: string, init: RequestInit) => {
     const messages = JSON.parse(init.body as string);
     requests.push(messages);
@@ -57,11 +56,11 @@ const accepted = (messages: unknown[]) => Response.json({ data: messages.map((_,
 
 // The same wording as the app's services/__tests__/notificationsService.test.ts.
 Deno.test("wording: taken, weakened, or both", () => {
-  assertEquals(attackMessage(attack()), "Marko took 3 of your tiles near Tivoli Park");
-  assertEquals(attackMessage(attack({ tiles_taken: 0, tiles_weakened: 1, place_label: null })), "Marko weakened 1 of your tiles");
+  assertEquals(attackMessage(attack()), "Marko took 3 of your tiles");
+  assertEquals(attackMessage(attack({ tiles_taken: 0, tiles_weakened: 1 })), "Marko weakened 1 of your tiles");
   assertEquals(
     attackMessage(attack({ tiles_taken: 1, tiles_weakened: 5 })),
-    "Marko took 1 of your tiles and weakened 5 near Tivoli Park",
+    "Marko took 1 of your tiles and weakened 5",
   );
 });
 
@@ -84,6 +83,7 @@ Deno.test("sends to every phone of every victim", async () => {
   const { result, requests } = await withExpo(accepted, () => sendAttackPushes(admin));
   assertEquals(requests.map((r) => r.map((m) => m.to)), [["phone-1", "phone-2", "phone-3"]]);
   assertEquals(requests[0][0].title, "⚔️ Under attack!");
+  assertEquals(requests[0][0].sound, "tiles_attacked.wav");
   assertEquals(result, { sent: 3, failed: 0 });
   assertEquals(log.claims, ["claim_attack_pushes"]);
 });
