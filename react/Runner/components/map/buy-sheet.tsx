@@ -60,7 +60,7 @@ function Price({ offer, coins, isBusy, onBuy, onGetCoins }: Pick<BuySheetProps, 
         <>
           <Button label={`Buy for ${total} coins`} icon="coins.fill" onPress={() => onBuy(total)} loading={isBusy} />
           <ThemedText type="caption" variant="secondary" style={styles.note}>
-            {left === 0 ? 'Then you’ve bought all 10 for today.' : `Then you can buy ${left} more today.`}
+            {left === 0 ? 'Then you’ve bought all you can for today.' : `Then you can buy ${left} more today.`}
           </ThemedText>
         </>
       )}

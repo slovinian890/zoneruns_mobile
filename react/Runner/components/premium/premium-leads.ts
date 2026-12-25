@@ -87,8 +87,8 @@ export function leadWords(lead?: PremiumLead, pick?: string, coins?: number): Le
       };
     case 'tiles':
       return {
-        title: 'Fill the gaps in your land',
-        text: `Buy free tiles next to yours with your coins, from ${TILE_PRICE_FROM} each.`,
+        title: 'Take land anywhere',
+        text: `Buy up to 30 free tiles a day with your coins, from ${TILE_PRICE_FROM} each.`,
         unlocked: { title: 'You can now buy tiles', text: 'Welcome to Premium.' },
       };
     default:

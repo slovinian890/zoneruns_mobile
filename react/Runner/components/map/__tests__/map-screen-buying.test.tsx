@@ -111,10 +111,10 @@ it('never shows the price of other tiles', async () => {
 });
 
 it('says why a tile cannot be bought', async () => {
-  jest.mocked(getTileOffer).mockResolvedValue({ success: false, reason: 'too_far' });
+  jest.mocked(getTileOffer).mockResolvedValue({ success: false, reason: 'just_fought' });
   await open();
   await tap(9);
-  expect(text()).toContain('You can only buy tiles next to your land.');
+  expect(text()).toContain('This tile was fought over today.');
 });
 
 it('asks again when the price went up meanwhile', async () => {

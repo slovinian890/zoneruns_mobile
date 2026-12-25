@@ -1,6 +1,6 @@
 /**
  * Buying free tiles with coins, for Premium. The server sets every price and
- * knows every rule (supabase/migrations/056_buy_tiles.sql).
+ * knows every rule (tile_offer() in supabase/migrations/057_buy_tiles_anywhere.sql).
  */
 import { supabase } from '@/services/supabase';
 import type { HexCellId } from '@/services/territoryService';
@@ -14,7 +14,6 @@ export type TileShopProblem =
   | 'invalid_tiles'
   | 'taken'
   | 'just_fought'
-  | 'too_far'
   | 'price_changed'
   | 'insufficient_coins'
   /** No answer from the server. */
@@ -69,10 +68,6 @@ export const buyTiles = (tiles: HexCellId[], total: number) =>
 export function describeProblem({ reason, left_today = 0 }: Refusal, count: number): string {
   const isOne = count === 1;
   switch (reason) {
-    case 'too_far':
-      return isOne
-        ? 'You can only buy tiles next to your land. Run through this one to take it.'
-        : 'One of these isn’t next to your land. Tap it again to take it out.';
     case 'just_fought':
       return `${isOne ? 'This tile' : 'One of these'} was fought over today. For 24 hours only a run can take it.`;
     case 'taken':
@@ -80,7 +75,7 @@ export function describeProblem({ reason, left_today = 0 }: Refusal, count: numb
     case 'daily_limit':
       return left_today > 0
         ? `You can buy ${left_today} more today. Tap a tile again to take it out.`
-        : 'You bought 10 tiles today, and that’s the most. You can buy more tomorrow.';
+        : 'You bought all the tiles you can for today. You can buy more tomorrow.';
     case 'insufficient_coins':
       return 'You don’t have enough coins.';
     case 'price_changed':
