@@ -4,6 +4,7 @@ import Animated from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 
 import { ThemedText } from '@/components/themed-text';
+import { tourTarget } from '@/components/tour/tour-targets';
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
 import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
@@ -67,7 +68,7 @@ export function ProfileShortcuts({ userId, heroes, coins }: ProfileShortcutsProp
   };
 
   return (
-    <View style={styles.row}>
+    <View ref={tourTarget('profile-shortcuts')} collapsable={false} style={styles.row}>
       <Shortcut
         icon="star.fill"
         title="Heroes"

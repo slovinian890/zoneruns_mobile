@@ -6,11 +6,13 @@ import Svg, { Path } from 'react-native-svg';
 
 import { HeroSprite } from '@/components/hero-sprite';
 import { TileBanner } from '@/components/profile/tile-banner';
+import { LockCard } from '@/components/run/lock-card';
 import { Avatar } from '@/components/ui/avatar';
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
 import { HEAT_COLORS } from '@/constants/heat-colors';
-import { HEX_SKIN_STOPS } from '@/constants/hex-skins';
+import { HEX_SKIN_STOPS, tileLookOf } from '@/constants/hex-skins';
 import { AuroraColors, BorderRadius } from '@/constants/theme';
+import { useCardMap, useSampleRun } from '@/hooks/use-sample-run';
 import type { PremiumLead } from '@/services/premiumRequest';
 import { getCachedMyCard, type ProfileCard, type ProfileTile } from '@/services/profileCardService';
 import type { PremiumHexSkin } from '@/services/supabase';
@@ -223,6 +225,56 @@ function GroupsScene() {
   );
 }
 
+function LockScreenScene({ card }: SceneProps) {
+  const color = card?.trail_color ?? DEFAULT_TRAIL_COLOR;
+  const sample = useSampleRun(true);
+  const map = useCardMap(sample, color);
+  return <View style={styles.lockScreen}>{sample && <LockCard look="map" sample={sample} map={map} tileLook={tileLookOf('solid', color)} />}</View>;
+}
+
+const LIVE_RADIUS = 21;
+/** An example run, as [column, row], from the bottom left around to the right. */
+const LIVE_TILES = [[0, 3], [1, 2], [1, 1], [2, 1], [3, 0], [4, 1], [5, 0], [6, 1], [7, 1], [8, 2], [9, 1]];
+const LIVE_ROUND_MS = 6000;
+const LIVE_STEP_MS = 320;
+const fillIn = {
+  '0%': { opacity: 0, transform: [{ scale: 0.3 }] },
+  '7%': { opacity: 1, transform: [{ scale: 1 }] },
+  '88%': { opacity: 1, transform: [{ scale: 1 }] },
+  '95%': { opacity: 0, transform: [{ scale: 1 }] },
+  '100%': { opacity: 0, transform: [{ scale: 1 }] },
+};
+
+/** Tiles filling in one after another, like on the map. */
+function LiveScene({ width, height, card }: SceneProps) {
+  const reducedMotion = useReducedMotion();
+  const color = card?.trail_color ?? DEFAULT_TRAIL_COLOR;
+  const size = LIVE_RADIUS * 2;
+  const rise = LIVE_RADIUS * Math.sqrt(3);
+  const left = (width - 9 * LIVE_RADIUS * 1.5 - size) / 2;
+  // They fill the rows from 0.5 to 4, each in the middle of a picture a little taller than itself.
+  const top = (height - 4.5 * rise - (size - rise)) / 2;
+  const corners = Array.from({ length: 6 }, (_, i) => `${LIVE_RADIUS + (LIVE_RADIUS - 1.5) * Math.cos((i * Math.PI) / 3)} ${LIVE_RADIUS + (LIVE_RADIUS - 1.5) * Math.sin((i * Math.PI) / 3)}`);
+  return LIVE_TILES.map(([col, row], i) => (
+    <Animated.View
+      key={`${col},${row}`}
+      style={[
+        { position: 'absolute', left: left + col * LIVE_RADIUS * 1.5, top: top + row * rise + (col % 2 ? rise / 2 : 0) },
+        !reducedMotion && {
+          animationName: fillIn,
+          animationDuration: LIVE_ROUND_MS,
+          animationDelay: i * LIVE_STEP_MS,
+          animationFillMode: 'backwards',
+          animationIterationCount: 'infinite',
+        },
+      ]}>
+      <Svg width={size} height={size}>
+        <Path d={`M${corners.join('L')}Z`} fill={color} fillOpacity={0.45 + 0.045 * i} stroke={color} strokeWidth={1.5} />
+      </Svg>
+    </Animated.View>
+  ));
+}
+
 const SCENES: Record<PremiumLead, (props: SceneProps) => ReactNode> = {
   heat: HeatScene,
   skins: SkinsScene,
@@ -233,6 +285,8 @@ const SCENES: Record<PremiumLead, (props: SceneProps) => ReactNode> = {
   groups: GroupsScene,
   clock: ClockScene,
   tiles: TilesScene,
+  lockscreen: LockScreenScene,
+  live: LiveScene,
 };
 
 interface LeadPictureProps {
@@ -277,6 +331,7 @@ const styles = StyleSheet.create({
   fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 40 },
   middle: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row' },
+  lockScreen: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#3A4256' },
   symbol: {
     width: 88,
     height: 88,

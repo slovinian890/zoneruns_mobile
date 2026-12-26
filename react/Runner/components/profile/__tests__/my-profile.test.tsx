@@ -147,12 +147,12 @@ describe('who it is', () => {
     expect(says('Early runs')).toBe(false);
   });
 
-  it('opens the lists of people on the Social tab', async () => {
+  it('opens the lists of people', async () => {
     await show();
     await tap('12 followers');
-    expect(mockRouter.navigate).toHaveBeenLastCalledWith({ pathname: '/(tabs)/friends', params: { tab: 'followers' } });
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/connections', params: { list: 'followers' } });
     await tap('1 following');
-    expect(mockRouter.navigate).toHaveBeenLastCalledWith({ pathname: '/(tabs)/friends', params: { tab: 'following' } });
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: '/connections', params: { list: 'following' } });
   });
 
   it('shows the tiles on the map, when there are any', async () => {

@@ -1,7 +1,7 @@
 import type { Router } from 'expo-router';
 
 /** What someone tapped that needs Premium. The popup opens with this one. */
-export type PremiumLead = 'heat' | 'skins' | 'frames' | 'banner' | 'ghost' | 'competitive' | 'groups' | 'clock' | 'tiles';
+export type PremiumLead = 'heat' | 'skins' | 'frames' | 'banner' | 'ghost' | 'competitive' | 'groups' | 'clock' | 'tiles' | 'lockscreen' | 'live';
 
 interface PremiumRequest {
   /** What exactly they picked, such as the skin 'rainbow' or the frame 'frost'. */

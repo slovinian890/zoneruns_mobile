@@ -2,8 +2,8 @@
  * The run on the lock screen: distance, time, pace and tiles, with a button to
  * pause and resume it without unlocking the phone.
  *
- * - iPhone: a Live Activity, see services/liveRunActivity.ts. It has no Stop
- *   button, because a tap in a pocket would end the run.
+ * - iPhone: a Live Activity, see services/liveRunActivity.ts. Its End button
+ *   only shows once the run is paused, because a tap in a pocket would end it.
  * - Android: a media notification, the kind Spotify has, made with
  *   react-native-track-player. A silent, looping track is kept "playing" the
  *   whole run just to hold it open, and its buttons control the run. Crossing
@@ -12,7 +12,16 @@
  *   `require`d on Android (index.js does the same).
  */
 import { Platform } from 'react-native';
-import { onRunCardButton, removeRunCard, showRunCard } from './liveRunActivity';
+import {
+  finishRunCard,
+  getRunCardMap,
+  onRunCardButton,
+  removeRunCard,
+  showRunCard,
+  showRunCardSaving,
+  type RunCardState,
+} from './liveRunActivity';
+import type { CardMapInput } from './runCardMap';
 import { formatTiles } from './tiles';
 
 const IS_ANDROID = Platform.OS === 'android';
@@ -37,8 +46,9 @@ function addListener(set: Set<Listener>, cb: Listener) {
 
 onRunCardButton('onPause', () => pauseListeners.forEach((cb) => cb()));
 onRunCardButton('onResume', () => resumeListeners.forEach((cb) => cb()));
+onRunCardButton('onStop', () => stopListeners.forEach((cb) => cb()));
 
-/** Fires when the user presses the notification's "Stop" control (Android). */
+/** Fires when the user presses "Stop" on the notification (Android) or "End" on the card of a paused run (iPhone). */
 export function addStopRunActionListener(onStop: Listener) {
   return addListener(stopListeners, onStop);
 }
@@ -117,6 +127,13 @@ export type LiveRunStats = {
   /** "1.3 km back to your start" */
   hint: string;
   isLoopClosed: boolean;
+  /** How much of the way back is done, from 0 to TRAIL_STEPS. */
+  progress: number;
+  isOffline: boolean;
+  isPausedByRunner: boolean;
+  tileColors: string[];
+  /** What to draw on the map, or null for the look without one. */
+  map: CardMapInput | null;
 };
 
 /**
@@ -134,6 +151,52 @@ function buildTitle(stats: LiveRunStats, opts?: { paused?: boolean; justCaptured
   }
   if (opts?.paused) return `⏸ Paused · ${formatTiles(stats.hexCount)}`;
   return `🔶 ${formatTiles(stats.hexCount)} · ⏱ ${stats.durationLabel}`;
+}
+
+/** What the card says at the bottom. The one with the map has room for a few words only. */
+function describeRun({ hint, isLoopClosed, isOffline }: LiveRunStats, isPaused: boolean, isMap: boolean): string {
+  if (isOffline) return isMap ? 'No internet' : 'No internet. Your run waits for it';
+  if (isPaused) return isMap ? 'Paused' : 'Paused. Resume or end your run';
+  if (isLoopClosed) return isMap ? 'Loop closed' : 'Loop closed. Stop to take what’s inside';
+  return hint;
+}
+
+function toRunCard(stats: LiveRunStats, isPaused: boolean): RunCardState {
+  const picture = stats.map && getRunCardMap(stats.map);
+  const isMap = picture !== null;
+  return {
+    startedAtMs: stats.startedAtMs,
+    elapsedSeconds: stats.durationSeconds,
+    distance: stats.distanceLabel,
+    pace: stats.paceLabel,
+    tiles: stats.hexCount,
+    hint: describeRun(stats, isPaused, isMap),
+    progress: stats.progress,
+    isLoopClosed: stats.isLoopClosed,
+    isPaused,
+    isOffline: stats.isOffline,
+    canEnd: isPaused && stats.isPausedByRunner,
+    colors: stats.tileColors,
+    isMap,
+    picture: picture ?? '',
+    title: '',
+    action: '',
+  };
+}
+
+const ENDINGS = {
+  saving: { title: 'Saving your run', action: '' },
+  saved: { title: 'Run saved', action: 'Switch on Competitive to take tiles' },
+  waiting: { title: 'Saved. Uploads when you’re online', action: '' },
+  failed: { title: 'Your run isn’t saved yet', action: 'Open ZoneRuns to try again' },
+};
+
+/** Tells on the iPhone's lock screen how the end of the run goes: first 'saving', then one of the others. */
+export function showRunEnding(stats: LiveRunStats, ending: keyof typeof ENDINGS): void {
+  if (IS_ANDROID) return;
+  const card = { ...toRunCard(stats, false), ...ENDINGS[ending] };
+  if (ending === 'saving') showRunCardSaving(card);
+  else finishRunCard(card, ending !== 'failed');
 }
 
 /** Puts the run on the lock screen, or updates it there. */
@@ -176,16 +239,7 @@ export async function showLiveRunNotification(
     return;
   }
 
-  showRunCard({
-    startedAtMs: stats.startedAtMs,
-    elapsedSeconds: stats.durationSeconds,
-    distance: stats.distanceLabel,
-    pace: stats.paceLabel,
-    tiles: stats.hexCount,
-    hint: stats.hint,
-    isLoopClosed: stats.isLoopClosed,
-    isPaused: !!opts?.paused,
-  });
+  showRunCard(toRunCard(stats, !!opts?.paused));
 }
 
 /** Keeps the Play/Pause icon of the Android notification right when the run is paused in the app. */

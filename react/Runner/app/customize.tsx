@@ -1,20 +1,23 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAmbientVariant } from '@/components/ambient-background';
 import { changesIn, lookOf, premiumPickIn, purchasesIn, withLook, type PremiumPick, type Purchase } from '@/components/profile/customize-look';
-import { BannerOptions, FrameOptions, HeroOptions, SkinOptions, TrailOptions } from '@/components/profile/customize-options';
+import { BannerOptions, FrameOptions, HeroOptions, LockOptions, SkinOptions, TrailOptions } from '@/components/profile/customize-options';
 import { CustomizePreview } from '@/components/profile/customize-preview';
 import { PillButton } from '@/components/profile/pill-button';
+import { LockPreview } from '@/components/run/lock-preview';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Pressable } from '@/components/ui/pressable';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
+import { useAppSettings } from '@/hooks/use-app-settings';
+import { updateAppSettings, type LockScreenLook } from '@/services/appSettings';
 import * as Haptics from '@/services/haptics';
 import { getMyHeroes } from '@/services/heroesService';
 import { cacheMyCard, getCachedMyCard, getMyProfileCard, type ProfileCard } from '@/services/profileCardService';
@@ -42,6 +45,8 @@ const TABS = [
   { key: 'banner', label: 'Banner' },
   { key: 'frame', label: 'Frame' },
   { key: 'hero', label: 'Hero' },
+  // Android shows a run as a plain notification.
+  ...(Platform.OS === 'ios' ? [{ key: 'lock', label: 'Lock' }] : []),
 ];
 
 interface Loaded {
@@ -119,6 +124,9 @@ export default function CustomizeScreen() {
   const [tab, setTab] = useState('trail');
   // Kept apart from the card, so a reload never undoes them.
   const [picks, setPicks] = useState<LookChanges>({});
+  // Kept on the phone instead of in the profile: only they see it.
+  const { lockScreenLook } = useAppSettings();
+  const [lockPick, setLockPick] = useState<LockScreenLook | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const loading = useRef<Promise<Loaded> | null>(null);
 
@@ -156,14 +164,17 @@ export default function CustomizeScreen() {
     });
   };
 
+  const lockLookOf = ({ is_premium }: ProfileCard): LockScreenLook => (is_premium ? lockScreenLook : 'trail');
+
   const saveLook = async (changes: LookChanges, current: ProfileCard, currentThemes: BannerTheme[], ownedHeroes: MyHero[]) => {
-    const result = await saveProfileLook(changes);
+    const result = Object.keys(changes).length > 0 ? await saveProfileLook(changes) : { success: true };
     if (!result.success) {
       const needed = result.reason === 'premium_only' && premiumPickIn(changes, currentThemes);
       if (needed) openPaywall(needed);
       else showError('Your look wasn’t saved', 'Check your internet and try again.');
       return;
     }
+    if (lockPick) await updateAppSettings({ lockScreenLook: lockPick });
     if (changes.trailColor) await setTrailColor(changes.trailColor);
     cacheMyCard(withLook(current, changes, ownedHeroes));
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -221,8 +232,10 @@ export default function CustomizeScreen() {
       const ownedHeroes = latest?.heroes.length ? latest.heroes : heroes;
 
       const changes = changesIn(picks, current);
-      if (Object.keys(changes).length === 0) return;
-      const needed = premiumPickIn(changes, currentThemes);
+      const isLockChanged = lockPick !== null && lockPick !== lockLookOf(current);
+      if (Object.keys(changes).length === 0 && !isLockChanged) return;
+      const needed =
+        premiumPickIn(changes, currentThemes) ?? (isLockChanged && lockPick === 'map' ? { lead: 'lockscreen' as const, pick: 'map' } : null);
       if (needed && !current.is_premium) {
         openPaywall(needed);
         return;
@@ -258,6 +271,9 @@ export default function CustomizeScreen() {
     if (tab === 'frame' && frames) {
       return <FrameOptions {...options} frames={frames} photo={shown.avatar_url} isPremium={shown.is_premium} />;
     }
+    if (tab === 'lock') {
+      return <LockOptions look={lockPick ?? lockLookOf(shown)} onPick={setLockPick} isPremium={shown.is_premium} />;
+    }
     // Everyone owns at least one hero, so an empty list means it wasn't loaded.
     if (tab === 'hero' && heroes.length > 0) {
       return <HeroOptions {...options} heroes={heroes} onMore={() => router.push('/heroes')} />;
@@ -266,7 +282,8 @@ export default function CustomizeScreen() {
   };
 
   const shown = card && withLook(card, picks, heroes);
-  const hasChanges = card !== null && Object.keys(changesIn(picks, card)).length > 0;
+  const hasChanges =
+    card !== null && (Object.keys(changesIn(picks, card)).length > 0 || (lockPick !== null && lockPick !== lockLookOf(card)));
 
   return (
     <ThemedView style={styles.screen}>
@@ -274,7 +291,11 @@ export default function CustomizeScreen() {
       {shown ? (
         <>
           <View style={styles.top}>
-            <CustomizePreview card={shown} width={windowWidth - Spacing.md * 2} showPhoto={tab === 'frame'} />
+            {tab === 'lock' ? (
+              <LockPreview card={shown} look={lockPick ?? lockLookOf(shown)} />
+            ) : (
+              <CustomizePreview card={shown} width={windowWidth - Spacing.md * 2} showPhoto={tab === 'frame'} />
+            )}
             <SegmentedControl segments={TABS} value={tab} onChange={setTab} />
           </View>
           <ScrollView

@@ -28,7 +28,9 @@ describe('parseAppSettings', () => {
   });
 
   it('ignores values it does not understand', () => {
-    expect(parseAppSettings('{"haptics":"no","countdownSeconds":999,"old":1}')).toEqual(DEFAULT_APP_SETTINGS);
+    expect(parseAppSettings('{"haptics":"no","countdownSeconds":999,"lockScreenLook":"video","liveTiles":"all","old":1}')).toEqual(DEFAULT_APP_SETTINGS);
+    expect(parseAppSettings('{"lockScreenLook":"map"}').lockScreenLook).toBe('map');
+    expect(parseAppSettings('{"liveTiles":"friends"}').liveTiles).toBe('friends');
   });
 });
 

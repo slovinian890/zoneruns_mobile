@@ -9,7 +9,10 @@ import BountyAmountModal from '@/components/bounty-amount-modal';
 import { BuySheet } from '@/components/map/buy-sheet';
 import { ClockCard } from '@/components/map/clock-card';
 import { LayersMenu } from '@/components/map/layers-menu';
+import { LiveCard } from '@/components/map/live-card';
+import { toLiveMessage } from '@/components/map/live-script';
 import { RoundButton } from '@/components/map/map-controls';
+import type { MapPageHandle } from '@/components/map/map-page-view';
 import { MapSheet } from '@/components/map/map-sheet';
 import { PickingSheet } from '@/components/map/picking-sheet';
 import { isMine, landKey, toTilesMessage, type Viewer } from '@/components/map/tile-data';
@@ -17,10 +20,12 @@ import { TileMap } from '@/components/map/tile-map';
 import { TileSheet } from '@/components/map/tile-sheet';
 import { parseMapSpot, type MapJumpParams, type MapSpot } from '@/components/profile/map-spot';
 import { ThemedText } from '@/components/themed-text';
+import { tourTarget } from '@/components/tour/tour-targets';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { AuroraColors, BorderRadius, Shadows, Spacing } from '@/constants/theme';
 import { useLands } from '@/hooks/use-lands';
+import { useLiveRuns } from '@/hooks/use-live-runs';
 import { useMapTiles } from '@/hooks/use-map-tiles';
 import { useTileOffer } from '@/hooks/use-tile-offer';
 import { getCurrentUser } from '@/services/authService';
@@ -93,6 +98,12 @@ export default function MapScreen() {
   const [isHeatOn, setIsHeatOn] = useState(false);
   const [heatTiles, setHeatTiles] = useState<HexHeatCell[]>([]);
 
+  const map = useRef<MapPageHandle>(null);
+  const [isLiveWanted, setIsLiveWanted] = useState(false);
+  const isLiveOn = isLiveWanted && isPremium;
+  const { runs: liveRuns, hasFailed: hasLiveFailed } = useLiveRuns(isLiveOn && isOnScreen, view);
+  const liveMessage = useMemo(() => toLiveMessage(isLiveOn ? liveRuns : null), [isLiveOn, liveRuns]);
+
   const [isClockOn, setIsClockOn] = useState(false);
   const [myClocks, setMyClocks] = useState<TileClock[] | null>(null);
   const [nearbyClocks, setNearbyClocks] = useState<TileClock[]>([]);
@@ -164,6 +175,27 @@ export default function MapScreen() {
     }, [refreshCoins, reloadAll]),
   );
 
+  // ── Who is running now ──
+  const showLive = () => {
+    setIsClockOn(false);
+    setIsHeatOn(false);
+    setIsLiveWanted(true);
+  };
+
+  const toggleLive = () => {
+    setIsMenuOpen(false);
+    if (isLiveOn) setIsLiveWanted(false);
+    else if (isPremium) showLive();
+    else {
+      askForPremium(router, 'live', {
+        onUnlocked: () => {
+          setIsPremium(true);
+          showLive();
+        },
+      });
+    }
+  };
+
   // ── Hot zones ──
   const loadHeat = async (bounds: MapBounds) => {
     const cells = await getHexHeatInBounds(bounds);
@@ -183,6 +215,7 @@ export default function MapScreen() {
           setIsPremium(true);
           if (view.current) void loadHeat(view.current);
           setIsClockOn(false);
+          setIsLiveWanted(false);
           setIsHeatOn(true);
         },
       });
@@ -190,6 +223,7 @@ export default function MapScreen() {
     }
     if (!isHeatOn && view.current) void loadHeat(view.current);
     setIsClockOn(false);
+    setIsLiveWanted(false);
     setIsHeatOn(!isHeatOn);
   };
 
@@ -197,6 +231,7 @@ export default function MapScreen() {
   const toggleClock = async () => {
     setIsMenuOpen(false);
     setIsHeatOn(false);
+    setIsLiveWanted(false);
     setIsClockOn(!isClockOn);
     if (isClockOn || myClocks || (await loadMyClocks())) return;
     setIsClockOn(false);
@@ -382,6 +417,7 @@ export default function MapScreen() {
   return (
     <View style={styles.screen}>
       <TileMap
+        ref={map}
         location={location}
         focus={focus}
         tiles={tilesMessage}
@@ -390,16 +426,18 @@ export default function MapScreen() {
         openTile={isBuying ? wanted[wanted.length - 1] : openTile && openId}
         heat={heat}
         clocks={isClockOn ? clocks : null}
+        live={liveMessage}
         isOnScreen={isOnScreen}
         coveredTop={insets.top + Spacing.sm + controlsHeight}
         coveredBottom={isSheetOpen ? Math.max(sheetHeight, barHeight) : barHeight}
         onMove={onMove}
         onTap={onTap}
+        onRunner={(userId) => router.push({ pathname: '/user-profile', params: { userId } })}
       />
 
       <View style={[styles.top, { top: insets.top + Spacing.sm }]} pointerEvents="box-none">
         <View style={styles.controls} onLayout={({ nativeEvent }) => setControlsHeight(nativeEvent.layout.height)}>
-          <View style={[styles.switch, Shadows.card]}>
+          <View ref={tourTarget('map-switch')} collapsable={false} style={[styles.switch, Shadows.card]}>
             <SegmentedControl
               segments={[
                 { key: 'you', label: 'You' },
@@ -414,18 +452,21 @@ export default function MapScreen() {
             />
           </View>
           <RoundButton
+            ref={tourTarget('map-clock')}
             icon="clock.fill"
             label="Show how long the tiles have left"
             active={isClockOn}
             onPress={toggleClock}
           />
           <RoundButton
+            ref={tourTarget('map-layers')}
             icon="square.3.layers.3d"
             label="More on the map"
-            active={isMenuOpen || isHeatOn}
+            active={isMenuOpen || isHeatOn || isLiveOn}
             onPress={() => setIsMenuOpen(!isMenuOpen)}
           />
           <RoundButton
+            ref={tourTarget('map-locate')}
             icon="location.north.fill"
             label="Show where I am"
             onPress={() => location && setFocus({ latitude: location.latitude, longitude: location.longitude })}
@@ -434,10 +475,15 @@ export default function MapScreen() {
         {isClockOn && myClocks && !isMenuOpen && (
           <ClockCard myClocks={myClocks} isPremium={isPremium} onGetMoreDays={getMoreDays} />
         )}
+        {isLiveOn && !isMenuOpen && (
+          <LiveCard runs={liveRuns} hasFailed={hasLiveFailed} onFind={(id) => map.current?.send({ type: 'findRunner', id })} />
+        )}
         {isMenuOpen && (
           <LayersMenu
+            isLiveOn={isLiveOn}
             isHeatOn={isHeatOn}
-            isHeatLocked={!isPremium}
+            isPremium={isPremium}
+            onLive={toggleLive}
             onHeat={toggleHeat}
             onPickTiles={() => startPicking([])}
           />

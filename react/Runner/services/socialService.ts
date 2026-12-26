@@ -14,6 +14,7 @@ import {
   ReactionKind,
 } from './supabase';
 import { getCurrentUser } from './authService';
+import { rememberFollowing } from './followedRunners';
 import { getRunCards } from './runCardsService';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { File } from 'expo-file-system';
@@ -503,11 +504,13 @@ export const followUser = async (userId: string): Promise<{ success: boolean; er
     if (error) {
       // Ignore duplicate key error (already following)
       if (error.code === '23505') {
+        rememberFollowing(userId, true);
         return { success: true };
       }
       return { success: false, error: error.message };
     }
 
+    rememberFollowing(userId, true);
     return { success: true };
   } catch (error) {
     console.error('Follow user error:', error);
@@ -535,6 +538,7 @@ export const unfollowUser = async (userId: string): Promise<{ success: boolean; 
       return { success: false, error: error.message };
     }
 
+    rememberFollowing(userId, false);
     return { success: true };
   } catch (error) {
     console.error('Unfollow user error:', error);
@@ -615,6 +619,9 @@ export const getFollowers = async (
         follower:follower_id (id, username, display_name, avatar_url)
       `, { count: 'exact' })
       .eq('following_id', userId)
+      // Newest first. Without an order, pages could repeat or skip someone.
+      .order('created_at', { ascending: false })
+      .order('id')
       .range(offset, offset + limit - 1);
 
     if (error) {
@@ -655,6 +662,8 @@ export const getFollowing = async (
         following:following_id (id, username, display_name, avatar_url)
       `, { count: 'exact' })
       .eq('follower_id', userId)
+      .order('created_at', { ascending: false })
+      .order('id')
       .range(offset, offset + limit - 1);
 
     if (error) {

@@ -7,12 +7,13 @@ import { HeroSprite } from '@/components/hero-sprite';
 import type { Look } from '@/components/profile/customize-look';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar } from '@/components/ui/avatar';
-import { IconSymbol } from '@/components/ui/icon-symbol';
+import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
 import { Pressable } from '@/components/ui/pressable';
 import { FRAME_SCALE, NO_FRAME } from '@/constants/avatar-frames';
 import { BANNER_THEME_COLORS } from '@/constants/banner-themes';
 import { HEX_SKIN_STOPS } from '@/constants/hex-skins';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
+import type { LockScreenLook } from '@/services/appSettings';
 import * as Haptics from '@/services/haptics';
 import type { BannerTheme, LookChanges, PhotoFrame } from '@/services/profileLookService';
 import type { MyHero, PremiumHexSkin } from '@/services/supabase';
@@ -23,6 +24,10 @@ const SKINS: { skin: PremiumHexSkin; name: string }[] = [
   { skin: 'rainbow', name: 'Rainbow' },
   { skin: 'gold', name: 'Gold' },
   { skin: 'sparkle', name: 'Sparkle' },
+];
+const LOCK_LOOKS: { look: LockScreenLook; name: string; icon: IconSymbolName }[] = [
+  { look: 'trail', name: 'Tile trail', icon: 'hexagon.fill' },
+  { look: 'map', name: 'Map', icon: 'map.fill' },
 ];
 const DOT_COLUMNS = 5;
 const DOT_CELL = 48;
@@ -233,6 +238,40 @@ export function FrameOptions({ look, onPick, frames, photo, isPremium }: FrameOp
   );
 }
 
+interface LockOptionsProps {
+  look: LockScreenLook;
+  onPick: (look: LockScreenLook) => void;
+  isPremium: boolean;
+}
+
+export function LockOptions({ look: current, onPick, isPremium }: LockOptionsProps) {
+  return (
+    <View style={styles.trail}>
+      <View style={styles.grid}>
+        {LOCK_LOOKS.map(({ look, name, icon }) => {
+          const price = look === 'map' && !isPremium ? 'Premium' : undefined;
+          return (
+            <LabelledOption
+              key={look}
+              name={name}
+              price={price}
+              label={price ? `${name}, ${price}` : name}
+              selected={look === current}
+              onPress={() => onPick(look)}>
+              <View style={styles.lockIcon}>
+                <IconSymbol name={icon} size={26} color={AuroraColors.text} />
+              </View>
+            </LabelledOption>
+          );
+        })}
+      </View>
+      <ThemedText type="bodySmall" variant="secondary" style={styles.centered}>
+        On your lock screen while you run. Only you see it.
+      </ThemedText>
+    </View>
+  );
+}
+
 export function HeroOptions({ look, onPick, heroes, onMore }: OptionsProps & { heroes: MyHero[]; onMore: () => void }) {
   return (
     <View style={styles.grid}>
@@ -297,5 +336,6 @@ const styles = StyleSheet.create({
   swatch: { alignSelf: 'stretch', height: 56, borderRadius: BorderRadius.small, overflow: 'hidden' },
   // Room for the frame, which reaches past the photo.
   framed: { padding: (FRAMED_PHOTO_SIZE * (FRAME_SCALE - 1)) / 2 },
+  lockIcon: { height: 44, justifyContent: 'center' },
   more: { width: 64, height: 64, alignItems: 'center', justifyContent: 'center' },
 });

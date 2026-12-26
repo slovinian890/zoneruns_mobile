@@ -71,7 +71,11 @@ function addPictureMap(){
 function addStreetMap(){
   fetch(STYLE_URL)
     .then(function(answer){ return answer.json(); })
-    .then(function(style){ L.maplibreGL({ style: recolour(style), attribution: CREDIT }).addTo(map); })
+    .then(function(style){
+      var streets = L.maplibreGL({ style: recolour(style), attribution: CREDIT }).addTo(map);
+      // On its own the street map draws a frame later than the tiles, and they slide over each other while fingers zoom.
+      map.on('zoom', function(){ if (!map._animatingZoom) streets.getMaplibreMap().redraw(); });
+    })
     .catch(addPictureMap);
 }
 `;
@@ -108,10 +112,10 @@ function ownerOf(tile){
   return onlyGroups && !owner.group ? null : owner;
 }
 
-/** Turns tile places into points on the map's layer, at the zoom of this moment. */
-function measure(){
-  var scale = 256 * Math.pow(2, map.getZoom());
-  var origin = map.getPixelOrigin();
+/** Turns tile places into points on the map's layer: at the zoom of this moment, or at the one a canvas was made for. */
+function measure(zoom, pixelOrigin){
+  var scale = 256 * Math.pow(2, zoom === undefined ? map.getZoom() : zoom);
+  var origin = pixelOrigin || map.getPixelOrigin();
   return {
     r: TILE_SIZE_M / WORLD_M * scale,
     x: function(c){ return (1.5 * c * TILE_SIZE_M / WORLD_M + 0.5) * scale - origin.x; },
@@ -133,7 +137,16 @@ function heatColour(t){
   return 'rgb(' + HEAT[i].map(function(v, k){ return Math.round(v + (HEAT[i + 1][k] - v) * part); }).join(',') + ')';
 }
 
-/** A canvas that moves and zooms with the map. */
+var isZooming = false;
+map.on('zoomstart', function(){ isZooming = true; });
+map.on('zoomend', function(){ isZooming = false; });
+
+/**
+ * A canvas that moves and zooms with the map. While fingers zoom, the finished
+ * drawing is only stretched, which is smooth with any number of tiles. So it must
+ * be painted at the zoom the canvas was made for (_zoom), never at the map's own:
+ * that would zoom it twice.
+ */
 function canvasLayer(paint){
   var Layer = L.Renderer.extend({
     options: { padding: 0.35 },
@@ -145,18 +158,34 @@ function canvasLayer(paint){
       L.Renderer.prototype._update.call(this);
       var size = this._bounds.getSize(), ratio = this._ratio = Math.min(3, window.devicePixelRatio || 1);
       L.DomUtil.setPosition(this._container, this._bounds.min);
-      this._container.width = size.x * ratio;
-      this._container.height = size.y * ratio;
-      this._container.style.width = size.x + 'px';
-      this._container.style.height = size.y + 'px';
+      this._pixelOrigin = this._map.getPixelOrigin();
+      var width = Math.round(size.x * ratio), height = Math.round(size.y * ratio);
+      // Setting the size makes a new canvas, also when it's the same size.
+      if (this._container.width !== width || this._container.height !== height) {
+        this._container.width = width;
+        this._container.height = height;
+        this._container.style.width = size.x + 'px';
+        this._container.style.height = size.y + 'px';
+      }
       this.repaint();
+    },
+    _onZoom: function(){
+      if (this._isStretchedTooFar()) this._update();
+      else L.Renderer.prototype._onZoom.call(this);
+    },
+    /** Blurry, or about to leave a side of the screen empty. */
+    _isStretchedTooFar: function(){
+      var stretch = this._map.getZoomScale(this._map.getZoom(), this._zoom), size = this._map.getSize();
+      if (stretch > 2) return true;
+      var middle = this._map.latLngToContainerPoint(this._center), reach = size.multiplyBy((0.5 + this.options.padding) * stretch);
+      return middle.x - reach.x > 0 || middle.y - reach.y > 0 || middle.x + reach.x < size.x || middle.y + reach.y < size.y;
     },
     repaint: function(){
       if (!this._bounds || !this._container || this._map._animatingZoom) return;
       var min = this._bounds.min, max = this._bounds.max, ratio = this._ratio;
       this._pen.setTransform(ratio, 0, 0, ratio, -min.x * ratio, -min.y * ratio);
       this._pen.clearRect(min.x, min.y, max.x - min.x, max.y - min.y);
-      paint(this._pen, min, max);
+      paint(this._pen, min, max, measure(this._zoom, this._pixelOrigin));
     }
   });
   return new Layer();
@@ -219,8 +248,7 @@ function paintChosen(pen, x, y, r, isPicked){
   pen.stroke();
 }
 
-function paintTiles(pen, min, max){
-  var m = measure();
+function paintTiles(pen, min, max, m){
   if (m.r >= GRID_FROM_R) paintGrid(pen, m, min, max);
 
   var borders = {}, shown = [];
@@ -305,12 +333,13 @@ function paintTiles(pen, min, max){
 }
 
 /** The premium skins: a gradient that slowly turns. */
-var SKIN_TURN_MS = 6000;
+var SKIN_TURN_MS = 6000, SKIN_STEP_MS = 80;
+var skinTurned = 0;
 var skinsShown = false;
-function paintSkins(pen, min, max){
+function paintSkins(pen, min, max, m){
   skinsShown = false;
   if (heat || clocks) return;
-  var m = measure(), angle = Date.now() % SKIN_TURN_MS / SKIN_TURN_MS * 2 * Math.PI;
+  var angle = skinTurned / SKIN_TURN_MS * 2 * Math.PI;
   var dx = Math.cos(angle) * m.r, dy = Math.sin(angle) * m.r;
   for (var key in tiles) {
     var tile = tiles[key], owner = ownerOf(tile);
@@ -336,7 +365,12 @@ function repaintTiles(){ skinLayer.repaint(); tileLayer.repaint(); }
 var isOnScreen = true;
 on('onScreen', function(d){ isOnScreen = d.on; });
 if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  setInterval(function(){ if (skinsShown && isOnScreen) skinLayer.repaint(); }, 80);
+  setInterval(function(){
+    // The skins wait while the map zooms: painting them then would cost the zoom its frames.
+    if (!skinsShown || !isOnScreen || isZooming) return;
+    skinTurned = (skinTurned + SKIN_STEP_MS) % SKIN_TURN_MS;
+    skinLayer.repaint();
+  }, SKIN_STEP_MS);
 }
 
 on('tiles', function(d){
@@ -418,11 +452,15 @@ function centreFor(latlng, zoom){
   return map.unproject(map.project(latlng, zoom).add([0, (pad.bottom - pad.top) / 2]), zoom);
 }
 
+var reportedZoom = null;
 function reportView(){
   var b = map.getBounds();
+  reportedZoom = map.getZoom();
   post({ type: 'view', minLat: b.getSouth(), minLng: b.getWest(), maxLat: b.getNorth(), maxLng: b.getEast() });
 }
 map.on('moveend', reportView);
+// The app has tiles for half a screen more on every side, which is one zoom level. Further out it needs new ones before the fingers let go.
+map.on('zoom', function(){ if (map.getZoom() < reportedZoom - 1) reportView(); });
 
 ${STREET_MAP_SCRIPT}
 ${TILES_SCRIPT}

@@ -35,26 +35,37 @@ function Row({ icon, title, text, isOn, isLocked, onPress }: RowProps) {
 }
 
 interface LayersMenuProps {
+  isLiveOn: boolean;
   isHeatOn: boolean;
-  /** Hot zones come with Premium. */
-  isHeatLocked: boolean;
+  /** Live runs and hot zones come with Premium. */
+  isPremium: boolean;
+  onLive: () => void;
   onHeat: () => void;
   onPickTiles: () => void;
 }
 
 /** What else the map can do, behind one button. */
-export function LayersMenu({ isHeatOn, isHeatLocked, onHeat, onPickTiles }: LayersMenuProps) {
+export function LayersMenu({ isLiveOn, isHeatOn, isPremium, onLive, onHeat, onPickTiles }: LayersMenuProps) {
   return (
     <Animated.View
       style={styles.menu}
       entering={FadeInUp.duration(160).reduceMotion(ReduceMotion.System)}
       exiting={FadeOutUp.duration(120).reduceMotion(ReduceMotion.System)}>
       <Row
+        icon="figure.run"
+        title="Running now"
+        text="Watch runners take tiles live"
+        isOn={isLiveOn}
+        isLocked={!isPremium}
+        onPress={onLive}
+      />
+      <View style={styles.line} />
+      <Row
         icon="flame.fill"
         title="Hot zones"
         text="Where tiles changed hands today"
         isOn={isHeatOn}
-        isLocked={isHeatLocked}
+        isLocked={!isPremium}
         onPress={onHeat}
       />
       <View style={styles.line} />

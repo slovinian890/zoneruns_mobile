@@ -8,7 +8,7 @@ import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, Spacing } from '@/constants/theme';
 
 interface ListRowProps {
-  /** For a row about a runner: adds their photo frame and certified badge. */
+  /** For a row about a runner: adds their photo frame, certified badge and whether they're running. */
   userId?: string;
   avatarUri?: string | null;
   avatarActive?: boolean;
@@ -18,7 +18,7 @@ interface ListRowProps {
   subtitle?: string;
   unread?: boolean;
   trailing?: ReactNode;
-  /** Rendered just under the title — e.g. a "Running now" badge. */
+  /** Rendered just under the title — e.g. the song someone is running to. */
   indicator?: ReactNode;
   onPress?: () => void;
 }

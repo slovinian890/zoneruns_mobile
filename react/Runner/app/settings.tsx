@@ -17,15 +17,20 @@ import { useAppSettings } from '@/hooks/use-app-settings';
 import { COUNTDOWN_OPTIONS, updateAppSettings, type AppSettings } from '@/services/appSettings';
 import { deleteAccount, getCurrentUser, signOut } from '@/services/authService';
 import * as Haptics from '@/services/haptics';
+import { LIVE_AUDIENCES, type LiveAudience } from '@/services/liveAudience';
 import { unregisterFromPushes } from '@/services/notificationsService';
 import { askForPremium } from '@/services/premiumRequest';
 import { getCachedIsPremium, getCurrentProfile } from '@/services/profileService';
 import { showError } from '@/services/toast';
+import { startTour } from '@/services/tour';
 
 const COUNTDOWN_SEGMENTS = COUNTDOWN_OPTIONS.map((seconds) => ({
   key: String(seconds),
   label: seconds === 0 ? 'Off' : `${seconds}s`,
 }));
+
+const AUDIENCE_LABELS: Record<LiveAudience, string> = { off: 'Nobody', friends: 'Friends', everyone: 'Everyone' };
+const AUDIENCE_SEGMENTS = LIVE_AUDIENCES.map((key) => ({ key, label: AUDIENCE_LABELS[key] }));
 
 /** Longest that signing out waits to stop this phone's notifications. */
 const UNREGISTER_TIMEOUT_MS = 3000;
@@ -175,10 +180,20 @@ export default function SettingsScreen() {
           <SettingsSwitchRow
             icon="dot.radiowaves.left.and.right"
             title="Show when I’m running"
-            subtitle="Live badge and Spotify song, from your next run"
+            subtitle="Your followers see “Running” by your name, and your song"
             value={settings.shareLiveRun}
             onChange={(shareLiveRun) => change({ shareLiveRun })}
           />
+          <SettingsRow
+            icon="map.fill"
+            title="Who can watch my runs live"
+            subtitle="They see where you are on the map, as you run. Counts from your next run. Friends are runners you follow who follow you back.">
+            <SegmentedControl
+              segments={AUDIENCE_SEGMENTS}
+              value={settings.liveTiles ?? 'off'}
+              onChange={(key) => updateAppSettings({ liveTiles: key as LiveAudience })}
+            />
+          </SettingsRow>
           <SettingsRow icon="hand.raised.fill" title="Blocked runners" onPress={() => router.push('/blocked-users')} />
           <SettingsRow
             icon="gearshape.fill"
@@ -227,6 +242,15 @@ export default function SettingsScreen() {
         </SettingsSection>
 
         <SettingsSection title="Help">
+          <SettingsRow
+            icon="info.circle.fill"
+            title="Show me around"
+            subtitle="What every button does"
+            onPress={() => {
+              closeSettings();
+              startTour();
+            }}
+          />
           <SettingsRow icon="questionmark.circle.fill" title="Help and support" onPress={() => Linking.openURL(SUPPORT_URL)} />
           <SettingsRow icon="doc.text.fill" title="Terms of Use" onPress={() => Linking.openURL(TERMS_URL)} />
           <SettingsRow icon="lock.fill" title="Privacy Policy" onPress={() => Linking.openURL(PRIVACY_URL)} />

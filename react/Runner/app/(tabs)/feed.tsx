@@ -321,7 +321,7 @@ export default function FeedScreen() {
 
   return (
     <ThemedView style={styles.container}>
-      <ScreenHeader title="Feed" actions={[{ icon: 'plus', onPress: () => setPrikaziUrejevalnik(true), accessibilityLabel: 'New post' }]} />
+      <ScreenHeader title="Feed" actions={[{ icon: 'plus', onPress: () => setPrikaziUrejevalnik(true), accessibilityLabel: 'New post', tourId: 'feed-post' }]} />
 
       {napakaFeeda && objave.length === 0 ? (
         <EmptyState

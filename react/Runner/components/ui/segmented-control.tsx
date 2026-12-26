@@ -7,6 +7,9 @@ import { ThemedText } from '@/components/themed-text';
 import { Pressable } from '@/components/ui/pressable';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 
+/** With more of them, equal widths would cut off the longer names on a small phone. */
+const MAX_EQUAL = 5;
+
 const EASE_IN_OUT = Easing.bezier(0.77, 0, 0.175, 1);
 
 interface Segment {
@@ -68,7 +71,7 @@ export function SegmentedControl({ segments, value, onChange, style }: Segmented
             }}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
-            style={styles.segment}
+            style={[styles.segment, segments.length > MAX_EQUAL && styles.byLength]}
             hitSlop={4}>
             <ThemedText
               type="bodyBold"
@@ -118,4 +121,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     zIndex: 1,
   },
+  byLength: { flexBasis: 'auto' },
 });

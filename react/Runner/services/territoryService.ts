@@ -260,6 +260,14 @@ export function isLoopReady(route: Array<{ latitude: number; longitude: number }
   return maxOut > LOOP_CLOSE_THRESHOLD_M * 1.5;
 }
 
+/** How much of the way back to the start is done, in whole steps. The last one is only for a closed loop. */
+export function wayBackSteps(farthestM: number, metersToStart: number, isLoopClosed: boolean, steps: number): number {
+  if (isLoopClosed) return steps;
+  // Closer than this no loop can be closed yet, see isLoopReady.
+  if (farthestM <= LOOP_CLOSE_THRESHOLD_M * 1.5) return 0;
+  return Math.max(0, Math.min(steps - 1, Math.floor((1 - metersToStart / farthestM) * steps)));
+}
+
 // ── Hex grid math ────────────────────────────────────────────
 // Mirrors hex_polygon()/hex_size_m() (supabase/migrations/012_hex_defense_levels.sql)
 // so the client can tell which hex a GPS point falls in without a round

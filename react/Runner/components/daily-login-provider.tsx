@@ -17,6 +17,7 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import { AuroraColors, BorderRadius, Spacing } from '@/constants/theme';
 import { watchSignedInUser } from '@/services/supabase';
 import { claimDailyLogin, besedaZaKovance } from '@/services/coinsService';
+import { whenTourIsPast } from '@/services/tour';
 
 const AUTO_DISMISS_MS = 5000;
 
@@ -34,6 +35,9 @@ export function DailyLoginProvider({ children }: PropsWithChildren) {
     claimedForUserRef.current = userId;
     const result = await claimDailyLogin();
     if (result.success && result.coins_awarded) {
+      // The tour would cover it.
+      await whenTourIsPast('steps');
+      if (claimedForUserRef.current !== userId) return;
       setReward({ coins: result.coins_awarded, streak: result.streak ?? 1 });
     }
   }, []);

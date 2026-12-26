@@ -38,7 +38,9 @@
     "preview": {
       "distribution": "internal",
       "channel": "preview",
+      "environment": "production",
       "env": {
+        "EXPO_PUBLIC_SPOTIFY_CLIENT_ID": "f5d0258ef0a54bceb6fb2a90b2fedc57",
         "EXPO_PUBLIC_REVENUECAT_IOS_KEY": "appl_ZSpGKNUHUoPDvsQiRnvvOegrSWR"
       }
     },

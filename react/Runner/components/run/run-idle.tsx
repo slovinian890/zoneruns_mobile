@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MapPill, RoundButton } from '@/components/map/map-controls';
 import { getGoalFraction } from '@/components/profile/goal-ring';
 import { ThemedText } from '@/components/themed-text';
+import { tourTarget } from '@/components/tour/tour-targets';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { IconSymbol } from '@/components/ui/icon-symbol';
@@ -46,7 +47,7 @@ function WeekPills({ week, onOpen }: { week: MyWeek; onOpen: () => void }) {
           </ThemedText>
         </MapPill>
       )}
-      <MapPill onPress={onOpen} label={goalKm > 0 ? `${goalText} this week` : goalText}>
+      <MapPill ref={tourTarget('run-week')} onPress={onOpen} label={goalKm > 0 ? `${goalText} this week` : goalText}>
         <MiniRing fraction={getGoalFraction(km, goalKm)} />
         <ThemedText type="bodySmall" style={styles.pillText}>{goalText}</ThemedText>
       </MapPill>
@@ -83,7 +84,7 @@ export function RunIdle({
       />
       <View style={[styles.top, { top: insets.top + Spacing.sm }]} pointerEvents="box-none">
         {week && <WeekPills week={week} onOpen={onOpenWeek} />}
-        <MapPill onPress={onOpenStore} label={`${coins} coins. Open the store`} style={styles.coins}>
+        <MapPill ref={tourTarget('run-coins')} onPress={onOpenStore} label={`${coins} coins. Open the store`} style={styles.coins}>
           <IconSymbol name="coins.fill" size={14} color={AuroraColors.accentAmber} />
           <ThemedText type="bodySmall" style={[styles.pillText, styles.coinsText]}>{coins}</ThemedText>
         </MapPill>
@@ -91,7 +92,7 @@ export function RunIdle({
 
       <View style={styles.bottom} pointerEvents="box-none">
         <View style={styles.locate} pointerEvents="box-none">
-          <RoundButton icon="location.north.fill" label="Show where I am" onPress={onLocate} />
+          <RoundButton ref={tourTarget('run-locate')} icon="location.north.fill" label="Show where I am" onPress={onLocate} />
         </View>
         <LinearGradient
           colors={['rgba(12,13,15,0)', 'rgba(12,13,15,.8)', 'rgba(12,13,15,.95)']}
@@ -100,6 +101,7 @@ export function RunIdle({
           onLayout={({ nativeEvent }) => onBottomHeight(nativeEvent.layout.height)}>
           <View style={styles.choices}>
             <MapPill
+              ref={tourTarget('run-team')}
               onPress={onChooseGroup}
               label={`Running for ${group?.name ?? 'yourself'}. Tap to change`}
               style={styles.choice}>
@@ -110,6 +112,7 @@ export function RunIdle({
               <IconSymbol name="chevron.down" size={12} color={AuroraColors.textMuted} />
             </MapPill>
             <MapPill
+              ref={tourTarget('run-ghost')}
               onPress={onGhost}
               label={`Ghost run, ${ghostState}`}
               checked={isGhost}
@@ -131,12 +134,14 @@ export function RunIdle({
               </ThemedText>
             </MapPill>
           </View>
-          <GradientButton
-            label={isSaving ? 'Saving your run…' : isLocated ? 'Start run' : 'Finding you…'}
-            icon="play.fill"
-            onPress={onStart}
-            disabled={!isLocated || isSaving}
-          />
+          <View ref={tourTarget('run-start')} collapsable={false}>
+            <GradientButton
+              label={isSaving ? 'Saving your run…' : isLocated ? 'Start run' : 'Finding you…'}
+              icon="play.fill"
+              onPress={onStart}
+              disabled={!isLocated || isSaving}
+            />
+          </View>
         </LinearGradient>
       </View>
     </>

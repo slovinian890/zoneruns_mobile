@@ -4,14 +4,16 @@ import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { CertifiedBadge } from '@/components/ui/certified-badge';
 import { Pressable } from '@/components/ui/pressable';
+import { RunningBadge } from '@/components/ui/running-badge';
 import { AuroraColors, Spacing } from '@/constants/theme';
+import { useIsRunning } from '@/hooks/use-running-now';
 import type { ProfileCard } from '@/services/profileCardService';
 
 /** The photo next to the name, on every profile. */
 export const PROFILE_AVATAR_SIZE = 54;
 
 interface ProfileIdentityProps {
-  card: Pick<ProfileCard, 'username' | 'display_name' | 'bio' | 'location' | 'title' | 'followers' | 'following' | 'tiles' | 'is_premium' | 'frame'>;
+  card: Pick<ProfileCard, 'id' | 'username' | 'display_name' | 'bio' | 'location' | 'title' | 'followers' | 'following' | 'tiles' | 'is_premium' | 'frame'>;
   /** PROFILE_AVATAR_SIZE wide. The own profile leaves an empty box here, because its photo melts away on scroll. */
   avatar: ReactNode;
   /** The pill on the right: Edit or Follow. */
@@ -54,6 +56,7 @@ export function ProfileIdentity({
   onPressFollowing,
   onPressTiles,
 }: ProfileIdentityProps) {
+  const isRunning = useIsRunning(card.id);
 
   // The @name only stands there when there's no title to say.
   const facts = card.title ? card.location && ` · ${card.location}` : [`@${card.username}`, card.location].filter(Boolean).join(' · ');
@@ -68,6 +71,7 @@ export function ProfileIdentity({
               {card.display_name || card.username}
             </ThemedText>
             {card.is_premium && <CertifiedBadge size={18} />}
+            {isRunning && <RunningBadge />}
           </View>
           <ThemedText type="caption" variant="secondary" numberOfLines={1}>
             {card.title && (

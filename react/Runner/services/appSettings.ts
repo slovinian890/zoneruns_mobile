@@ -8,8 +8,14 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { LIVE_AUDIENCES, type LiveAudience } from '@/services/liveAudience';
+
 export const COUNTDOWN_OPTIONS = [0, 3, 5, 10] as const;
 export type CountdownSeconds = (typeof COUNTDOWN_OPTIONS)[number];
+
+/** The run on the iPhone's lock screen: with the trail back to the start, or with a map (Premium). */
+export const LOCK_SCREEN_LOOKS = ['trail', 'map'] as const;
+export type LockScreenLook = (typeof LOCK_SCREEN_LOOKS)[number];
 
 export interface AppSettings {
   /** Seconds counted down between tapping Start run and recording. 0 = off. */
@@ -20,10 +26,14 @@ export interface AppSettings {
   messageAlerts: boolean;
   /** Pushes for new followers, reactions and comments. */
   socialAlerts: boolean;
-  /** Friends see the live "running now" badge (and Spotify track) during a run. */
+  /** Followers see "Running" beside the runner's name (and their Spotify track) during a run. */
   shareLiveRun: boolean;
+  /** Who may watch their tiles fill in on the map during a run. Null until they've been asked, and then nobody can. */
+  liveTiles: LiveAudience | null;
   haptics: boolean;
   movingBackground: boolean;
+  /** Picked in Customize. Without Premium the run still shows as 'trail'. */
+  lockScreenLook: LockScreenLook;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -33,8 +43,10 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   messageAlerts: true,
   socialAlerts: true,
   shareLiveRun: true,
+  liveTiles: null,
   haptics: true,
   movingBackground: true,
+  lockScreenLook: 'trail',
 };
 
 export const APP_SETTINGS_KEY = '@runner:app_settings';
@@ -61,9 +73,11 @@ export function parseAppSettings(raw: string | null): AppSettings {
   }
   if (typeof stored !== 'object' || stored === null) return settings;
 
-  const { countdownSeconds, ...switches } = stored;
+  const { countdownSeconds, lockScreenLook, liveTiles, ...switches } = stored;
   const countdown = COUNTDOWN_OPTIONS.find((option) => option === countdownSeconds);
   if (countdown !== undefined) settings.countdownSeconds = countdown;
+  settings.lockScreenLook = LOCK_SCREEN_LOOKS.find((option) => option === lockScreenLook) ?? settings.lockScreenLook;
+  settings.liveTiles = LIVE_AUDIENCES.find((option) => option === liveTiles) ?? settings.liveTiles;
 
   for (const key of [
     'keepScreenOn',

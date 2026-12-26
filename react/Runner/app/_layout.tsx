@@ -15,6 +15,7 @@ import { NotificationBadgesProvider } from '@/components/notification-badges-pro
 import { PushProvider } from '@/components/push-provider';
 import { StoreProvider } from '@/components/store-provider';
 import { MapPicturePainter } from '@/components/feed/map-picture-painter';
+import { Tour } from '@/components/tour/tour';
 import { ToastHost } from '@/components/ui/toast-host';
 import { AuroraColors } from '@/constants/theme';
 import { startUploadingRuns } from '@/services/runUpload';
@@ -61,6 +62,7 @@ function AppStack() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
       <Stack.Screen name="user-profile" options={{ headerShown: false }} />
+      <Stack.Screen name="connections" options={{ headerShown: false }} />
       <Stack.Screen name="messages" options={{ headerShown: false }} />
       <Stack.Screen name="chat" options={{ headerShown: false }} />
       <Stack.Screen name="groups" options={{ headerShown: false }} />
@@ -100,6 +102,7 @@ export default function RootLayout() {
                     <AttackAlertProvider>
                       <NotificationBadgesProvider>
                         <AppStack />
+                        <Tour />
                         <ToastHost />
                         <StatusBar style="light" />
                       </NotificationBadgesProvider>

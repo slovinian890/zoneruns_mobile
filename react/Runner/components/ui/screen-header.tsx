@@ -5,6 +5,7 @@ import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { ThemedText } from '@/components/themed-text';
+import { tourTarget, type TourTargetId } from '@/components/tour/tour-targets';
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
 import { NotificationBadge } from '@/components/ui/notification-badge';
 import { Pressable } from '@/components/ui/pressable';
@@ -18,6 +19,8 @@ export interface ScreenHeaderAction {
   badge?: number;
   /** VoiceOver label — this button has no visible text, so always pass one. */
   accessibilityLabel: string;
+  /** For a button the tour for new runners explains. */
+  tourId?: TourTargetId;
 }
 
 interface ScreenHeaderProps {
@@ -37,10 +40,11 @@ const TITLE_MELT_DISTANCE = 100;
 const ACTIONS_EXIT_DISTANCE = 160;
 
 /** The round glass button used in screen headers. */
-export function HeaderIconButton({ icon, onPress, badge, accessibilityLabel }: ScreenHeaderAction) {
+export function HeaderIconButton({ icon, onPress, badge, accessibilityLabel, tourId }: ScreenHeaderAction) {
   const [pressed, setPressed] = useState(false);
   return (
     <Pressable
+      ref={tourId && tourTarget(tourId)}
       onPress={onPress}
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}

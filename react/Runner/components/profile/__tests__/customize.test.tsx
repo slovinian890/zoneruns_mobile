@@ -3,6 +3,7 @@ import CustomizeScreen from '@/app/customize';
 import { getMyHeroes } from '@/services/heroesService';
 import { cacheMyCard, getCachedMyCard, getMyProfileCard, type ProfileCard } from '@/services/profileCardService';
 import { buyBanner, buyFrame, getBannerThemes, getPhotoFrames, saveProfileLook } from '@/services/profileLookService';
+import { getAppSettings, updateAppSettings } from '@/services/appSettings';
 import { finishPremiumRequest } from '@/services/premiumRequest';
 import { getCurrentUserStats } from '@/services/statsService';
 import { setTrailColor } from '@/services/trailColorService';
@@ -28,6 +29,7 @@ jest.mock('@/components/ambient-background', () => ({ useAmbientVariant: jest.fn
 jest.mock('@/components/ui/screen-header', () => ({ ScreenHeader: () => null }));
 jest.mock('@/components/ui/segmented-control', () => ({ SegmentedControl: 'SegmentedControl' }));
 jest.mock('@/components/profile/customize-preview', () => ({ CustomizePreview: 'CustomizePreview' }));
+jest.mock('@/components/run/lock-preview', () => ({ LockPreview: 'LockPreview' }));
 jest.mock('@/components/hero-sprite', () => ({ HeroSprite: () => null }));
 jest.mock('@/services/haptics', () => ({
   selectionAsync: jest.fn(),
@@ -396,5 +398,42 @@ describe('loading', () => {
     mockCard.mockResolvedValue(null);
     await open();
     expect(previewed().username).toBe('maja');
+  });
+});
+
+describe('the lock screen', () => {
+  const have = (is_premium: boolean) => mockCard.mockResolvedValue({ ...card, is_premium });
+  beforeEach(() => act(async () => updateAppSettings({ lockScreenLook: 'trail' })));
+
+  it('shows the map before it asks for Premium, and turns it on after they got it', async () => {
+    await open();
+    await openTab('lock');
+    await press('Map, Premium');
+    expect(screen.root.findByType('LockPreview').props.look).toBe('map');
+    await applyLook();
+    expect(mockRouter.push).toHaveBeenCalledWith({ pathname: '/premium-paywall', params: { lead: 'lockscreen', pick: 'map' } });
+    expect(getAppSettings().lockScreenLook).toBe('trail');
+    await act(async () => finishPremiumRequest(true));
+    expect(getAppSettings().lockScreenLook).toBe('map');
+    expect(mockSave).not.toHaveBeenCalled();
+    expect(mockRouter.back).toHaveBeenCalled();
+  });
+
+  it('stays on this phone, next to a look that goes to the profile', async () => {
+    have(true);
+    await open();
+    await press('Hot Pink');
+    await openTab('lock');
+    await press('Map');
+    await applyLook();
+    expect(mockSave).toHaveBeenCalledWith({ trailColor: '#E91E63' });
+    expect(getAppSettings().lockScreenLook).toBe('map');
+  });
+
+  it('goes back to the trail when Premium ends', async () => {
+    await act(async () => updateAppSettings({ lockScreenLook: 'map' }));
+    await open();
+    await openTab('lock');
+    expect(screen.root.findByType('LockPreview').props.look).toBe('trail');
   });
 });

@@ -12,6 +12,11 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.filip90.runner",
       "usesAppleSignIn": true,
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.com.filip90.runner"
+        ]
+      },
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "ZoneRuns uses your location while you record a run to draw your route, measure distance and pace, and claim the map hexes you run through.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "ZoneRuns keeps recording your run when the screen is locked or you switch apps, so your route and claimed hexes stay accurate. Location is only used during a run you start.",

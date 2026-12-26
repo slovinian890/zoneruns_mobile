@@ -1,6 +1,6 @@
 /** The dark buttons that float over a map. */
-import type { ReactNode } from 'react';
-import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import type { ReactNode, Ref } from 'react';
+import { StyleSheet, type View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { IconSymbol, type IconSymbolName } from '@/components/ui/icon-symbol';
 import { Pressable } from '@/components/ui/pressable';
@@ -14,11 +14,13 @@ interface RoundButtonProps {
   onPress: () => void;
   /** Lit up while what it opens or switches is on. */
   active?: boolean;
+  ref?: Ref<View>;
 }
 
-export function RoundButton({ icon, label, onPress, active = false }: RoundButtonProps) {
+export function RoundButton({ icon, label, onPress, active = false, ref }: RoundButtonProps) {
   return (
     <Pressable
+      ref={ref}
       onPress={onPress}
       style={({ pressed }) => [
         styles.floating,
@@ -42,11 +44,13 @@ interface PillProps {
   style?: StyleProp<ViewStyle>;
   /** For a pill that is a switch. */
   checked?: boolean;
+  ref?: Ref<View>;
 }
 
-export function MapPill({ children, label, onPress, style, checked }: PillProps) {
+export function MapPill({ children, label, onPress, style, checked, ref }: PillProps) {
   return (
     <Pressable
+      ref={ref}
       onPress={onPress}
       style={({ pressed }) => [styles.floating, styles.pill, style, pressed && styles.pressed]}
       hitSlop={4}

@@ -43,7 +43,7 @@ on('location', function(d){
   if (from.distanceTo(to) > FAR_M) {
     dot.setLatLng(to);
     drawWayBack();
-    if (isFollowing) map.setView(centreFor(to, map.getZoom()), map.getZoom(), { animate: false });
+    if (isFollowing && !isZooming) map.setView(centreFor(to, map.getZoom()), map.getZoom(), { animate: false });
     return;
   }
   var startedAt = null;
@@ -55,7 +55,7 @@ on('location', function(d){
     if (part < 1) glideFrame = requestAnimationFrame(glide);
   }
   glideFrame = requestAnimationFrame(glide);
-  if (isFollowing) map.panTo(centreFor(to, map.getZoom()), { animate: true, duration: GLIDE_MS / 1000, easeLinearity: 1 });
+  if (isFollowing && !isZooming) map.panTo(centreFor(to, map.getZoom()), { animate: true, duration: GLIDE_MS / 1000, easeLinearity: 1 });
 });
 
 function backToRunner(isAnimated){

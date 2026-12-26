@@ -8,6 +8,7 @@
  */
 import { supabase, type Profile } from './supabase';
 import { getCurrentUser } from './authService';
+import { rememberFollowing } from './followedRunners';
 
 export type ReportedContentType = 'user' | 'post' | 'comment' | 'message' | 'group_message';
 
@@ -55,6 +56,7 @@ export const blockUser = async (userId: string): Promise<ActionResult> => {
     .from('followers')
     .delete()
     .or(`and(follower_id.eq.${user.id},following_id.eq.${userId}),and(follower_id.eq.${userId},following_id.eq.${user.id})`);
+  rememberFollowing(userId, false);
   return { success: true };
 };
 

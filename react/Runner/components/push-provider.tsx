@@ -13,6 +13,7 @@ import { configureNotificationHandler, registerForPushes, unregisterFromPushes }
 import { isOpenChat } from '@/services/openChat';
 import { openPushTarget, pushTarget } from '@/services/pushRoutes';
 import { watchSignedInUser } from '@/services/supabase';
+import { whenTourIsPast } from '@/services/tour';
 
 export function PushProvider({ children }: PropsWithChildren) {
   const [userId, setUserId] = useState<string | null>(null);
@@ -33,17 +34,24 @@ export function PushProvider({ children }: PropsWithChildren) {
       return;
     }
 
+    let isCurrent = true;
     let isRegistered = false;
     const register = async (ask: boolean) => {
       isRegistered = (await registerForPushes({ ask })) !== null;
     };
 
-    register(true);
+    // A new runner is asked after the tour, not in the middle of it.
+    void whenTourIsPast('steps').then(() => {
+      if (isCurrent) void register(true);
+    });
     // They may be coming back from allowing notifications in the phone's settings.
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active' && !isRegistered) register(false);
     });
-    return () => appState.remove();
+    return () => {
+      isCurrent = false;
+      appState.remove();
+    };
   }, [userId, attackAlerts, messageAlerts, socialAlerts]);
 
   useEffect(() => {

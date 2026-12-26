@@ -14,6 +14,7 @@ interface PremiumPerk {
 const PERKS: PremiumPerk[] = [
   { key: 'competitive', icon: 'trophy.fill', name: 'Unlimited runs' },
   { key: 'ghost', icon: 'ghost.fill', name: 'Ghost runs' },
+  { key: 'live', icon: 'figure.run', name: 'Watch runs live' },
   { key: 'heat', icon: 'flame.fill', name: 'Hot zones' },
   { key: 'badge', icon: 'checkmark.seal.fill', name: 'Certified' },
   { key: 'frames', icon: 'sparkles', name: 'Photo frames' },
@@ -21,6 +22,8 @@ const PERKS: PremiumPerk[] = [
   { key: 'groups', icon: 'person.2.fill', name: 'Groups of 40' },
   { key: 'clock', icon: 'clock.fill', name: 'Tiles last longer' },
   { key: 'tiles', icon: 'coins.fill', name: 'Buy free tiles' },
+  // An iPhone only feature, and so is buying Premium.
+  { key: 'lockscreen', icon: 'map.fill', name: 'Lock screen map' },
 ];
 
 /** What else comes with Premium, next to what was tapped. The popup shows tile skins when nothing was. */
@@ -45,6 +48,12 @@ export function leadWords(lead?: PremiumLead, pick?: string, coins?: number): Le
         title: 'See where the fights are',
         text: 'Hotter tiles changed hands more often.',
         unlocked: { title: 'Hot zones are on', text: 'Welcome to Premium.' },
+      };
+    case 'live':
+      return {
+        title: 'Watch runs as they happen',
+        text: 'See who is running now, and their tiles fill in one after another.',
+        unlocked: { title: 'You can now watch live runs', text: 'Welcome to Premium.' },
       };
     case 'skins':
       return { title: `Your land, in ${pick ?? 'gold'}`, text: 'Everyone sees your tiles like this.', unlocked: WELCOME };
@@ -90,6 +99,12 @@ export function leadWords(lead?: PremiumLead, pick?: string, coins?: number): Le
         title: 'Take land anywhere',
         text: `Buy up to 30 free tiles a day with your coins, from ${TILE_PRICE_FROM} each.`,
         unlocked: { title: 'You can now buy tiles', text: 'Welcome to Premium.' },
+      };
+    case 'lockscreen':
+      return {
+        title: 'Your run on a map, without unlocking',
+        text: 'Streets, your route and your tiles on the lock screen, live during every run.',
+        unlocked: { title: 'The map is on your lock screen', text: 'Start a run to see it.' },
       };
     default:
       return { title: 'Do more with Premium', text: 'Your tiles in gold, and all of this:', unlocked: WELCOME };

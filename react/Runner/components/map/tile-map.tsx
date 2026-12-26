@@ -1,6 +1,7 @@
 /** The map of the Map tab: everybody's tiles, with names on the land. */
 import { useMemo, useState, type Ref } from 'react';
 
+import { LIVE_CSS, LIVE_SCRIPT } from '@/components/map/live-script';
 import { buildMapPage, toClocksMessage } from '@/components/map/map-page';
 import { MapPageView, type MapMessage, type MapPageHandle } from '@/components/map/map-page-view';
 import type { MapSpot } from '@/components/profile/map-spot';
@@ -132,6 +133,8 @@ interface TileMapProps {
   heat: [number, number, number][] | null;
   /** How long the runner's tiles have left, or null when that isn't shown. */
   clocks: TileClock[] | null;
+  /** Who is running now, from toLiveMessage(). */
+  live: MapMessage;
   isOnScreen: boolean;
   /** How much of the map is covered, in points. */
   coveredTop: number;
@@ -139,6 +142,7 @@ interface TileMapProps {
   onMove: (view: MapBounds) => void;
   /** Close up, the grid is there and every tile is big enough to hit. */
   onTap: (tile: HexCellId, isCloseUp: boolean) => void;
+  onRunner: (userId: string) => void;
   ref?: Ref<MapPageHandle>;
 }
 
@@ -151,14 +155,16 @@ export function TileMap({
   openTile,
   heat,
   clocks,
+  live,
   isOnScreen,
   coveredTop,
   coveredBottom,
   onMove,
   onTap,
+  onRunner,
   ref,
 }: TileMapProps) {
-  const [html] = useState(() => buildMapPage({ centre: focus ?? location ?? NOWHERE, script: SCRIPT, css: CSS }));
+  const [html] = useState(() => buildMapPage({ centre: focus ?? location ?? NOWHERE, script: SCRIPT + LIVE_SCRIPT, css: CSS + LIVE_CSS }));
 
   const latitude = location?.latitude;
   const longitude = location?.longitude;
@@ -176,6 +182,7 @@ export function TileMap({
     tiles,
     useMemo(() => ({ type: 'heat', tiles: heat }), [heat]),
     useMemo(() => toClocksMessage(clocks), [clocks]),
+    live,
     useMemo(() => ({ type: 'picked', keys: picked.map(hexCellKey) }), [picked]),
     useMemo(() => ({ type: 'open', key: openKey }), [openKey]),
   ];
@@ -183,6 +190,7 @@ export function TileMap({
   const onEvent = (event: MapMessage) => {
     if (event.type === 'view') onMove(event as unknown as MapBounds);
     if (event.type === 'tap') onTap({ col: event.col as number, row: event.row as number }, event.isCloseUp === true);
+    if (event.type === 'runner') onRunner(event.id as string);
   };
 
   return <MapPageView ref={ref} html={html} state={state} onEvent={onEvent} />;

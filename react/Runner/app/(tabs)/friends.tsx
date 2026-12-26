@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAmbientVariant } from '@/components/ambient-background';
@@ -14,7 +14,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { TAB_BAR_HEIGHT } from '@/components/ui/floating-tab-bar';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { ListRow, listRowDividerStyle } from '@/components/ui/list-row';
-import { RunningBadge } from '@/components/ui/running-badge';
+import { NowPlaying } from '@/components/ui/running-badge';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { SearchBar } from '@/components/ui/search-bar';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -22,11 +22,11 @@ import { SkeletonPage } from '@/components/ui/skeleton';
 import { AuroraColors, Spacing } from '@/constants/theme';
 import { useMyGroup } from '@/hooks/use-my-group';
 import { useMyProgress } from '@/hooks/use-my-progress';
+import { useRunningNow } from '@/hooks/use-running-now';
 import { useToday } from '@/hooks/use-today';
 import { getCurrentUser } from '@/services/authService';
 import { keepSame } from '@/services/keepSame';
 import { getCachedJSON, setCachedJSON } from '@/services/localCache';
-import { subscribeToRunningFriends, unsubscribeFromRunningFriends, type RunningFriend } from '@/services/presenceService';
 import { searchProfiles } from '@/services/profileService';
 import { describeActivity, getRunnerActivity, type RunnerActivity } from '@/services/runnerActivityService';
 import { getRunnerDiscovery, type RunnerDiscovery } from '@/services/runnerDiscoveryService';
@@ -114,7 +114,7 @@ export default function SocialScreen() {
   const { groups, reload: reloadGroup } = useMyGroup();
   const { progress, reload: reloadRuns } = useMyProgress();
   const [discovery, setDiscovery] = useState<RunnerDiscovery | null>(null);
-  const [runningNow, setRunningNow] = useState<Map<string, RunningFriend>>(new Map());
+  const runningNow = useRunningNow();
   const { messageCount, markFollowersSeen } = useNotificationBadges();
 
   const [shownList, setShownList] = useState<FollowList>('following');
@@ -125,22 +125,6 @@ export default function SocialScreen() {
   const [justFollowed, setJustFollowed] = useState<Set<string>>(new Set());
   const [isRefreshing, setIsRefreshing] = useState(false);
   useAmbientVariant(lists ? 'default' : 'loading');
-
-  // Profile opens this tab on one of the two lists.
-  const { tab: askedList } = useLocalSearchParams<{ tab?: FollowList }>();
-  useEffect(() => {
-    // A link from outside the app can hold anything.
-    if (askedList !== 'followers' && askedList !== 'following') return;
-    setShownList(askedList);
-    setIsSearching(false);
-    // Used once, so the same list can be asked for again after switching here by hand.
-    router.setParams({ tab: undefined });
-  }, [askedList, router]);
-
-  useEffect(() => {
-    const channel = subscribeToRunningFriends(setRunningNow);
-    return () => unsubscribeFromRunningFriends(channel);
-  }, []);
 
   const reloadPeople = useCallback(async () => {
     await Promise.all([reloadLists(), getRunnerDiscovery().then((found) => setDiscovery((shown) => keepSame(shown, found)))]);
@@ -191,8 +175,8 @@ export default function SocialScreen() {
         avatarUri={runner.avatar_url}
         avatarActive={!!live}
         title={name}
-        subtitle={live ? undefined : (describeActivity(activity.get(runner.id), today) ?? handle)}
-        indicator={live && <RunningBadge track={live.track} />}
+        subtitle={live?.track ? undefined : (describeActivity(activity.get(runner.id), today) ?? handle)}
+        indicator={live?.track && <NowPlaying track={live.track} />}
         trailing={
           isSearching && !isFollowed(runner.id) ? (
             <PillButton label="Follow" tone="light" onPress={() => void follow(runner.id)} accessibilityLabel={`Follow ${name}`} />
@@ -229,8 +213,15 @@ export default function SocialScreen() {
             icon: isSearching ? 'xmark' : 'magnifyingglass',
             onPress: toggleSearch,
             accessibilityLabel: isSearching ? 'Close search' : 'Find runners',
+            tourId: 'social-search',
           },
-          { icon: 'paperplane.fill', onPress: () => router.push('/messages'), badge: messageCount, accessibilityLabel: 'Messages' },
+          {
+            icon: 'paperplane.fill',
+            onPress: () => router.push('/messages'),
+            badge: messageCount,
+            accessibilityLabel: 'Messages',
+            tourId: 'social-messages',
+          },
         ]}>
         {isSearching && (
           <SearchBar

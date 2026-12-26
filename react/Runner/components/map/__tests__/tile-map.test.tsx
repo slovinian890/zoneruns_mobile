@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react';
 
+import { toLiveMessage } from '../live-script';
 import { toTilesMessage } from '../tile-data';
 import { TileMap } from '../tile-map';
 import type { HexCell } from '@/services/supabase';
@@ -46,11 +47,13 @@ const props: Props = {
   openTile: null,
   heat: null,
   clocks: null,
+  live: toLiveMessage(null),
   isOnScreen: true,
   coveredTop: 0,
   coveredBottom: 0,
   onMove: jest.fn(),
   onTap: jest.fn(),
+  onRunner: jest.fn(),
 };
 
 let map: ReturnType<typeof create>;
@@ -144,6 +147,16 @@ it('passes on taps and moves', async () => {
   await pageSays({ type: 'view', minLat: 1, minLng: 2, maxLat: 3, maxLng: 4 });
   expect(onTap).toHaveBeenCalledWith({ col: 3, row: 4 }, true);
   expect(onMove).toHaveBeenCalledWith(expect.objectContaining({ minLat: 1, maxLng: 4 }));
+});
+
+it('sends who is running, and says whose photo was tapped', async () => {
+  const onRunner = jest.fn();
+  const live = toLiveMessage([{ userId: 'ana', name: 'Ana', avatarUrl: null, color: null, tiles: [[1, 2]] }]);
+  await show({ live, onRunner });
+  await pageSays({ type: 'ready' });
+  expect(sent('live')).toEqual([{ type: 'live', runs: [expect.objectContaining({ id: 'ana', name: 'Ana', tiles: [[1, 2]] })] }]);
+  await pageSays({ type: 'runner', id: 'ana' });
+  expect(onRunner).toHaveBeenCalledWith('ana');
 });
 
 describe('toTilesMessage', () => {

@@ -127,7 +127,7 @@ export function MyProfile({
 
   const openRun = (runId: string) => router.push({ pathname: '/replay', params: { runId } });
   const openPeople = (list: 'followers' | 'following') =>
-    router.navigate({ pathname: '/(tabs)/friends', params: { tab: list } });
+    router.push({ pathname: '/connections', params: { list } });
 
   const heroDrop: MeltDrop | null = card.hero && {
     x: width / 2,
@@ -182,10 +182,10 @@ export function MyProfile({
           width={width}
           height={bannerHeight}
           scrollY={scrollY}
-          leftAction={{ icon: 'paintbrush.fill', onPress: () => router.push('/customize'), accessibilityLabel: 'Customize your profile' }}
+          leftAction={{ icon: 'paintbrush.fill', onPress: () => router.push('/customize'), accessibilityLabel: 'Customize your profile', tourId: 'profile-customize' }}
           rightActions={[
-            { icon: 'square.and.arrow.up', onPress: () => setOpenSheet('share'), accessibilityLabel: 'Share your profile' },
-            { icon: 'gearshape.fill', onPress: () => router.push('/settings'), accessibilityLabel: 'Settings' },
+            { icon: 'square.and.arrow.up', onPress: () => setOpenSheet('share'), accessibilityLabel: 'Share your profile', tourId: 'profile-share' },
+            { icon: 'gearshape.fill', onPress: () => router.push('/settings'), accessibilityLabel: 'Settings', tourId: 'profile-settings' },
           ]}>
           <Animated.View style={[styles.heroPlace, { left: (width - PROFILE_HERO_SIZE) / 2 }, card.hero && heroPlaceStyle]}>
             {card.hero ? (
