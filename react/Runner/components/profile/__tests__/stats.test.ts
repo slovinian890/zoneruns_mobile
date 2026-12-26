@@ -5,20 +5,23 @@ import { getGoalFraction } from '../goal-ring';
 import { compareWithMonthBefore, formatTime, getMonthPages } from '../month-review-pages';
 import { getPersonalBestRows } from '../personal-bests';
 import { getHeatOpacity, getHomeTiles, HEAT_STEPS } from '../run-heat-map';
-import { getBarHeight, getMonthLabels, getWeekLabel } from '../weeks-chart';
+import { getMonthLabels, getWeekLabel } from '../weeks-chart';
+import { compareWithWeekBefore, formatTick, getAverage, getAxis, getHeight, getTotals } from '../weeks-chart-data';
+
+jest.mock('@/services/authService', () => ({ getCurrentUser: jest.fn() }));
 
 jest.mock('react-native-webview', () => ({ WebView: 'WebView' }));
 jest.mock('@/components/ui/icon-symbol', () => ({ IconSymbol: () => null, getAchievementIconName: (icon: string) => icon }));
 
 const TODAY = '2026-12-23';
 
-const run = (run_date: string, distance_km: number): RunSummary => ({
+const run = (run_date: string, distance_km: number, duration: string | null = null): RunSummary => ({
   id: `${run_date}-${distance_km}`,
   title: null,
   run_date,
   run_time: null,
   distance_km,
-  duration: null,
+  duration,
 });
 
 describe('getGoalFraction', () => {
@@ -50,10 +53,53 @@ describe('getPersonalBestRows', () => {
 });
 
 describe('weeks chart', () => {
-  it('gives an empty week a stub, and a short one more than that', () => {
-    expect(getBarHeight(0, 0)).toBe(2);
-    expect(getBarHeight(0.1, 50)).toBeGreaterThan(2);
-    expect(getBarHeight(25, 50)).toBe(getBarHeight(50, 50) / 2);
+  it('has a scale of a few round numbers around every bar', () => {
+    expect(getAxis([0, 16, 7.4], 'distance')).toEqual({ bottom: 0, top: 20, ticks: [0, 5, 10, 15, 20] });
+    expect(getAxis([0, 5000], 'time')?.ticks.map((tick) => formatTick(tick, 'time'))).toEqual(['0', '30m', '1h', '1.5h']);
+    expect(getAxis([0, 0], 'distance')).toBeNull();
+    expect(getAxis([null, null], 'pace')).toBeNull();
+    for (const km of [0.04, 0.3, 1, 9.9, 42.2, 180, 900]) {
+      const axis = getAxis([km], 'distance')!;
+      expect(axis.top).toBeGreaterThanOrEqual(km);
+      expect(axis.ticks.length).toBeLessThanOrEqual(5);
+    }
+  });
+
+  it('puts the faster pace higher', () => {
+    const axis = getAxis([300, null, 345], 'pace')!;
+    expect(getHeight(300, axis)).toBeGreaterThan(getHeight(345, axis));
+    expect(getHeight(300, axis)).toBeLessThanOrEqual(1);
+    expect(getHeight(345, axis)).toBeGreaterThanOrEqual(0);
+    // One week alone still gets a scale.
+    expect(getAxis([300], 'pace')!.ticks.length).toBeGreaterThan(1);
+  });
+
+  it('works out pace only from runs that have a distance and a time', () => {
+    expect(getTotals([run('2026-12-08', 5, '00:25:00'), run('2026-12-09', 3), run('2026-12-10', 0, '00:10:00')])).toEqual({
+      km: 8, seconds: 2100, pace: 300, longestKm: 5,
+    });
+    expect(getTotals([])).toEqual({ km: 0, seconds: 0, pace: null, longestKm: 0 });
+  });
+
+  it('averages from the first week with a run, without the week that isn’t over', () => {
+    const weeks = getLastWeeks([run('2026-12-01', 10, '01:00:00'), run('2026-12-15', 20, '01:40:00'), run(TODAY, 99)], TODAY);
+    expect(getAverage(weeks, 'distance')).toBe(10);
+    expect(getAverage(weeks, 'pace')).toBe(320);
+    expect(getAverage(getLastWeeks([run(TODAY, 5)], TODAY), 'distance')).toBeNull();
+    expect(getAverage(getLastWeeks([], TODAY), 'distance')).toBeNull();
+  });
+
+  it('compares a week with the one before, and this one only up to the same day', () => {
+    // Today is a Wednesday.
+    const weeks = getLastWeeks(
+      [run('2026-12-08', 5, '00:25:00'), run('2026-12-15', 4, '00:22:00'), run('2026-12-19', 10, '00:55:00'), run(TODAY, 6, '00:30:00')],
+      TODAY,
+    );
+    expect(compareWithWeekBefore(weeks, weeks[11], 'distance', TODAY)).toBe('2 km more than at this point last week');
+    expect(compareWithWeekBefore(weeks, weeks[11], 'pace', TODAY)).toBe('0:30 /km faster than at this point last week');
+    expect(compareWithWeekBefore(weeks, weeks[10], 'distance', TODAY)).toBe('9 km more than the week before');
+    expect(compareWithWeekBefore(weeks, weeks[9], 'pace', TODAY)).toBeNull();
+    expect(compareWithWeekBefore(weeks, weeks[0], 'distance', TODAY)).toBeNull();
   });
 
   it('names a month once, under its first bar', () => {
@@ -72,6 +118,8 @@ describe('weeks chart', () => {
     const weeks = getLastWeeks([run('2026-12-08', 5), run('2026-12-10', 7.4), run(TODAY, 3)], TODAY);
     expect(getWeekLabel(weeks[9], TODAY)).toBe('Dec 7 to 13, 12.4 km, 2 runs');
     expect(getWeekLabel(weeks[11], TODAY)).toBe('This week, 3 km, 1 run');
+    const [week] = getLastWeeks([run(TODAY, 5, '00:26:00')], TODAY, 1);
+    expect(getWeekLabel(week, TODAY)).toBe('This week, 5 km, 26:00, 5:12 /km, 1 run');
   });
 });
 

@@ -28,7 +28,14 @@ export function StatsTab({ runs, today, bests, onOpenRun }: StatsTabProps) {
 
   return (
     <>
-      {hasRunLately && <WeeksChart runs={runs} today={today} onOpenRun={onOpenRun} />}
+      {hasRunLately && (
+        <WeeksChart
+          runs={runs}
+          today={today}
+          onOpenRun={onOpenRun}
+          onOpenWeek={(week) => router.push({ pathname: '/runs', params: { week } })}
+        />
+      )}
       {hasBests && <PersonalBestsList bests={bests} onOpenRun={onOpenRun} />}
       {!hasRunLately && !hasBests && (
         <GlassCard>

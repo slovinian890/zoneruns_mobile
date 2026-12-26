@@ -52,6 +52,17 @@ export function getLastWeeks(runs: RunSummary[], today: string, count = 12): Tra
   });
 }
 
+/** The runs of the week that starts on this Monday. */
+export function getWeekRuns(runs: RunSummary[], start: string): RunSummary[] {
+  const monday = toDayNumber(start);
+  return runs.filter((run) => mondayOf(toDayNumber(run.run_date)) === monday);
+}
+
+/** Whether a day of the week that starts on `start` comes no later in its week than today does in this one. */
+export function isInFirstDays(date: string, start: string, today: string): boolean {
+  return toDayNumber(date) - toDayNumber(start) <= weekdayOf(toDayNumber(today));
+}
+
 export function getWeekKm(runs: RunSummary[], today: string): number {
   return getLastWeeks(runs, today, 1)[0].km;
 }

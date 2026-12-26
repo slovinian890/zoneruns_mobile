@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { RefreshControl, SectionList, StyleSheet, View } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAmbientVariant } from '@/components/ambient-background';
@@ -19,8 +19,10 @@ import { useRunCards } from '@/hooks/use-run-cards';
 import { useToday } from '@/hooks/use-today';
 import {
   compareWithLastMonth,
+  describeWeek,
   formatKm,
   getMonthSoFar,
+  getWeekRuns,
   groupByWeek,
   monthName,
   nameRun,
@@ -106,12 +108,16 @@ function WaitingRuns({ runs, today }: { runs: PendingRun[]; today: string }) {
   );
 }
 
-/** Every run you've made, newest first. */
+/** Every run you've made, newest first, or only those of the week the chart on Profile asks for. */
 export default function RunsScreen() {
   useAmbientVariant('focus');
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const today = useToday();
+
+  const { week: askedWeek } = useLocalSearchParams<{ week?: string }>();
+  // A link from outside the app can hold anything.
+  const week = askedWeek && !Number.isNaN(Date.parse(`${askedWeek}T00:00:00Z`)) ? askedWeek : null;
 
   const { progress, hasFailed, reload } = useMyProgress();
   const waiting = usePendingRuns(reload);
@@ -124,9 +130,10 @@ export default function RunsScreen() {
 
   const found = useMemo(() => {
     const words = search.trim().toLowerCase();
-    if (!runs || !words) return runs ?? [];
-    return runs.filter((run) => nameRun(run.title, run.run_date).toLowerCase().includes(words));
-  }, [runs, search]);
+    const listed = week ? getWeekRuns(runs ?? NO_RUNS, week) : (runs ?? NO_RUNS);
+    if (!words) return listed;
+    return listed.filter((run) => nameRun(run.title, run.run_date).toLowerCase().includes(words));
+  }, [runs, week, search]);
   const weeks = useMemo(() => groupByWeek(found, today), [found, today]);
   const { cards, forget } = useRunCards(useMemo(() => found.slice(0, pictures).map((run) => run.id), [found, pictures]));
 
@@ -146,7 +153,7 @@ export default function RunsScreen() {
   return (
     <ThemedView style={styles.container}>
       <ScreenHeader
-        title="Runs"
+        title={week ? describeWeek(week, today) : 'Runs'}
         onBack={() => router.back()}
         actions={[
           { icon: 'chart.line.uptrend.xyaxis', onPress: () => router.push('/analytics'), accessibilityLabel: 'Analytics' },
@@ -177,14 +184,17 @@ export default function RunsScreen() {
           sections={weeks}
           keyExtractor={(run) => run.id}
           renderItem={({ item }) => <RunRow run={item} card={cards[item.id]} today={today} onOpen={openRun} />}
-          renderSectionHeader={({ section }) => (
-            <ThemedText type="bodySmall" variant="secondary" style={styles.week} accessibilityRole="header">
-              {section.title}
-            </ThemedText>
-          )}
+          renderSectionHeader={({ section }) =>
+            // The title of the page says it already.
+            week ? null : (
+              <ThemedText type="bodySmall" variant="secondary" style={styles.week} accessibilityRole="header">
+                {section.title}
+              </ThemedText>
+            )
+          }
           stickySectionHeadersEnabled={false}
           ListHeaderComponent={
-            search.trim() ? null : (
+            search.trim() || week ? null : (
               <>
                 {runs.length > 0 && <MonthCard runs={runs} cards={cards} today={today} />}
                 {waiting.length > 0 && <WaitingRuns runs={waiting} today={today} />}
